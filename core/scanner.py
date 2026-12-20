@@ -18,7 +18,8 @@ EXCLUDE_DIR_NAMES = {"_待清除", ".soniccheck"}
 EXCLUDE_DIR_SUFFIXES = ("_安全输出",)
 
 
-def _excluded(dirname: str) -> bool:
+def is_excluded_dirname(dirname: str) -> bool:
+    """隔离区 / 状态库 / 安全输出目录名（扫描与传输校验共用同一口径）"""
     return dirname in EXCLUDE_DIR_NAMES or \
         any(dirname.endswith(s) for s in EXCLUDE_DIR_SUFFIXES)
 
@@ -41,7 +42,7 @@ def find_audio_files(folder: str) -> tuple:
         skipped[0] += 1
 
     for dirpath, dirnames, filenames in os.walk(root, onerror=_onerror):
-        dirnames[:] = [d for d in dirnames if not _excluded(d)]
+        dirnames[:] = [d for d in dirnames if not is_excluded_dirname(d)]
         for name in filenames:
             if Path(name).suffix.lower() in AUDIO_EXTS:
                 files.append(Path(dirpath) / name)

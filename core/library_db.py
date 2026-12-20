@@ -27,8 +27,9 @@ from pathlib import Path
 
 DB_DIR_NAME = ".soniccheck"
 DB_FILE_NAME = "library.db"
-SCHEMA_VERSION = 4   # v2：marks（批 1a）；v3：tracks 指纹列（批 1c）；
-                     # v4：ai_cache（批 2，AI 结论缓存）
+SCHEMA_VERSION = 5   # v2：marks（批 1a）；v3：tracks 指纹列（批 1c）；
+                     # v4：ai_cache（批 2，AI 结论缓存）；
+                     # v5：tracks 内容 hash 列（批 3，传输清单）
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -57,7 +58,15 @@ CREATE TABLE IF NOT EXISTS tracks (
     fingerprint     BLOB,
     fp_size         INTEGER NOT NULL DEFAULT 0,
     fp_mtime        REAL    NOT NULL DEFAULT 0,
-    fp_version      INTEGER NOT NULL DEFAULT 0
+    fp_version      INTEGER NOT NULL DEFAULT 0,
+    -- 内容 hash 缓存（批 3）：传输清单用**全文件** blake2b——校验必须
+    -- 覆盖全部字节，批 0 的前 1MB quick_hash 不够用。
+    -- 单独记 size/mtime/algo：hash 绑定「被哈希时的那个文件版本」，
+    -- tracks.mtime 会被 touch_track 刷新，不能拿它当 hash 的判据。
+    content_hash   TEXT    NOT NULL DEFAULT '',
+    hash_size      INTEGER NOT NULL DEFAULT 0,
+    hash_mtime     REAL    NOT NULL DEFAULT 0,
+    hash_algo      TEXT    NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS batches (
@@ -217,6 +226,16 @@ class LibraryDB:
                 if name not in cols:
                     self.conn.execute(
                         f"ALTER TABLE tracks ADD COLUMN {name} {ddl}")
+        if from_version < 5:
+            cols = {r[1] for r in self.conn.execute(
+                "PRAGMA table_info(tracks)").fetchall()}
+            for name, ddl in (("content_hash", "TEXT NOT NULL DEFAULT ''"),
+                              ("hash_size", "INTEGER NOT NULL DEFAULT 0"),
+                              ("hash_mtime", "REAL NOT NULL DEFAULT 0"),
+                              ("hash_algo", "TEXT NOT NULL DEFAULT ''")):
+                if name not in cols:
+                    self.conn.execute(
+                        f"ALTER TABLE tracks ADD COLUMN {name} {ddl}")
         self.conn.execute(
             "UPDATE meta SET value=? WHERE key='schema_version'",
             (str(SCHEMA_VERSION),))
@@ -364,6 +383,70 @@ class LibraryDB:
                 (fingerprint, int(size), float(mtime), int(version),
                  rel_path))
             return cur.rowcount > 0
+
+    # ---------------- 内容 hash 缓存（批 3） ----------------
+    def get_content_hash(self, rel_path: str):
+        """返回 (hash, size, mtime, algo)；无缓存返回 None。
+
+        hash 绑定「被哈希时的文件版本」——调用方比对 size/mtime/algo
+        决定能否复用（tracks.mtime 会被 touch_track 刷新，不可用）。
+        """
+        row = self.conn.execute(
+            "SELECT content_hash, hash_size, hash_mtime, hash_algo FROM tracks"
+            " WHERE rel_path=?", (rel_path,)).fetchone()
+        if row is None or not row["content_hash"]:
+            return None
+        return (row["content_hash"], int(row["hash_size"]),
+                float(row["hash_mtime"]), row["hash_algo"])
+
+    def set_content_hash(self, rel_path: str, hash_value: str, size: int,
+                         mtime: float, algo: str) -> bool:
+        """写入内容 hash 缓存。track 不存在则跳过（hash 是分析结果的
+        附属品，不为它单独建行）。返回是否写入。"""
+        with self.conn:
+            cur = self.conn.execute(
+                "UPDATE tracks SET content_hash=?, hash_size=?, hash_mtime=?,"
+                " hash_algo=? WHERE rel_path=?",
+                (hash_value, int(size), float(mtime), algo, rel_path))
+            return cur.rowcount > 0
+
+    def list_content_hashes(self) -> dict:
+        """全部内容 hash 缓存：{rel_path: (hash, size, mtime, algo)}
+
+        清单生成要读整张表的缓存——一次性取回内存，后台线程不再逐条查库
+        （SQLite 连接不跨线程，见项目开发指导「写库只在主线程」）。
+        """
+        rows = self.conn.execute(
+            "SELECT rel_path, content_hash, hash_size, hash_mtime, hash_algo"
+            " FROM tracks WHERE content_hash != ''").fetchall()
+        return {r["rel_path"]: (r["content_hash"], int(r["hash_size"]),
+                                 float(r["hash_mtime"]), r["hash_algo"])
+                for r in rows}
+
+    def list_tracks_detail(self) -> list:
+        """清单用的行快照（判定/评分/格式来源；metrics 已解析，不取频谱）"""
+        out = []
+        for r in self.conn.execute(
+                "SELECT rel_path, size, mtime, is_fake, insufficient, score,"
+                " fake_reasons, metrics FROM tracks ORDER BY rel_path"
+        ).fetchall():
+            d = dict(r)
+            try:
+                metrics = json.loads(d.get("metrics") or "{}")
+            except (TypeError, ValueError):
+                metrics = {}
+            if not isinstance(metrics, dict):
+                metrics = {}
+            meta = metrics.get("meta") or {}
+            d["format"] = meta.get("format", "")
+            d["sample_rate"] = meta.get("sample_rate")
+            d["bit_depth"] = meta.get("bit_depth")
+            try:
+                d["fake_reasons"] = json.loads(d.get("fake_reasons") or "[]")
+            except (TypeError, ValueError):
+                d["fake_reasons"] = []
+            out.append(d)
+        return out
 
     def list_tracks(self) -> list:
         rows = self.conn.execute(
