@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""AI 配置与凭据（DEC-013 批 2）
+
+配置存 `~/.soniccheck/ai_config.json`（core 层保持 Qt-free，不走 QSettings）；
+API key 经 DPAPI 加密后落盘，**绝不明文**——加密失败时宁可让 key 存不下，
+调用方看到的是「未配置」，也不会把凭据裸写进文件。
+
+协议：只做 OpenAI 兼容的 `/chat/completions`——DeepSeek / 通义 / Kimi /
+硅基流动 / 本地 Ollama 都吃这一套，用户自带 API 的诉求用一套协议覆盖。
+"""
+
+import json
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from core import dpapi
+
+CONFIG_PATH = Path.home() / '.soniccheck' / 'ai_config.json'
+
+DEFAULT_BASE_URL = "https://api.openai.com/v1"
+DEFAULT_MODEL = "gpt-4o-mini"
+DEFAULT_TIMEOUT = 60
+DEFAULT_MAX_TOKENS = 200_000     # 单次任务的 token 预算上限（护栏）
+DEFAULT_BATCH_SIZE = 25          # 一次请求送多少条（共享系统提示词）
+
+_KEY_FIELD = "api_key_encrypted"
+
+
+@dataclass
+class AIConfig:
+    base_url: str = DEFAULT_BASE_URL
+    model: str = DEFAULT_MODEL
+    api_key: str = ""             # 仅内存中明文，落盘走 DPAPI
+    timeout: int = DEFAULT_TIMEOUT
+    max_tokens: int = DEFAULT_MAX_TOKENS
+    batch_size: int = DEFAULT_BATCH_SIZE
+    enabled: bool = False
+
+    @property
+    def ready(self) -> bool:
+        """可用 = 已启用 + 有 key + 有 base_url"""
+        return bool(self.enabled and self.api_key and self.base_url)
+
+
+def load(path: Path = None) -> AIConfig:
+    """读配置；文件不存在/损坏返回默认配置（未启用）"""
+    p = path or CONFIG_PATH
+    try:
+        raw = json.loads(p.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return AIConfig()
+    if not isinstance(raw, dict):
+        return AIConfig()
+    cfg = AIConfig()
+    for field in ("base_url", "model"):
+        v = raw.get(field)
+        if isinstance(v, str) and v.strip():
+            setattr(cfg, field, v.strip())
+    for field in ("timeout", "max_tokens", "batch_size"):
+        v = raw.get(field)
+        if isinstance(v, int) and v > 0:
+            setattr(cfg, field, v)
+    cfg.enabled = bool(raw.get("enabled"))
+    cfg.api_key = dpapi.decrypt(str(raw.get(_KEY_FIELD, "")))
+    return cfg
+
+
+def save(cfg: AIConfig, path: Path = None) -> tuple:
+    """写配置。返回 (是否落盘成功, 说明)。
+
+    API key 加密失败（DPAPI 不可用）时**不写 key 字段**，并在说明里
+    讲清楚——绝不退化成明文。
+    """
+    p = path or CONFIG_PATH
+    data = asdict(cfg)
+    data.pop("api_key", None)
+    note = ""
+    if cfg.api_key:
+        enc = dpapi.encrypt(cfg.api_key)
+        if enc is None:
+            note = "API key 加密失败（DPAPI 不可用），本次未保存 key"
+        else:
+            data[_KEY_FIELD] = enc
+    else:
+        data[_KEY_FIELD] = ""
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(data, ensure_ascii=False, indent=1),
+                     encoding='utf-8')
+    except OSError as exc:
+        return False, f"配置写入失败: {exc}"
+    return True, note

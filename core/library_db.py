@@ -27,7 +27,8 @@ from pathlib import Path
 
 DB_DIR_NAME = ".soniccheck"
 DB_FILE_NAME = "library.db"
-SCHEMA_VERSION = 3   # v2：marks 表（批 1a）；v3：tracks 指纹列（批 1c）
+SCHEMA_VERSION = 4   # v2：marks（批 1a）；v3：tracks 指纹列（批 1c）；
+                     # v4：ai_cache（批 2，AI 结论缓存）
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -103,6 +104,16 @@ CREATE TABLE IF NOT EXISTS marks (
 
 CREATE INDEX IF NOT EXISTS idx_marks_status ON marks(status);
 CREATE INDEX IF NOT EXISTS idx_marks_path ON marks(rel_path);
+
+-- AI 结论缓存（批 2）：同一文件/同一统计只问一次模型。
+-- key 绑定输入版本（文件用 size+mtime），输入变了自然失效重算。
+CREATE TABLE IF NOT EXISTS ai_cache (
+    key     TEXT PRIMARY KEY,
+    kind    TEXT NOT NULL,
+    model   TEXT NOT NULL DEFAULT '',
+    payload TEXT NOT NULL DEFAULT '{}',
+    created TEXT    NOT NULL
+);
 """
 
 
@@ -500,4 +511,38 @@ class LibraryDB:
             cur = self.conn.execute(
                 "DELETE FROM marks WHERE rel_path NOT IN"
                 " (SELECT rel_path FROM tracks)")
+            return int(cur.rowcount)
+
+    # ---------------- AI 结论缓存（批 2） ----------------
+    def get_ai_cache(self, key: str):
+        """取一条 AI 结论缓存；没有返回 None。payload 已解析成 dict。"""
+        row = self.conn.execute(
+            "SELECT key, kind, model, payload, created FROM ai_cache"
+            " WHERE key=?", (key,)).fetchone()
+        if row is None:
+            return None
+        d = dict(row)
+        try:
+            d["payload"] = json.loads(d.get("payload") or "{}")
+        except (TypeError, ValueError):
+            d["payload"] = {}
+        return d
+
+    def set_ai_cache(self, key: str, kind: str, model: str,
+                     payload: dict) -> None:
+        with self.conn:
+            self.conn.execute(
+                "INSERT INTO ai_cache(key, kind, model, payload, created)"
+                " VALUES(?,?,?,?,?)"
+                " ON CONFLICT(key) DO UPDATE SET kind=excluded.kind,"
+                " model=excluded.model, payload=excluded.payload,"
+                " created=excluded.created",
+                (key, kind, model,
+                 json.dumps(payload, ensure_ascii=False, default=str),
+                 _now()))
+
+    def clear_ai_cache(self) -> int:
+        """清空全部 AI 结论缓存（换模型/想重新问过时用）"""
+        with self.conn:
+            cur = self.conn.execute("DELETE FROM ai_cache")
             return int(cur.rowcount)
