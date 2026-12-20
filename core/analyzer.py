@@ -34,6 +34,11 @@ import numpy as np
 from core.ffmpeg_locator import (find_ffmpeg, find_ffprobe,
                                  hidden_subprocess_kwargs)
 
+# 判定口径版本（v2.1 批 0 新增）：曲库状态库按它判断缓存是否失效。
+# 口径冻结区（DEC-001）任何改动——三规则、评分公式、分析参数语义——都
+# 必须递增此值，否则旧缓存会以新口径的名义继续被复用。仅加常量，不动口径。
+ENGINE_VERSION = 1
+
 # 统一转码规格：pcm_s32le / 48kHz（频率轴恒为 48k，与旧脚本非 WAV 路径一致）
 TARGET_SAMPLE_RATE = 48000
 FFPROBE_TIMEOUT = 10   # 秒（与旧脚本一致）

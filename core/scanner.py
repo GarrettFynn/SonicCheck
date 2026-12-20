@@ -12,7 +12,8 @@ from pathlib import Path
 from core.analyzer import AUDIO_EXTS
 
 # 去重清除的隔离目录：扫描时排除，避免移进去的文件被反复扫出
-EXCLUDE_DIR_NAMES = {"_待清除"}
+# .soniccheck：曲库状态库目录（v2.1 批 0），排除以免把库文件当音频扫
+EXCLUDE_DIR_NAMES = {"_待清除", ".soniccheck"}
 # 安全模式输出目录（<文件夹名>_安全输出）同样排除，避免产出副本被反复扫出
 EXCLUDE_DIR_SUFFIXES = ("_安全输出",)
 

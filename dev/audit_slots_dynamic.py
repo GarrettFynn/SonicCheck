@@ -83,6 +83,10 @@ def main():
         ("窗口", w.on_dedupe),
         ("窗口", w.on_restore),
         ("窗口", w.on_playlist),
+        # v2.1 批 0：变更历史入口（撤销 / 变更报告）——新增入口必须进巡检，
+        # 否则双防线留缺口（P-001：端到端冒烟要覆盖每个用户可触发入口）
+        ("窗口", w.on_undo_batch),
+        ("窗口", w.on_change_report),
         ("窗口", lambda: w.on_show_detail("不存在的路径")),
         ("窗口", lambda: w.on_file_started(str(d / "ok.flac"))),
         ("窗口", lambda: w.on_file_done(ok_item)),

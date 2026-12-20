@@ -4,9 +4,12 @@
 
 CLI（不创建 QApplication，core 层本就 Qt-free）：
   python main.py --scan <目录> [--threads N] [--seconds N] [--out 路径]
+                 [--fresh]
 
 --out 支持 .csv（默认）与 .html（v1.3.0 报告）。默认参数与 GUI 严格
 一致（分析 30 秒 / 8 线程），保证 CLI 与 GUI 对同一目录产出相同判定。
+v2.1 批 0 起 CLI 与 GUI 共用曲库状态库缓存（<目录>/.soniccheck/library.db），
+二次扫描只分析新文件；--fresh 强制全量重算。
 
 退出码（v2.0.2 审查修复②）：0 成功 / 2 参数错误（argparse 标准） /
 3 目录中没有音频文件 / 4 全部分析失败（0 行结果）。
@@ -56,10 +59,18 @@ def _range_int(lo: int, hi: int, what: str):
 
 
 def run_cli(args) -> int:
-    """无头扫描：分析 → 导出。返回进程退出码。"""
+    """无头扫描：分析 → 导出。返回进程退出码。
+
+    v2.1 批 0：接入曲库状态库（<目录>/.soniccheck/library.db），与 GUI
+    同源缓存——两条路径对同一目录给出相同判定，且二次扫描只分析新文件。
+    """
+    import os
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
-    from core.analyzer import ScanCancelled, analyze_file
+    from core.analyzer import ENGINE_VERSION, ScanCancelled, analyze_file
+    from core.incremental import (DECISION_REUSE, cache_kwargs, decide,
+                                  item_from_cache, quick_hash)
+    from core.library_db import LibraryDB, to_rel
     from core.scanner import find_audio_files
 
     files, skipped_dirs = find_audio_files(args.scan)
@@ -71,22 +82,73 @@ def run_cli(args) -> int:
     print(f"共 {len(files)} 个音频文件，线程 {args.threads}，"
           f"每首分析前 {args.seconds} 秒")
 
+    db = None
+    batch_id = 0
+    if not getattr(args, 'fresh', False):
+        try:
+            db = LibraryDB(args.scan).open()
+        except Exception as exc:   # 库不可用 → 退化为全量分析，不挡任务
+            print(f"⚠ 曲库状态库不可用，本次全量分析: {exc}")
+            db = None
+
     results = []
-    done = 0
-    with ThreadPoolExecutor(max_workers=args.threads) as pool:
-        futures = {pool.submit(analyze_file, fp, args.seconds): fp
-                   for fp in files}
-        for fut in as_completed(futures):
-            fp = futures[fut]
-            try:
-                results.append(fut.result())
-            except ScanCancelled:
-                pass
-            except Exception as exc:  # 单文件失败不中断整批
-                print(f"  ✗ {Path(fp).name}: {exc}")
-            done += 1
-            print(f"[{done}/{len(files)}] 已处理", end='\r' if done < len(files)
-                  else '\n', flush=True)
+    todo = []
+    hit = 0
+    try:
+        if db is not None:
+            batch_id = db.begin_batch("scan")
+        for fp in files:
+            if db is None:
+                todo.append(fp)
+                continue
+            rel = to_rel(db.root, fp)
+            row = db.get_track(rel) if rel else None
+            decision, _why, patch = decide(fp, row, ENGINE_VERSION, args.seconds)
+            if decision == DECISION_REUSE:
+                results.append(item_from_cache(fp, row).detail)
+                hit += 1
+                if rel and patch.get("mtime") is not None:
+                    db.touch_track(rel, patch["mtime"])
+                continue
+            todo.append(fp)
+        if hit:
+            print(f"缓存命中 {hit} 首（未重跑分析），本次新分析 {len(todo)} 首")
+
+        def _work(fp: str):
+            # 缓存键取分析前的 stat：分析期间文件被改也不会配错
+            st = os.stat(fp)
+            data = analyze_file(fp, args.seconds)
+            return (fp, data, int(st.st_size), round(float(st.st_mtime), 6),
+                    quick_hash(fp))
+
+        done = 0
+        with ThreadPoolExecutor(max_workers=args.threads) as pool:
+            futures = {pool.submit(_work, fp): fp for fp in todo}
+            for fut in as_completed(futures):
+                fp = futures[fut]
+                try:
+                    fp, data, size, mtime, qh = fut.result()
+                    results.append(data)
+                    if db is not None:
+                        rel = to_rel(db.root, fp)
+                        if rel and size > 0:
+                            db.upsert_track(
+                                rel_path=rel, size=size, mtime=mtime,
+                                quick_hash=qh, engine_version=ENGINE_VERSION,
+                                analyze_seconds=args.seconds,
+                                **cache_kwargs(data))
+                except ScanCancelled:
+                    pass
+                except Exception as exc:  # 单文件失败不中断整批
+                    print(f"  ✗ {Path(fp).name}: {exc}")
+                done += 1
+                print(f"[{done}/{len(todo)}] 已处理",
+                      end='\r' if done < len(todo) else '\n', flush=True)
+        if db is not None and batch_id:
+            db.end_batch(batch_id, f"共 {len(results)} 首，缓存命中 {hit} 首")
+    finally:
+        if db is not None:
+            db.close()
 
     if not results:
         print("全部文件分析失败，无结果可导出（检查 ffmpeg 是否可用）")
@@ -187,6 +249,9 @@ def main() -> int:
                             help='每首分析的秒数 5~120（默认 30，与 GUI 一致）')
         parser.add_argument('--out', default='',
                             help='输出文件（.csv 或 .html；默认 ./SonicCheck报告.csv）')
+        parser.add_argument('--fresh', action='store_true',
+                            help='忽略曲库状态库缓存，强制全量重新分析'
+                                 '（默认复用 <目录>/.soniccheck/library.db）')
         args = parser.parse_args()
         if not args.out:
             args.out = str(Path.cwd()

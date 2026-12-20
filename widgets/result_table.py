@@ -38,6 +38,8 @@ class ResultTable(QWidget):
     tag_rename_clicked = pyqtSignal()   # D：标签改名
     playlist_clicked = pyqtSignal()     # E：歌单导入
     detail_requested = pyqtSignal(str)  # A：双击行查看详情（filepath）
+    undo_batch_clicked = pyqtSignal()     # v2.1 批 0：撤销上一批变更
+    change_report_clicked = pyqtSignal()  # v2.1 批 0：导出变更报告
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -97,6 +99,17 @@ class ResultTable(QWidget):
                   self.btn_tag_rename, self.btn_playlist):
             b.setEnabled(False)  # 有扫描结果后启用
             bar2.addWidget(b)
+        # v2.1 批 0：变更历史入口（与扫描结果无关，有曲库即可用；
+        # 无记录时由控制器在日志里说明，不做误禁用）
+        bar2.addSpacing(12)
+        self.btn_undo_batch = QPushButton("撤销上一批", self)
+        self.btn_undo_batch.setToolTip(
+            "把最近一批可撤销的变更移回原位置（撤销本身也记入变更历史）")
+        self.btn_change_report = QPushButton("变更报告", self)
+        self.btn_change_report.setToolTip(
+            "导出某一批的变更记录（.md / .csv / .html）")
+        bar2.addWidget(self.btn_undo_batch)
+        bar2.addWidget(self.btn_change_report)
         bar2.addStretch(1)
         bar2.addWidget(QLabel("双击行查看详情", self))
         lay.addLayout(bar2)
@@ -106,6 +119,8 @@ class ResultTable(QWidget):
         self.btn_restore.clicked.connect(self.restore_clicked)
         self.btn_tag_rename.clicked.connect(self.tag_rename_clicked)
         self.btn_playlist.clicked.connect(self.playlist_clicked)
+        self.btn_undo_batch.clicked.connect(self.undo_batch_clicked)
+        self.btn_change_report.clicked.connect(self.change_report_clicked)
 
         # ---- 表格（v2.0：Model/View） ----
         self.model = ResultTableModel(self)

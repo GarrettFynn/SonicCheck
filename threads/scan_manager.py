@@ -34,7 +34,9 @@ class ScanManager(QObject):
     def is_running(self) -> bool:
         return self._running
 
-    def start(self, files: list, threads: int, analyze_seconds: int) -> None:
+    def start(self, files: list, threads: int, analyze_seconds: int,
+              cache: dict = None) -> None:
+        """cache：{filepath: tracks 行}，命中项的 worker 不跑 ffmpeg（批 0）"""
         self._cancel.clear()
         self._total = len(files)
         self._settled = 0
@@ -47,11 +49,15 @@ class ScanManager(QObject):
             self.log.emit("没有可扫描的文件")
             self.scan_finished.emit(False)
             return
+        cache = cache or {}
+        hit = sum(1 for fp in files if fp in cache)
         self.log.emit(
             f"开始扫描 {self._total} 首 | 线程数 {threads} | "
-            f"每首分析前 {analyze_seconds} 秒")
+            f"每首分析前 {analyze_seconds} 秒"
+            + (f" | 缓存命中 {hit} 首（跳过分析）" if hit else ""))
         for fp in files:
-            worker = ScanWorker(fp, analyze_seconds, self._cancel.is_set)
+            worker = ScanWorker(fp, analyze_seconds, self._cancel.is_set,
+                                cache.get(fp))
             # 显式 QueuedConnection：worker 信号在池线程 emit，槽必须投递
             # 到主线程执行。不依赖 auto connection 对 worker 构造线程的
             # 隐性判断（若 worker 在非主线程构造，auto 会退化为直连）。

@@ -84,7 +84,9 @@ def main():
     mock_dialogs_accept()
     w.on_tag_rename()   # v2.0.0 在此 AttributeError 闪退
 
-    renamed = sorted(x.name for x in d.iterdir())
+    # v2.1 批 0：改名流程会开曲库状态库，目录里多出 .soniccheck/ 是
+    # 设计产物，不参与「改名结果」的断言
+    renamed = sorted(x.name for x in d.iterdir() if x.name != ".soniccheck")
     expected = sorted([
         "晴天-周杰伦.flac", "晴天-周杰伦.lrc",
         "海阔天空-Beyond.flac", "海阔天空-Beyond.lrc",

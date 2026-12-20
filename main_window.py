@@ -78,6 +78,7 @@ class MainWindow(QMainWindow):
         self._settings = QSettings()
         self._current_folder = ""
         self._results = {}  # filepath -> ResultItem（M3 导出/重命名的数据源）
+        self._library = None  # 曲库状态库句柄（v2.1 批 0，按文件夹懒开）
 
         self._migrate_settings()  # V13-2：旧键一次性迁入 settings/
         self._load_marks_config()
@@ -213,6 +214,9 @@ class MainWindow(QMainWindow):
         self.result_table.tag_rename_clicked.connect(self.on_tag_rename)
         self.result_table.playlist_clicked.connect(self.on_playlist)
         self.result_table.detail_requested.connect(self.on_show_detail)
+        # v2.1 批 0：变更历史入口
+        self.result_table.undo_batch_clicked.connect(self.on_undo_batch)
+        self.result_table.change_report_clicked.connect(self.on_change_report)
         self.btn_settings.clicked.connect(self.on_settings)
         # V13-2：左栏扫描参数改动即时持久化（设置面板与左栏双向同步）
         self.left_panel.spin_threads.valueChanged.connect(
@@ -311,6 +315,7 @@ class MainWindow(QMainWindow):
         if self._scan_manager.is_running:
             self._scan_manager.stop()
             self._scan_manager.wait_done(3000)
+        self._close_library()   # v2.1 批 0：落盘并关闭曲库状态库
         super().closeEvent(event)
 
     # ---------------- 整窗拖拽 ----------------
@@ -355,6 +360,9 @@ class MainWindow(QMainWindow):
             self.result_table.set_actions_enabled(False)
             self.log_panel.log("已切换文件夹，清空上次扫描结果")
         self._current_folder = folder
+        if changed:
+            # 曲库状态库随曲库走：换文件夹即换库（v2.1 批 0）
+            self._close_library()
         self.left_panel.set_folder_display(folder)
         self._settings.setValue("settings/last_folder", folder)
         self._remember_folder(folder)
@@ -489,3 +497,40 @@ class MainWindow(QMainWindow):
 
     def on_playlist(self) -> None:
         return self.ops.on_playlist()
+
+    # ---------------- 曲库状态库（v2.1 批 0） ----------------
+    def _open_library(self):
+        """按当前文件夹打开曲库状态库；换文件夹即换库。
+
+        建库失败返回 None——调用方退化为「无记忆模式」（v2.0 行为），
+        绝不因为状态库不可用而挡住扫描或整理。
+        """
+        if not self._current_folder:
+            return None
+        if (self._library is not None
+                and self._library.root == self._current_folder):
+            return self._library
+        self._close_library()
+        try:
+            from core.library_db import LibraryDB
+            self._library = LibraryDB(self._current_folder).open()
+        except Exception as exc:
+            self.log_panel.log_error(
+                f"曲库状态库不可用（退化为无记忆模式）: {exc}")
+            self._library = None
+        return self._library
+
+    def _close_library(self) -> None:
+        if self._library is None:
+            return
+        try:
+            self._library.close()
+        except Exception:
+            pass
+        self._library = None
+
+    def on_undo_batch(self) -> None:
+        return self.ops.on_undo_batch()
+
+    def on_change_report(self) -> None:
+        return self.ops.on_change_report()

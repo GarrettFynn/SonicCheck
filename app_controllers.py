@@ -12,6 +12,7 @@ FileOpsController：导出/重命名/去重/还原/歌单/设置/解锁等文件
 转发（保持对外形状与旧测试兼容）。
 """
 
+import sqlite3
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -20,6 +21,8 @@ from PyQt6.QtCore import QObject, QRunnable, QThreadPool, pyqtSignal
 from PyQt6.QtWidgets import (QCheckBox, QFileDialog, QInputDialog,
                              QMessageBox, QProgressDialog)
 
+from core.analyzer import ENGINE_VERSION
+from core.change_report import BATCH_KIND_LABELS, export_batch_report
 from core.csv_exporter import default_csv_name, export_csv
 from core.deduper import (CLEAR_DIR_NAME, build_clear_plan,
                           build_restore_plan, execute_move_plan,
@@ -28,6 +31,12 @@ from core.deduper import (CLEAR_DIR_NAME, build_clear_plan,
 from core.ffmpeg_locator import find_ffmpeg, find_ffprobe
 from core.fingerprint import fingerprint_file
 from core.html_report import export_html_report
+from core.incremental import DECISION_REUSE, cache_kwargs, decide
+from core.journal import (ACTION_COPY, ACTION_MOVE, ACTION_RENAME,
+                          ACTION_RESTORE, ACTION_TAG_RENAME, ACTION_UNLOCK,
+                          build_undo_plan, execute_undo, record_one,
+                          record_ops)
+from core.library_db import to_rel
 from core.playlist import copy_matched
 from core.scanner import find_audio_files
 from core.quality_marks import POS_SUFFIX
@@ -42,6 +51,9 @@ from widgets.detail_dialog import DetailDialog
 from widgets.rename_dialog import RenameDialog
 from widgets.settings_dialog import SettingsDialog
 from widgets.unlock_dialog import UnlockDialog
+
+# 日志里的操作名 → journal 动作（改名两条流程共用 _run_rename_plan）
+_JOURNAL_BY_NAME = {"重命名": ACTION_RENAME, "标签改名": ACTION_TAG_RENAME}
 
 
 class _FpSignals(QObject):
@@ -94,6 +106,7 @@ class ScanController(QObject):
         self.mw = mw
         self._enumerating = False
         self._enum_worker = None
+        self._scan_batch_id = 0   # 本次扫描的批次号（曲库状态库）
 
     # ---- 属性转发（窗口代码习惯 mw.scan.xxx） ----
     @property
@@ -152,12 +165,69 @@ class ScanController(QObject):
             mw.result_table.add_row(ResultItem(
                 filename=Path(fp).name, stem=Path(fp).stem, filepath=fp))
 
+        # v2.1 批 0：曲库状态库——命中缓存的文件零 ffmpeg（增量扫描）
+        cache = self._lookup_cache(files)
+
         mw.left_panel.set_scanning(True)
         mw.result_table.set_restore_enabled(False)
         mw.progress.set_progress(0, len(files))
         mw._scan_manager.start(files,
                                mw.left_panel.thread_count,
-                               mw.left_panel.analyze_seconds)
+                               mw.left_panel.analyze_seconds,
+                               cache)
+
+    # ---------------- 曲库状态库（v2.1 批 0） ----------------
+    def _lookup_cache(self, files: list) -> dict:
+        """查 tracks 表，返回 {filepath: 行}——命中项的 worker 不跑 ffmpeg。
+
+        库不可用时返回空 dict：退化为 v2.0 的全量扫描，绝不阻塞主流程。
+        """
+        mw = self.mw
+        db = mw._open_library()
+        self._scan_batch_id = 0
+        if db is None:
+            return {}
+        try:
+            self._scan_batch_id = db.begin_batch("scan")
+        except sqlite3.Error as exc:
+            mw.log_panel.log_error(f"曲库状态库不可用（本次不写缓存）: {exc}")
+            return {}
+
+        seconds = mw.left_panel.analyze_seconds
+        cache: dict = {}
+        for fp in files:
+            rel = to_rel(db.root, fp)
+            if not rel:
+                continue
+            try:
+                row = db.get_track(rel)
+                decision, _why, patch = decide(fp, row, ENGINE_VERSION, seconds)
+                if decision != DECISION_REUSE:
+                    continue
+                cache[fp] = row
+                if patch.get("mtime") is not None:
+                    db.touch_track(rel, patch["mtime"])
+            except sqlite3.Error:
+                continue
+        return cache
+
+    def _save_to_library(self, item: ResultItem) -> None:
+        """新分析结果写入 tracks（缓存命中项不写，省一次无谓 IO）"""
+        mw = self.mw
+        db = mw._library
+        if db is None or item.file_size <= 0:
+            return
+        rel = to_rel(db.root, item.filepath)
+        if not rel:
+            return
+        try:
+            db.upsert_track(
+                rel_path=rel, size=item.file_size, mtime=item.file_mtime,
+                quick_hash=item.quick_hash, engine_version=ENGINE_VERSION,
+                analyze_seconds=mw.left_panel.analyze_seconds,
+                **cache_kwargs(item.detail))
+        except (sqlite3.Error, OSError) as exc:
+            mw.log_panel.log_error(f"写入曲库状态库失败: {exc}")
 
     def on_stop_scan(self) -> None:
         self.mw._scan_manager.stop()
@@ -174,6 +244,8 @@ class ScanController(QObject):
         mw._results[item.filepath] = item
         mw.result_table.update_row_by_path(item.filepath, item)
         if item.status == STATUS_DONE:
+            if not item.from_cache:
+                self._save_to_library(item)
             kind = "假无损" if item.is_fake else "真无损"
             mw.log_panel.log(f"{item.filename} → {kind}，评分 {item.score}")
         else:
@@ -215,6 +287,23 @@ class ScanController(QObject):
         else:
             mw.log_panel.log(f"扫描完成：共 {len(done_items)} 首（{detail}）")
 
+        # v2.1 批 0：收尾批次 + 增量统计
+        db = mw._library
+        if db is not None and self._scan_batch_id:
+            cached = sum(1 for i in mw._results.values() if i.from_cache)
+            try:
+                db.end_batch(
+                    self._scan_batch_id,
+                    f"共 {len(mw._results)} 首，缓存命中 {cached} 首")
+            except sqlite3.Error:
+                pass
+            if cached:
+                mw.log_panel.log(
+                    f"曲库状态库：{cached} 首命中缓存（未重跑分析），"
+                    f"{len(done_items) - cached} 首为本次新分析并已入库")
+            elif done_items:
+                mw.log_panel.log(f"曲库状态库：{len(done_items)} 首已入库")
+
 
 
 class FileOpsController(QObject):
@@ -225,6 +314,33 @@ class FileOpsController(QObject):
         self.mw = mw
         self._fp_cancel = threading.Event()
         self._fp_dlg = None
+
+    # ---------------- 变更记账（v2.1 批 0） ----------------
+    def _begin(self, db, kind: str) -> int:
+        """开一个批次；库不可用返回 0（后续记账全部跳过，不阻塞操作）"""
+        if db is None:
+            return 0
+        try:
+            return db.begin_batch(kind)
+        except sqlite3.Error as exc:
+            self.mw.log_panel.log_error(f"曲库状态库不可用（本次操作不记账）: {exc}")
+            return 0
+
+    def _record(self, db, batch_id: int, action: str, results: list) -> None:
+        if db is None or not batch_id:
+            return
+        try:
+            record_ops(db, batch_id, action, results)
+        except sqlite3.Error as exc:
+            self.mw.log_panel.log_error(f"变更记账失败: {exc}")
+
+    def _end(self, db, batch_id: int, summary: str) -> None:
+        if db is None or not batch_id:
+            return
+        try:
+            db.end_batch(batch_id, summary)
+        except sqlite3.Error:
+            pass
 
     # ---------------- 操作范围选择（M4.6） ----------------
     def _pick_scope(self, title: str, allow_fake_filter: bool = False,
@@ -362,6 +478,20 @@ class FileOpsController(QObject):
         if dialog.results:
             ok_cnt = sum(1 for r in dialog.results if r.ok)
             fail = [r for r in dialog.results if not r.ok]
+            db = mw._open_library()
+            batch_id = self._begin(db, "unlock")
+            if db is not None and batch_id:
+                # 解锁产出是副本（源文件只读）：记账但不可自动撤销
+                try:
+                    for r in dialog.results:
+                        record_one(db, batch_id, ACTION_UNLOCK, r.src, r.dst,
+                                   reason=r.message, ok=bool(r.ok),
+                                   error="" if r.ok else r.message,
+                                   reversible=False)
+                except sqlite3.Error as exc:
+                    mw.log_panel.log_error(f"变更记账失败: {exc}")
+            self._end(db, batch_id,
+                      f"成功 {ok_cnt} 个，失败 {len(fail)} 个")
             mw.log_panel.log(
                 f"格式解锁完成：成功 {ok_cnt} 个，失败 {len(fail)} 个")
             for r in fail:
@@ -428,6 +558,9 @@ class FileOpsController(QObject):
         未定义），确认改名对话框后 AttributeError 闪退。逻辑自
         v1.4.0 main_window 逐字迁回，self→mw。"""
         mw = self.mw
+        journal_action = _JOURNAL_BY_NAME.get(action_name, ACTION_RENAME)
+        db = mw._open_library()
+        batch_id = self._begin(db, journal_action)
         if mw.safe_mode_on:
             for op in plan:  # 产出重定向：复制到安全输出目录，原文件不动
                 op.new_path = mw._safe_map(op.new_path)
@@ -448,6 +581,13 @@ class FileOpsController(QObject):
             else:
                 mw.log_panel.log_error(
                     f"{action_name}失败: {old_name} ← {err}")
+        # 安全模式产出的是副本：如实记账但不可自动撤销
+        self._record(db, batch_id,
+                     ACTION_COPY if mw.safe_mode_on else journal_action,
+                     results)
+        self._end(db, batch_id,
+                  f"{action_name}：成功 {ok_cnt} 个，"
+                  f"失败 {len(results) - ok_cnt} 个")
         mw.log_panel.log(
             f"{action_name}完成: 成功 {ok_cnt} 个，"
             f"失败 {len(results) - ok_cnt} 个")
@@ -594,6 +734,8 @@ class FileOpsController(QObject):
             return
 
         plan, _ = build_clear_plan(groups, mw._current_folder)
+        db = mw._open_library()
+        batch_id = self._begin(db, "dedupe")
         results = execute_move_plan(plan)
         ok_cnt = 0
         moved = []  # (new_path, old_path) 供还原清单
@@ -618,6 +760,10 @@ class FileOpsController(QObject):
         if moved:
             record_restore_map(
                 str(Path(mw._current_folder) / CLEAR_DIR_NAME), moved)
+        self._record(db, batch_id, ACTION_MOVE, results)
+        self._end(db, batch_id,
+                  f"移入 {CLEAR_DIR_NAME}/ {ok_cnt} 个，"
+                  f"失败 {len(results) - ok_cnt} 个")
         mw._refresh_restore_enabled()
         mw.log_panel.log(
             f"去重完成: 移入 {CLEAR_DIR_NAME}/ 共 {ok_cnt} 个，"
@@ -646,6 +792,8 @@ class FileOpsController(QObject):
             mw.log_panel.log("还原已取消")
             return
 
+        db = mw._open_library()
+        batch_id = self._begin(db, "restore")
         results = execute_move_plan(plan)
         ok_cnt = 0
         restored = []
@@ -661,6 +809,9 @@ class FileOpsController(QObject):
                 mw.log_panel.log_error(f"还原失败: {name} ← {err}")
         if restored:
             prune_restore_map(clear_dir, restored)
+        self._record(db, batch_id, ACTION_RESTORE, results)
+        self._end(db, batch_id,
+                  f"还原 {ok_cnt} 个，失败 {len(results) - ok_cnt} 个")
         mw._refresh_restore_enabled()
         mw.log_panel.log(
             f"还原完成: 成功 {ok_cnt} 个，失败 {len(results) - ok_cnt} 个")
@@ -679,6 +830,8 @@ class FileOpsController(QObject):
             mw.log_panel.log("歌单没有匹配到任何文件，未执行复制")
             return
 
+        db = mw._open_library()
+        batch_id = self._begin(db, "playlist")
         try:
             copied, failed, dest_dir = copy_matched(
                 mr.matched,
@@ -688,8 +841,23 @@ class FileOpsController(QObject):
         except OSError as exc:
             # 歌单名净化后仍可能撞 Windows 保留名/目标被占用等
             mw.log_panel.log_error(f"歌单文件夹创建失败: {exc}")
+            self._end(db, batch_id, "歌单文件夹创建失败")
             return
         audio_copied = len({c[1] for c in copied})
+        if db is not None and batch_id:
+            # 复制产出是副本：如实记账但不可自动撤销
+            try:
+                for src, dst in copied:
+                    record_one(db, batch_id, ACTION_COPY, src, dst,
+                               reason=dialog.playlist_name, reversible=False)
+                for src, err in failed:
+                    record_one(db, batch_id, ACTION_COPY, src, "",
+                               reason=dialog.playlist_name, ok=False,
+                               error=err, reversible=False)
+            except sqlite3.Error as exc:
+                mw.log_panel.log_error(f"变更记账失败: {exc}")
+        self._end(db, batch_id,
+                  f"歌单「{dialog.playlist_name}」复制 {audio_copied} 个文件")
         if mw.safe_mode_on:
             mw.log_panel.log(
                 f"安全模式：歌单文件夹建在安全输出目录 {dest_dir}")
@@ -712,3 +880,109 @@ class FileOpsController(QObject):
             # 未匹配清单同步到剪贴板，方便去别处置歌
             QApplication.clipboard().setText(miss_text)
             mw.log_panel.log("未匹配清单已复制到剪贴板")
+
+    # ---------------- 变更历史（v2.1 批 0） ----------------
+    def on_undo_batch(self) -> None:
+        """撤销最近一批仍可撤销的变更（journal 反向操作，不删任何记录）"""
+        mw = self.mw
+        db = mw._open_library()
+        if db is None:
+            mw.log_panel.log("曲库状态库不可用，无法撤销")
+            return
+        try:
+            batch = db.last_undoable_batch()
+        except sqlite3.Error as exc:
+            mw.log_panel.log_error(f"读取变更历史失败: {exc}")
+            return
+        if batch is None:
+            mw.log_panel.log("没有可撤销的变更")
+            return
+
+        plan, skipped = build_undo_plan(db, batch["id"])
+        for path, why in skipped:
+            mw.log_panel.log(f"撤销跳过: {Path(path).name} ← {why}")
+        if not plan:
+            mw.log_panel.log(
+                f"批次 #{batch['id']} 没有可自动撤销的条目（原因见上方）")
+            return
+
+        kind = BATCH_KIND_LABELS.get(batch["kind"], batch["kind"])
+        box = QMessageBox(mw)
+        box.setWindowTitle("撤销变更")
+        box.setText(f"将撤销批次 #{batch['id']}（{kind}）的 "
+                    f"{len(plan)} 项变更，继续？")
+        box.setInformativeText(
+            "撤销会把文件移回原位置。原位置已被占用、或文件已不在记录位置的"
+            "条目会自动跳过——绝不覆盖、绝不删除任何文件。\n"
+            "撤销本身也会记入变更历史，可再次撤销（= 重做）。")
+        btn_ok = box.addButton("撤销", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("取消", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is not btn_ok:
+            mw.log_panel.log("撤销已取消，未移动任何文件")
+            return
+
+        try:
+            undo_batch_id = db.begin_batch("undo")
+            ok_cnt, fail_cnt, _ = execute_undo(db, batch["id"], undo_batch_id)
+            db.end_batch(
+                undo_batch_id,
+                f"撤销批次 #{batch['id']}：成功 {ok_cnt} 个，失败 {fail_cnt} 个")
+        except sqlite3.Error as exc:
+            mw.log_panel.log_error(f"撤销过程中记账失败: {exc}")
+            return
+
+        if batch["kind"] == "restore":
+            # 撤销「还原清除」= 文件回到 _待清除/：把映射补回还原清单，
+            # 否则「还原清除」会认为这些文件已不存在
+            moved = [(e["src"], e["dst"])
+                     for e in db.journal_of_batch(undo_batch_id) if e["ok"]]
+            if moved:
+                record_restore_map(
+                    str(Path(mw._current_folder) / CLEAR_DIR_NAME), moved)
+
+        mw._refresh_restore_enabled()
+        mw.log_panel.log(
+            f"已撤销批次 #{batch['id']}（{kind}）：成功 {ok_cnt} 个，"
+            f"失败 {fail_cnt} 个；表格可能已过期，建议重新扫描")
+
+    def on_change_report(self) -> None:
+        """导出某一批的变更报告（.md / .csv / .html）"""
+        mw = self.mw
+        db = mw._open_library()
+        if db is None:
+            mw.log_panel.log("曲库状态库不可用，无法导出变更报告")
+            return
+        try:
+            batches = db.list_batches(50)
+        except sqlite3.Error as exc:
+            mw.log_panel.log_error(f"读取变更历史失败: {exc}")
+            return
+        if not batches:
+            mw.log_panel.log("还没有任何变更记录")
+            return
+
+        labels = [
+            f"#{b['id']} {BATCH_KIND_LABELS.get(b['kind'], b['kind'])}"
+            f" {b['started']}｜{b['summary'] or '—'}"
+            for b in batches]
+        choice, ok = QInputDialog.getItem(
+            mw, "导出变更报告", "选择批次:", labels, 0, False)
+        if not ok:
+            return
+        batch_id = batches[labels.index(choice)]["id"]
+
+        default = str(Path(mw._current_folder or str(Path.home()))
+                      / f"SonicCheck变更_批次{batch_id}_"
+                        f"{datetime.now():%Y%m%d_%H%M}.md")
+        path, _ = QFileDialog.getSaveFileName(
+            mw, "导出变更报告", default,
+            "Markdown (*.md);;CSV (*.csv);;HTML (*.html)")
+        if not path:
+            return
+        try:
+            rows, real_path = export_batch_report(db, batch_id, path)
+        except OSError as exc:
+            mw.log_panel.log_error(f"变更报告导出失败: {exc}")
+            return
+        mw.log_panel.log(f"变更报告已导出（{rows} 条）: {real_path}")
