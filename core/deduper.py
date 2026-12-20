@@ -203,35 +203,54 @@ def find_duplicate_groups(items: list, fingerprints: dict = None) -> list:
     return groups
 
 
+def _plan_moves(entries: list, clear_dir: Path, taken: set) -> list:
+    """[(源路径, 原因)] → MoveOp 列表（音频 + 同 stem 的 .lrc 跟随）。
+
+    撞名自动加 (n) 序号；taken 在整批内累积，保证计划内部不互撞。
+    去重清除与标记处置共用本函数——两条来路进同一个隔离区、同一份
+    还原清单，「还原清除」与 journal 撤销对它们一视同仁。
+    """
+    plan: list = []
+    for path, reason in entries:
+        old = Path(path)
+        candidates = [(old, 'audio')]
+        lrc_old = companion_lrc(old)
+        if lrc_old is not None:
+            candidates.append((lrc_old, 'lrc'))
+        for src, kind in candidates:
+            dst = clear_dir / src.name
+            n = 1
+            while (str(dst).lower() in taken) or dst.exists():
+                dst = clear_dir / f"{src.stem} ({n}){src.suffix}"
+                n += 1
+            taken.add(str(dst).lower())
+            plan.append(MoveOp(str(src), str(dst), kind, reason))
+    return plan
+
+
 def build_clear_plan(groups: list, target_root: str) -> tuple:
     """非最优文件移到 <target_root>/_待清除/。
 
     返回 (plan, skipped)：plan 为 MoveOp 列表；
     skipped 为 (path, 原因)——如同名 lrc 不存在等无需处理项（预留给日志）。
     """
-    plan: list = []
-    skipped: list = []
-    clear_dir = Path(target_root) / CLEAR_DIR_NAME
-    taken = set()  # 目标名占用（小写，Windows 不敏感）
-
+    entries: list = []
     for g in groups:
         keep_name = g.keep.filename if g.keep else "?"
         for item in g.clear:
-            old = Path(item.filepath)
-            candidates = [(old, 'audio')]
-            lrc_old = companion_lrc(old)
-            if lrc_old is not None:
-                candidates.append((lrc_old, 'lrc'))
-            for src, kind in candidates:
-                dst = clear_dir / src.name
-                n = 1
-                while (str(dst).lower() in taken) or dst.exists():
-                    dst = clear_dir / f"{src.stem} ({n}){src.suffix}"
-                    n += 1
-                taken.add(str(dst).lower())
-                plan.append(MoveOp(str(src), str(dst), kind,
-                                   f"{g.label}（保留: {keep_name}）"))
-    return plan, skipped
+            entries.append((item.filepath, f"{g.label}（保留: {keep_name}）"))
+    return _plan_moves(entries, Path(target_root) / CLEAR_DIR_NAME, set()), []
+
+
+def build_quarantine_plan(paths: list, target_root: str,
+                          reason: str = "") -> tuple:
+    """把指定文件移入 <target_root>/_待清除/（批 1：标记队列的人工处置）。
+
+    返回 (plan, skipped)，结构同 build_clear_plan。源文件只读不动地
+    「移走」而非删除——误判代价 > 漏报（DEC-005）。
+    """
+    entries = [(p, reason or "人工处置") for p in paths]
+    return _plan_moves(entries, Path(target_root) / CLEAR_DIR_NAME, set()), []
 
 
 def execute_move_plan(plan: list) -> list:

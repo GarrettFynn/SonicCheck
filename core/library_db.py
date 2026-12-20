@@ -27,7 +27,7 @@ from pathlib import Path
 
 DB_DIR_NAME = ".soniccheck"
 DB_FILE_NAME = "library.db"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2   # v2：新增 marks 表（批 1 统一标记与决策记忆）
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -76,6 +76,26 @@ CREATE TABLE IF NOT EXISTS journal (
 );
 
 CREATE INDEX IF NOT EXISTS idx_journal_batch ON journal(batch_id);
+
+-- 统一标记（批 1）：重复 / 假无损 / 疑似升频 / 低分。
+-- 标记 ≠ 删除：status 记录人工决定（keep/ignored 落库后不再提示，
+-- 即「决策记忆」），文件只有经人工确认才会被移入隔离区。
+CREATE TABLE IF NOT EXISTS marks (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    rel_path   TEXT    NOT NULL,
+    kind       TEXT    NOT NULL,
+    severity   TEXT    NOT NULL DEFAULT 'medium',
+    reason     TEXT    NOT NULL DEFAULT '',
+    group_key  TEXT    NOT NULL DEFAULT '',
+    suggestion TEXT    NOT NULL DEFAULT '',
+    status     TEXT    NOT NULL DEFAULT 'pending',
+    created    TEXT    NOT NULL,
+    decided_at TEXT    NOT NULL DEFAULT '',
+    UNIQUE(rel_path, kind, group_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_marks_status ON marks(status);
+CREATE INDEX IF NOT EXISTS idx_marks_path ON marks(rel_path);
 """
 
 
@@ -161,6 +181,13 @@ class LibraryDB:
                 # 库比程序新（用户降级）：不猜结构，直接当损坏处理重建
                 raise sqlite3.DatabaseError(
                     f"库 schema {row['value']} 高于程序支持的 {SCHEMA_VERSION}")
+            elif int(row["value"]) < SCHEMA_VERSION:
+                # 旧库：_SCHEMA 全是 IF NOT EXISTS，上面已补齐新表与索引，
+                # 这里只推进版本号（批 1 的 marks 表即由此自动补上）。
+                # 迁移只增不改：老表结构一律不动，老数据原样保留。
+                self._conn.execute(
+                    "UPDATE meta SET value=? WHERE key='schema_version'",
+                    (str(SCHEMA_VERSION),))
 
     def _quarantine_and_rebuild(self) -> None:
         """坏库改名留存（.corrupt-时间戳），再重建一个空库。"""
@@ -354,3 +381,75 @@ class LibraryDB:
             "   AND j.reversible=1 AND j.undone=0)"
             " ORDER BY b.id DESC LIMIT 1").fetchone()
         return dict(row) if row is not None else None
+
+    # ---------------- marks（批 1：统一标记与决策记忆） ----------------
+    def upsert_mark(self, rel_path: str, kind: str, severity: str,
+                    reason: str, group_key: str = "",
+                    suggestion: str = "") -> int:
+        """写入/刷新一条标记，返回其 id。
+
+        决策记忆：已人工决定的 status 与 decided_at **绝不覆盖**——重新
+        扫描只会刷新 reason/severity/suggestion，用户说过「保留」的文件
+        不会再被推回待处理队列。
+        """
+        with self.conn:
+            self.conn.execute(
+                "INSERT INTO marks(rel_path, kind, severity, reason,"
+                " group_key, suggestion, status, created)"
+                " VALUES(?,?,?,?,?,?, 'pending', ?)"
+                " ON CONFLICT(rel_path, kind, group_key) DO UPDATE SET"
+                " severity=excluded.severity, reason=excluded.reason,"
+                " suggestion=excluded.suggestion",
+                (rel_path, kind, severity, reason, group_key, suggestion,
+                 _now()))
+            row = self.conn.execute(
+                "SELECT id FROM marks WHERE rel_path=? AND kind=?"
+                " AND group_key=?", (rel_path, kind, group_key)).fetchone()
+            return int(row["id"]) if row is not None else 0
+
+    def list_marks(self, status: str = None, kind: str = None) -> list:
+        """按严重度（high→low）再按 id 排序；status/kind 可选过滤"""
+        sql = "SELECT * FROM marks"
+        conds, args = [], []
+        if status:
+            conds.append("status=?")
+            args.append(status)
+        if kind:
+            conds.append("kind=?")
+            args.append(kind)
+        if conds:
+            sql += " WHERE " + " AND ".join(conds)
+        sql += (" ORDER BY CASE severity WHEN 'high' THEN 0"
+                " WHEN 'medium' THEN 1 ELSE 2 END, id")
+        return [dict(r) for r in self.conn.execute(sql, args).fetchall()]
+
+    def set_mark_status(self, mark_id: int, status: str) -> None:
+        """人工决定：pending / keep / ignored（decided_at 记下决定时刻）"""
+        with self.conn:
+            self.conn.execute(
+                "UPDATE marks SET status=?, decided_at=? WHERE id=?",
+                (status, "" if status == "pending" else _now(),
+                 int(mark_id)))
+
+    def delete_marks_of(self, rel_path: str) -> int:
+        """文件移入隔离区后清掉它的标记（撤销回来重新扫描会重新生成）"""
+        with self.conn:
+            cur = self.conn.execute(
+                "DELETE FROM marks WHERE rel_path=?", (rel_path,))
+            return int(cur.rowcount)
+
+    def count_marks(self, status: str = None) -> int:
+        if status:
+            return int(self.conn.execute(
+                "SELECT COUNT(*) FROM marks WHERE status=?",
+                (status,)).fetchone()[0])
+        return int(self.conn.execute(
+            "SELECT COUNT(*) FROM marks").fetchone()[0])
+
+    def prune_marks(self) -> int:
+        """清掉 tracks 里已不存在的文件对应的标记（孤儿标记）"""
+        with self.conn:
+            cur = self.conn.execute(
+                "DELETE FROM marks WHERE rel_path NOT IN"
+                " (SELECT rel_path FROM tracks)")
+            return int(cur.rowcount)
