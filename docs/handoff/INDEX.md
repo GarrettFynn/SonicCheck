@@ -20,7 +20,28 @@
 | 5 | `../guide/ONBOARDING.md` | 项目全景与门禁（更完整版） | 推荐 |
 | 6 | `../design/*.md` | 改代码前按需查的设计书 | 按需 |
 
-## 三、与主文档体系的关系
+## 三、⚠️ 记忆文档不在 main 上（必须随交接单独提供）
+
+`docs/INDEX.md` 与 `docs/project-memory/` 被 `.git/info/exclude` 排除，
+**不在任何远端 main 分支上**（按 DEC-009 走 internal 非公开通道）。
+而交接包与启动指令要求必读 `docs/project-memory/dev/pitfalls.md`（25 条坑）
+与 `product/decisions.md`（决策依据）。
+
+**交接时必须额外提供**（直接拷贝目录，不走 git）：
+
+```
+docs/INDEX.md
+docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessions
+```
+
+若只 clone main，新模型会**读不到这些文件**——启动指令里已写明「找不到就
+停下来问」，不要让它瞎猜。
+
+> 另注：`internal` 分支上有记忆文档，但**版本落后**（截至 2026-10-07，
+> 缺 DEC-013、P-017~P-025 与 2026-12-21 会话），**不要**用它当交接源——
+> 要用本地工作区的版本。
+
+## 四、与主文档体系的关系
 
 - 本目录是**交接专用**，不重复维护内容：需要细节时一律指向 `docs/` 权威文档；
 - 任务书的权威源是 `../tasks/TASK_批3_传输闭环.md`，本目录只放简报；
