@@ -19,7 +19,7 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
-from PyQt6.QtCore import QObject, QRunnable, QThreadPool, pyqtSignal
+from PyQt6.QtCore import QObject, QRunnable, QThreadPool, Qt, pyqtSignal
 from PyQt6.QtWidgets import (QCheckBox, QFileDialog, QInputDialog,
                              QMessageBox, QProgressDialog)
 
@@ -48,7 +48,11 @@ from core.journal import (ACTION_COPY, ACTION_MOVE, ACTION_RENAME,
                           ACTION_RESTORE, ACTION_TAG_RENAME, ACTION_UNLOCK,
                           build_undo_plan, execute_undo, record_one,
                           record_ops)
+from core.fsutil import unique_path
 from core.library_db import to_rel
+from core.manifest import (ManifestError, load_snapshot, manifest_summary,
+                         read_manifest, write_manifest, write_manifest_csv)
+from core.verifier import format_report, format_summary
 from core.marks import (DEFAULT_LOW_SCORE, STATUS_IGNORED, STATUS_KEEP,
                         build_marks, decide_marks, dismiss_marks_of, enrich,
                         pending_marks, sync_marks)
@@ -231,6 +235,58 @@ class _EnumWorker(QRunnable):
     def run(self) -> None:
         files, skipped = find_audio_files(self.root)
         self.signals.done.emit(files, skipped)
+
+
+class _ManifestSignals(QObject):
+    progress = pyqtSignal(int, int)
+    done = pyqtSignal(dict, dict)   # manifest, fresh（hash 缓存，主线程回写）
+
+
+class _ManifestWorker(QRunnable):
+    """后台计算全文件 hash（批 3）
+
+    100GB 曲库顺序读约 200s——绝不能在主线程算。后台线程只做纯计算，
+    hash 缓存由主线程回写（写库只在主线程，与批 1c 声纹同一套路）。
+    """
+
+    def __init__(self, snapshot: dict, root: str, cancel: threading.Event):
+        super().__init__()
+        self.snapshot = snapshot
+        self.root = root
+        self.cancel = cancel
+        self.signals = _ManifestSignals()
+
+    def run(self) -> None:
+        from core.manifest import collect_manifest
+        manifest, fresh = collect_manifest(
+            self.snapshot, self.root,
+            progress_cb=lambda k, n: self.signals.progress.emit(k, n),
+            cancel_check=self.cancel.is_set)
+        self.signals.done.emit(manifest, fresh)
+
+
+class _VerifySignals(QObject):
+    progress = pyqtSignal(int, int)
+    done = pyqtSignal(dict)
+
+
+class _VerifyWorker(QRunnable):
+    """后台校验目标介质（批 3；只读，绝不碰目标目录里的文件）"""
+
+    def __init__(self, manifest: dict, target: str, cancel: threading.Event):
+        super().__init__()
+        self.manifest = manifest
+        self.target = target
+        self.cancel = cancel
+        self.signals = _VerifySignals()
+
+    def run(self) -> None:
+        from core.verifier import verify
+        result = verify(
+            self.manifest, self.target,
+            progress_cb=lambda k, n: self.signals.progress.emit(k, n),
+            cancel_check=self.cancel.is_set)
+        self.signals.done.emit(result)
 
 
 class ScanController(QObject):
@@ -484,6 +540,10 @@ class FileOpsController(QObject):
         self._match_cancel = threading.Event()   # 批 1c：后台比对
         self._match_dlg = None
         self._ai_cancel = threading.Event()      # 批 2：后台 AI 请求
+        self._manifest_cancel = threading.Event()  # 批 3：后台算 hash
+        self._manifest_dlg = None
+        self._verify_cancel = threading.Event()    # 批 3：后台校验
+        self._verify_dlg = None
 
     # ---------------- 变更记账（v2.1 批 0） ----------------
     def _begin(self, db, kind: str) -> int:
@@ -1671,3 +1731,246 @@ class FileOpsController(QObject):
         box.setText(f"AI 建议（{len(actions)} 条行动）：")
         box.setDetailedText("\n\n".join(lines))
         box.exec()
+
+    # ---------------- 传输清单与介质校验（批 3） ----------------
+    def on_manifest(self, action: str) -> None:
+        """「传输清单 ▾」分派：export / verify"""
+        if action == "export":
+            self.on_export_manifest()
+        elif action == "verify":
+            self.on_verify()
+
+    def _pick_manifest_scope(self, db) -> tuple:
+        """导出范围：全部 / 仅无待处理标记 / 仅选中行。
+
+        返回 (rel_path 列表, 总字节)；列表为空 = 没有可导出的文件，
+        返回 None = 用户取消。
+        """
+        mw = self.mw
+        rows = db.list_tracks_detail()
+        if not rows:
+            mw.log_panel.log("曲库里还没有分析结果，先扫描一次")
+            return [], 0
+        all_rels = [r["rel_path"] for r in rows]
+        size_of = {r["rel_path"]: int(r.get("size") or 0) for r in rows}
+        pending = {m["rel_path"] for m in pending_marks(db)}
+        clean = [rel for rel in all_rels if rel not in pending]
+        sel = [to_rel(db.root, p) for p in mw.result_table.selected_paths()
+               if p in mw._results]
+        sel = [rel for rel in sel if rel in size_of]
+
+        box = QMessageBox(mw)
+        box.setWindowTitle("导出传输清单")
+        box.setText("本次导出哪些文件？")
+        btn_all = box.addButton(f"全部文件（{len(all_rels)}）",
+                                QMessageBox.ButtonRole.AcceptRole)
+        btn_clean = box.addButton(f"仅无待处理标记（{len(clean)}）",
+                                  QMessageBox.ButtonRole.AcceptRole)
+        btn_sel = box.addButton(f"仅选中行（{len(sel)}）",
+                                QMessageBox.ButtonRole.AcceptRole) \
+            if sel else None
+        box.addButton("取消", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is btn_all:
+            chosen = all_rels
+        elif clicked is btn_clean:
+            chosen = clean
+        elif btn_sel is not None and clicked is btn_sel:
+            chosen = sel
+        else:
+            return None, 0
+        return chosen, sum(size_of.get(r, 0) for r in chosen)
+
+    def on_export_manifest(self) -> None:
+        """导出传输清单：范围 → 耗时提示 → 后台算 hash → 写文件"""
+        mw = self.mw
+        if not mw._current_folder:
+            mw.log_panel.log("先选择音乐文件夹")
+            return
+        db = mw._open_library()
+        if db is None:
+            mw.log_panel.log("曲库状态库不可用，无法导出传输清单")
+            return
+        try:
+            rels, total_bytes = self._pick_manifest_scope(db)
+        except sqlite3.Error as exc:
+            mw.log_panel.log_error(f"读取曲库失败: {exc}")
+            return
+        if rels is None:
+            return
+        if not rels:
+            mw.log_panel.log("没有可导出的文件")
+            return
+        # 耗时估算：SSD 顺序读约 500MB/s（任务书口径）
+        est = max(1, int(total_bytes / (500 * 1024 * 1024)) + 1)
+        box = QMessageBox(mw)
+        box.setWindowTitle("导出传输清单")
+        box.setText(f"将计算 {len(rels)} 个文件的完整 hash")
+        box.setInformativeText(
+            f"预计约 {est} 秒（按 500MB/s 顺序读估算）。\n\n"
+            "hash 覆盖文件全部字节——校验靠它发现传输损坏；"
+            "已算过的文件走缓存，不重复读盘。")
+        btn = box.addButton("开始", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("取消", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is not btn:
+            mw.log_panel.log("已取消导出传输清单")
+            return
+
+        try:
+            snapshot = load_snapshot(db, mw._current_folder, rels)
+        except sqlite3.Error as exc:
+            mw.log_panel.log_error(f"读取曲库失败: {exc}")
+            return
+        self._manifest_cancel = threading.Event()
+        dlg = QProgressDialog("正在计算文件 hash（0/0）…", "取消", 0, 0, mw)
+        dlg.setWindowModality(Qt.WindowModality.WindowModal)
+        dlg.setMinimumDuration(0)
+        # 关掉 auto 行为：value 到 max 时 autoClose/autoReset 也会发
+        # canceled，把取消标志误置位（正常完成被当作用户取消）
+        dlg.setAutoReset(False)
+        dlg.setAutoClose(False)
+        dlg.canceled.connect(self._manifest_cancel.set)
+        self._manifest_dlg = dlg
+
+        worker = _ManifestWorker(snapshot, mw._current_folder,
+                                 self._manifest_cancel)
+        worker.signals.progress.connect(self._on_manifest_progress)
+        worker.signals.done.connect(self._on_manifest_done)
+        QThreadPool.globalInstance().start(worker)
+
+    def _on_manifest_progress(self, done: int, total: int) -> None:
+        dlg = self._manifest_dlg
+        if dlg is None:
+            return
+        dlg.setMaximum(max(1, total))
+        dlg.setLabelText(f"正在计算文件 hash（{done}/{total}）…")
+        dlg.setValue(done)
+        if self._manifest_dlg is not dlg:
+            return   # setValue 重入期间批次已收尾
+
+    def _on_manifest_done(self, manifest: dict, fresh: dict) -> None:
+        mw = self.mw
+        dlg, self._manifest_dlg = self._manifest_dlg, None
+        if dlg is not None:
+            # close() 会触发 canceled 信号，必须先断开，否则正常完成
+            # 被误判为用户取消
+            try:
+                dlg.canceled.disconnect(self._manifest_cancel.set)
+            except TypeError:
+                pass
+            dlg.close()
+        if self._manifest_cancel.is_set():
+            mw.log_panel.log("传输清单导出已取消，未写出任何文件")
+            return
+        # hash 缓存回写：主线程写库（后台线程不碰库）
+        db = mw._library
+        if db is not None:
+            for rel, (h, size, mtime, algo) in fresh.items():
+                try:
+                    db.set_content_hash(rel, h, size, mtime, algo)
+                except sqlite3.Error:
+                    pass
+        default = str(Path(mw._current_folder) / ".soniccheck"
+                      / "manifest.json")
+        path, _ = QFileDialog.getSaveFileName(
+            mw, "导出传输清单", default, "JSON 文件 (*.json)")
+        if not path:
+            mw.log_panel.log("未选择保存位置，传输清单未写出")
+            return
+        try:
+            real = write_manifest(manifest, path)
+            csv_real = write_manifest_csv(
+                manifest, str(Path(real).with_suffix(".csv")))
+        except OSError as exc:
+            mw.log_panel.log_error(f"传输清单导出失败: {exc}")
+            return
+        mw.log_panel.log(
+            f"传输清单已导出：{manifest_summary(manifest)} → {real}"
+            f"（CSV 副本：{csv_real}）")
+
+    def on_verify(self) -> None:
+        """校验目标介质：选清单 → 选目标目录 → 后台比对 → 报告（只读）"""
+        mw = self.mw
+        path, _ = QFileDialog.getOpenFileName(
+            mw, "选择传输清单", "", "JSON 文件 (*.json)")
+        if not path:
+            return
+        try:
+            manifest = read_manifest(path)
+        except ManifestError as exc:
+            mw.log_panel.log_error(str(exc))
+            return
+        target = QFileDialog.getExistingDirectory(mw, "选择目标介质目录")
+        if not target:
+            return
+        self._verify_cancel = threading.Event()
+        dlg = QProgressDialog("正在校验目标介质（0/0）…", "取消", 0, 0, mw)
+        dlg.setWindowModality(Qt.WindowModality.WindowModal)
+        dlg.setMinimumDuration(0)
+        dlg.setAutoReset(False)
+        dlg.setAutoClose(False)
+        dlg.canceled.connect(self._verify_cancel.set)
+        self._verify_dlg = dlg
+
+        worker = _VerifyWorker(manifest, target, self._verify_cancel)
+        worker.signals.progress.connect(self._on_verify_progress)
+        worker.signals.done.connect(self._on_verify_done)
+        QThreadPool.globalInstance().start(worker)
+
+    def _on_verify_progress(self, done: int, total: int) -> None:
+        dlg = self._verify_dlg
+        if dlg is None:
+            return
+        dlg.setMaximum(max(1, total))
+        dlg.setLabelText(f"正在校验目标介质（{done}/{total}）…")
+        dlg.setValue(done)
+        if self._verify_dlg is not dlg:
+            return
+
+    def _on_verify_done(self, result: dict) -> None:
+        mw = self.mw
+        dlg, self._verify_dlg = self._verify_dlg, None
+        if dlg is not None:
+            try:
+                dlg.canceled.disconnect(self._verify_cancel.set)
+            except TypeError:
+                pass
+            dlg.close()
+        if self._verify_cancel.is_set():
+            mw.log_panel.log("传输校验已取消")
+            return
+        report = format_report(result)
+        box = QMessageBox(mw)
+        box.setWindowTitle("传输校验结果")
+        box.setText(format_summary(result))
+        box.setDetailedText(report)
+        btn_save = box.addButton("导出报告", QMessageBox.ButtonRole.ActionRole)
+        box.exec()
+        if box.clickedButton() is btn_save:
+            self._export_verify_report(report)
+        if result.get("ok"):
+            mw.log_panel.log("传输校验：全部一致")
+        else:
+            mw.log_panel.log_error(
+                f"传输校验：存在不一致（缺失 {len(result['missing'])}，"
+                f"大小不符 {len(result['size_mismatch'])}，"
+                f"hash 不符 {len(result['hash_mismatch'])}）")
+
+    def _export_verify_report(self, report: str) -> None:
+        """导出校验报告文本（输出绝不覆盖已有文件）"""
+        mw = self.mw
+        default = str(Path(mw._current_folder or str(Path.home()))
+                      / f"传输校验_{datetime.now():%Y%m%d_%H%M%S}.txt")
+        path, _ = QFileDialog.getSaveFileName(
+            mw, "导出校验报告", default, "文本文件 (*.txt)")
+        if not path:
+            return
+        try:
+            real = unique_path(Path(path))
+            real.write_text(report, encoding="utf-8")
+        except OSError as exc:
+            mw.log_panel.log_error(f"校验报告导出失败: {exc}")
+            return
+        mw.log_panel.log(f"校验报告已导出: {real}")

@@ -40,6 +40,7 @@ QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.StandardButton.N
 QMessageBox.about = staticmethod(lambda *a, **k: None)
 QFileDialog.getExistingDirectory = staticmethod(lambda *a, **k: "")
 QFileDialog.getOpenFileNames = staticmethod(lambda *a, **k: ([], ""))
+QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: ("", ""))
 QFileDialog.getSaveFileName = staticmethod(lambda *a, **k: ("", ""))
 QInputDialog.getText = staticmethod(lambda *a, **k: ("", False))
 QInputDialog.getItem = staticmethod(lambda *a, **k: ("", False))
@@ -102,6 +103,10 @@ def main():
         ("窗口", lambda: w.on_ai("verdict")),
         ("窗口", lambda: w.on_ai("naming")),
         ("窗口", lambda: w.on_ai("brief")),
+        # 批 3：传输清单导出 / 目标介质校验（文件对话框已 mock，
+        # 巡检只走「用户取消」分支，不会往用户目录写清单）
+        ("窗口", lambda: w.on_manifest("export")),
+        ("窗口", lambda: w.on_manifest("verify")),
         ("窗口", lambda: w.on_show_detail("不存在的路径")),
         ("窗口", lambda: w.on_file_started(str(d / "ok.flac"))),
         ("窗口", lambda: w.on_file_done(ok_item)),

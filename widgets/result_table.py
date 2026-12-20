@@ -43,6 +43,7 @@ class ResultTable(QWidget):
     change_report_clicked = pyqtSignal()  # v2.1 批 0：导出变更报告
     marks_clicked = pyqtSignal()          # 批 1：待处理队列
     ai_clicked = pyqtSignal(str)          # 批 2：AI 动作（verdict/naming/brief/settings）
+    manifest_clicked = pyqtSignal(str)    # 批 3：传输清单（export/verify）
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -125,6 +126,13 @@ class ResultTable(QWidget):
             "灰区音质裁决 / 命名建议 / 整库整理顾问（AI 只给建议，不改判定）")
         self.btn_ai.setMenu(self._build_ai_menu())
         bar2.addWidget(self.btn_ai)
+        # 批 3：传输清单收进下拉菜单（第二排控件已够多，不再堆按钮）
+        self.btn_manifest = QPushButton("传输清单 ▾", self)
+        self.btn_manifest.setToolTip(
+            "导出传输清单（路径/大小/hash/判定/评分/标记）"
+            "，或校验目标介质（只读，不改任何文件）")
+        self.btn_manifest.setMenu(self._build_manifest_menu())
+        bar2.addWidget(self.btn_manifest)
         bar2.addStretch(1)
         bar2.addWidget(QLabel("双击行查看详情", self))
         lay.addLayout(bar2)
@@ -187,6 +195,18 @@ class ResultTable(QWidget):
         act = menu.addAction("AI 设置…")
         act.triggered.connect(
             lambda _checked=False: self.ai_clicked.emit("settings"))
+        return menu
+
+    def _build_manifest_menu(self):
+        """传输清单下拉菜单（批 3）"""
+        from PyQt6.QtWidgets import QMenu
+        menu = QMenu(self)
+        for key, text in (("export", "导出传输清单…"),
+                          ("verify", "校验传输结果…")):
+            act = menu.addAction(text)
+            # 默认参数捕获 key，避免闭包全部指向最后一项
+            act.triggered.connect(
+                lambda _checked=False, k=key: self.manifest_clicked.emit(k))
         return menu
 
     def _on_double_clicked(self, proxy_index) -> None:
