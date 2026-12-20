@@ -24,3 +24,8 @@ class ResultItem:
     status: str = STATUS_PENDING  # pending / analyzing / done / error
     error_message: str = ""     # status == error 时的失败原因
     detail: dict = field(default_factory=dict)  # 完整分析结果（M3 导出 CSV 用）
+    # ---- v2.1 批 0：曲库状态库（core/library_db.py）相关 ----
+    from_cache: bool = False    # 本行来自缓存复用（未重跑 ffmpeg）
+    file_size: int = 0          # 分析/命中时的文件大小（缓存键）
+    file_mtime: float = 0.0     # 分析/命中时的修改时间（缓存键）
+    quick_hash: str = ""        # 前 1MB + 大小的摘要（mtime 变化时的二次确认）

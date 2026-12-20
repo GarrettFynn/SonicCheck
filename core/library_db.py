@@ -1,0 +1,356 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""曲库状态库（SQLite）：tracks / journal / batches 三表（DEC-013 批 0）
+
+为什么要有它：v2.0.2 及以前每次扫描都从零开始——没有曲库索引、没有
+变更记录、没有标记状态。批 0 补上这块地基：
+- tracks  ：分析结果缓存 → 增量扫描（size+mtime 命中即复用，零 ffmpeg）
+- journal ：append-only 变更日志 → 每次文件操作都留痕，可按批次撤销
+- batches ：一次「整理会话」的边界，撤销与变更报告都以批为单位
+
+口径（DEC-013）：
+- 库文件随曲库走：<曲库根>/.soniccheck/library.db（换盘符/换机器仍有效）
+- tracks.rel_path 存「相对曲库根」的 POSIX 路径；journal 的 src/dst 存
+  绝对路径（撤销是当下操作，且安全模式产出在曲库外，相对路径表达不了）
+- journal 只追加：撤销 = 写反向记录 + 原条标 undone，不删任何记录
+- 库损坏自动重建（分析可重跑，丢的只是记忆）；每批开始留一份 .bak
+
+core 模块保持 Qt-free（sqlite3 为标准库）。
+"""
+
+import json
+import os
+import shutil
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+
+DB_DIR_NAME = ".soniccheck"
+DB_FILE_NAME = "library.db"
+SCHEMA_VERSION = 1
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tracks (
+    rel_path        TEXT PRIMARY KEY,
+    size            INTEGER NOT NULL,
+    mtime           REAL    NOT NULL,
+    quick_hash      TEXT    NOT NULL DEFAULT '',
+    engine_version  INTEGER NOT NULL DEFAULT 0,
+    analyze_seconds INTEGER NOT NULL DEFAULT 0,
+    is_fake         INTEGER NOT NULL DEFAULT 0,
+    insufficient    INTEGER NOT NULL DEFAULT 0,
+    score           REAL    NOT NULL DEFAULT 0,
+    fake_reasons    TEXT    NOT NULL DEFAULT '[]',
+    metrics         TEXT    NOT NULL DEFAULT '{}',
+    spectrum        BLOB,
+    first_seen      TEXT    NOT NULL,
+    last_checked    TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS batches (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind     TEXT NOT NULL,
+    started  TEXT NOT NULL,
+    finished TEXT NOT NULL DEFAULT '',
+    summary  TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS journal (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id   INTEGER NOT NULL,
+    ts         TEXT    NOT NULL,
+    action     TEXT    NOT NULL,
+    src        TEXT    NOT NULL DEFAULT '',
+    dst        TEXT    NOT NULL DEFAULT '',
+    reason     TEXT    NOT NULL DEFAULT '',
+    ok         INTEGER NOT NULL DEFAULT 1,
+    error      TEXT    NOT NULL DEFAULT '',
+    reversible INTEGER NOT NULL DEFAULT 1,
+    undone     INTEGER NOT NULL DEFAULT 0,
+    undo_of    INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_journal_batch ON journal(batch_id);
+"""
+
+
+def _now() -> str:
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def to_rel(root: str, path: str) -> str:
+    """绝对路径 → 相对曲库根的 POSIX 路径；不在根下返回 ""。
+
+    先 resolve 再 relative_to：Windows 上 resolve 会把大小写规范化，
+    同一文件的不同写法落到同一个主键上（否则缓存会重复入库）。
+    离线/网络盘 resolve 抛错时退回 normpath 尽力而为。
+    """
+    try:
+        base = Path(root).resolve()
+    except OSError:
+        base = Path(os.path.normpath(root))
+    p = Path(path)
+    try:
+        return p.resolve().relative_to(base).as_posix()
+    except (ValueError, OSError):
+        pass
+    try:
+        return Path(os.path.normpath(str(p))).relative_to(base).as_posix()
+    except ValueError:
+        return ""
+
+
+def to_abs(root: str, rel_path: str) -> str:
+    """相对路径 → 绝对路径（POSIX 分隔符还原为系统分隔符）"""
+    return str(Path(root) / Path(rel_path))
+
+
+class LibraryDB:
+    """曲库状态库句柄。用法：with LibraryDB(root) as db: ..."""
+
+    def __init__(self, root: str):
+        self.root = str(root)
+        self.dir = Path(self.root) / DB_DIR_NAME
+        self.db_path = self.dir / DB_FILE_NAME
+        self._conn = None
+
+    # ---------------- 生命周期 ----------------
+    def open(self) -> "LibraryDB":
+        """建目录/建表；库损坏则改名留存并重建（丢的只是记忆）。"""
+        self.dir.mkdir(parents=True, exist_ok=True)
+        try:
+            self._conn = self._connect()
+            self._ensure_schema()
+        except sqlite3.DatabaseError:
+            self._quarantine_and_rebuild()
+        return self
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(str(self.db_path), timeout=30)
+        try:
+            conn.row_factory = sqlite3.Row
+            # WAL + NORMAL：扫描时逐条 upsert，万首库单条事务也要够快；
+            # 崩溃最多丢最后几条缓存记录（可重算），不影响判定口径。
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA synchronous=NORMAL")
+        except BaseException:
+            # 必须先放掉句柄：Windows 上文件被占用时改名会 PermissionError，
+            # 坏库就永远隔离不掉、重建永远失败
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+            raise
+        return conn
+
+    def _ensure_schema(self) -> None:
+        with self._conn:
+            self._conn.executescript(_SCHEMA)
+            row = self._conn.execute(
+                "SELECT value FROM meta WHERE key='schema_version'").fetchone()
+            if row is None:
+                self._conn.execute(
+                    "INSERT INTO meta(key, value) VALUES('schema_version', ?)",
+                    (str(SCHEMA_VERSION),))
+            elif int(row["value"]) > SCHEMA_VERSION:
+                # 库比程序新（用户降级）：不猜结构，直接当损坏处理重建
+                raise sqlite3.DatabaseError(
+                    f"库 schema {row['value']} 高于程序支持的 {SCHEMA_VERSION}")
+
+    def _quarantine_and_rebuild(self) -> None:
+        """坏库改名留存（.corrupt-时间戳），再重建一个空库。"""
+        try:
+            if self._conn is not None:
+                self._conn.close()
+        except sqlite3.Error:
+            pass
+        self._conn = None
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        for suffix in ("", "-wal", "-shm"):
+            src = Path(str(self.db_path) + suffix)
+            if src.exists():
+                try:
+                    src.rename(src.with_name(
+                        f"{DB_FILE_NAME}.corrupt-{stamp}{suffix}"))
+                except OSError:
+                    pass
+        self._conn = self._connect()
+        self._ensure_schema()
+
+    def close(self) -> None:
+        if self._conn is None:
+            return
+        try:
+            self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            self._conn.close()
+        except sqlite3.Error:
+            pass
+        self._conn = None
+
+    def __enter__(self) -> "LibraryDB":
+        return self.open()
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+    @property
+    def conn(self) -> sqlite3.Connection:
+        if self._conn is None:
+            raise RuntimeError("曲库状态库未打开")
+        return self._conn
+
+    def backup(self) -> None:
+        """留一份 .bak（每批开始调用一次；损坏时可人工改名救回）。"""
+        if self._conn is None or not self.db_path.exists():
+            return
+        try:
+            self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            shutil.copy2(str(self.db_path), str(self.db_path) + ".bak")
+        except (sqlite3.Error, OSError):
+            pass  # 备份失败不阻塞主流程
+
+    # ---------------- tracks ----------------
+    def get_track(self, rel_path: str):
+        row = self.conn.execute(
+            "SELECT * FROM tracks WHERE rel_path=?", (rel_path,)).fetchone()
+        return dict(row) if row is not None else None
+
+    def upsert_track(self, rel_path: str, size: int, mtime: float,
+                     quick_hash: str, engine_version: int,
+                     analyze_seconds: int, is_fake: bool, insufficient: bool,
+                     score: float, fake_reasons: list, metrics: dict,
+                     spectrum: bytes = None) -> None:
+        """写入/刷新一条分析结果缓存。metrics 存 JSON（不含 spectrum）。"""
+        now = _now()
+        with self.conn:
+            self.conn.execute(
+                "INSERT INTO tracks(rel_path, size, mtime, quick_hash,"
+                " engine_version, analyze_seconds, is_fake, insufficient,"
+                " score, fake_reasons, metrics, spectrum, first_seen,"
+                " last_checked)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+                " ON CONFLICT(rel_path) DO UPDATE SET"
+                " size=excluded.size, mtime=excluded.mtime,"
+                " quick_hash=excluded.quick_hash,"
+                " engine_version=excluded.engine_version,"
+                " analyze_seconds=excluded.analyze_seconds,"
+                " is_fake=excluded.is_fake,"
+                " insufficient=excluded.insufficient,"
+                " score=excluded.score,"
+                " fake_reasons=excluded.fake_reasons,"
+                " metrics=excluded.metrics,"
+                " spectrum=excluded.spectrum,"
+                " last_checked=excluded.last_checked",
+                (rel_path, int(size), float(mtime), quick_hash,
+                 int(engine_version), int(analyze_seconds),
+                 1 if is_fake else 0, 1 if insufficient else 0,
+                 float(score), json.dumps(list(fake_reasons), ensure_ascii=False),
+                 # default=str：兜住 numpy 标量等非 JSON 原生类型（缓存写不进
+                 # 比判定错更糟，宁可存成字符串也不让整条 upsert 抛错）
+                 json.dumps(metrics, ensure_ascii=False, default=str),
+                 spectrum, now, now))
+
+    def touch_track(self, rel_path: str, mtime: float) -> None:
+        """仅刷新 mtime 与校验时间（hash 二次确认命中、内容确实没变时用）"""
+        with self.conn:
+            self.conn.execute(
+                "UPDATE tracks SET mtime=?, last_checked=? WHERE rel_path=?",
+                (float(mtime), _now(), rel_path))
+
+    def delete_track(self, rel_path: str) -> None:
+        with self.conn:
+            self.conn.execute("DELETE FROM tracks WHERE rel_path=?", (rel_path,))
+
+    def rename_track(self, old_rel: str, new_rel: str) -> None:
+        """文件改名/移动后同步缓存键，避免下次扫描把同一文件当新文件重算"""
+        if not old_rel or not new_rel or old_rel == new_rel:
+            return
+        with self.conn:
+            self.conn.execute(
+                "UPDATE tracks SET rel_path=? WHERE rel_path=?",
+                (new_rel, old_rel))
+
+    def count_tracks(self) -> int:
+        return int(self.conn.execute(
+            "SELECT COUNT(*) FROM tracks").fetchone()[0])
+
+    def list_tracks(self) -> list:
+        rows = self.conn.execute(
+            "SELECT rel_path, size, mtime, is_fake, score, last_checked"
+            " FROM tracks ORDER BY rel_path").fetchall()
+        return [dict(r) for r in rows]
+
+    # ---------------- batches ----------------
+    def begin_batch(self, kind: str, summary: str = "") -> int:
+        self.backup()
+        with self.conn:
+            cur = self.conn.execute(
+                "INSERT INTO batches(kind, started, summary) VALUES(?,?,?)",
+                (kind, _now(), summary))
+            return int(cur.lastrowid)
+
+    def end_batch(self, batch_id: int, summary: str = "") -> None:
+        with self.conn:
+            self.conn.execute(
+                "UPDATE batches SET finished=?, summary=? WHERE id=?",
+                (_now(), summary, int(batch_id)))
+
+    def get_batch(self, batch_id: int):
+        row = self.conn.execute(
+            "SELECT * FROM batches WHERE id=?", (int(batch_id),)).fetchone()
+        return dict(row) if row is not None else None
+
+    def list_batches(self, limit: int = 50) -> list:
+        rows = self.conn.execute(
+            "SELECT * FROM batches ORDER BY id DESC LIMIT ?",
+            (int(limit),)).fetchall()
+        return [dict(r) for r in rows]
+
+    # ---------------- journal ----------------
+    def append_journal(self, batch_id: int, action: str, src: str = "",
+                       dst: str = "", reason: str = "", ok: bool = True,
+                       error: str = "", reversible: bool = True,
+                       undo_of: int = 0) -> int:
+        with self.conn:
+            cur = self.conn.execute(
+                "INSERT INTO journal(batch_id, ts, action, src, dst, reason,"
+                " ok, error, reversible, undo_of)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (int(batch_id), _now(), action, src, dst, reason,
+                 1 if ok else 0, error, 1 if reversible else 0,
+                 int(undo_of)))
+            return int(cur.lastrowid)
+
+    def journal_of_batch(self, batch_id: int) -> list:
+        rows = self.conn.execute(
+            "SELECT * FROM journal WHERE batch_id=? ORDER BY id",
+            (int(batch_id),)).fetchall()
+        return [dict(r) for r in rows]
+
+    def mark_undone(self, journal_id: int, undo_journal_id: int) -> None:
+        with self.conn:
+            self.conn.execute(
+                "UPDATE journal SET undone=1, undo_of=? WHERE id=?",
+                (int(undo_journal_id), int(journal_id)))
+
+    def undoable_entries(self, batch_id: int) -> list:
+        """该批中「成功、可逆、尚未撤销」的条目（按 id 倒序，撤销从后往前）"""
+        rows = self.conn.execute(
+            "SELECT * FROM journal WHERE batch_id=? AND ok=1"
+            " AND reversible=1 AND undone=0 ORDER BY id DESC",
+            (int(batch_id),)).fetchall()
+        return [dict(r) for r in rows]
+
+    def last_undoable_batch(self):
+        """最近一个仍有可撤销条目的批次（没有则 None）"""
+        row = self.conn.execute(
+            "SELECT b.* FROM batches b WHERE EXISTS ("
+            "  SELECT 1 FROM journal j WHERE j.batch_id=b.id AND j.ok=1"
+            "   AND j.reversible=1 AND j.undone=0)"
+            " ORDER BY b.id DESC LIMIT 1").fetchone()
+        return dict(row) if row is not None else None
