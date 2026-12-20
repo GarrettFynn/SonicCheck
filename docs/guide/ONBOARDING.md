@@ -1,0 +1,149 @@
+# 接手须知（ONBOARDING）
+
+> 读者：接手本项目开发的人或 AI。读完这份，你能独立跑起来、知道门禁在哪、
+> 知道改哪里不会踩雷。**不需要通读全部文档**，需要时按 [INDEX.md](../INDEX.md) 查。
+
+## 一、项目是什么
+
+**声鉴·曲库管家 SonicCheck** —— 面向 HiFi 爱好者的 Windows 桌面工具：
+管理已下载的本地音乐，在传输到其他保存介质前做整理。
+
+核心能力：
+
+| 能力 | 说明 |
+|---|---|
+| 真假无损鉴定 | 频谱断崖 / -60dB 截止 / 24bit 但 DR<4 三规则 + 六维评分（**口径冻结**） |
+| 曲库状态库 | `<曲库根>/.soniccheck/library.db`，增量扫描、变更日志、按批次撤销 |
+| 重复与音质标记 | 四类标记统一进「待处理队列」，人工决定落库（决策记忆），标记 ≠ 删除 |
+| 声纹去重 | chromaprint 指纹（落库复用）+ 后台比对 + 分片降内存 |
+| 曲库管理 | 改名、标签改名、去重清除（隔离区可还原）、歌单导入、格式解锁 |
+| AI 辅助 | 灰区音质裁决 / 文件名规范化 / 整库顾问（**只建议不执行**，自带 API） |
+| 导出 | CSV、HTML 证据报告、批次变更报告 |
+
+技术栈：Python 3.10+、PyQt6、numpy、ffmpeg（内置）、SQLite（标准库）、PyInstaller。
+
+## 二、跑起来
+
+```bash
+# 依赖
+pip install -r requirements.txt          # PyQt6 + numpy
+# ffmpeg/ffprobe 放 resources/ffmpeg/ 或装进系统 PATH
+
+# GUI
+python main.py
+
+# CLI 无头扫描（与 GUI 共用状态库缓存）
+python main.py --scan D:\Music --out report.csv
+python main.py --scan D:\Music --fresh     # 忽略缓存强制全量
+
+# 全量测试（提交前门禁）
+python tests/run_all.py
+
+# 用户入口动态巡检（改了 GUI / 控制器必跑）
+python dev/audit_slots_dynamic.py
+```
+
+打包用显式解释器（PATH 里有多个 Python 会打架，P-013）：
+`"C:/Program Files/Python311/python.exe" -m PyInstaller SonicCheck.spec`
+
+## 三、门禁与硬纪律（**不可协商**）
+
+来自根 `AGENTS.md`，违反即回退：
+
+1. **提交前 `python tests/run_all.py` 全绿**（当前 14 个套件）。
+2. **触碰 `core/analyzer.py` 判定口径**（假无损三规则 / 六维评分公式）必须附
+   `dev/compare_new_vs_legacy.py` 全字段比对 **diff=0**。口径冻结，只增不改
+   （DEC-001）。改口径还要递增 `core/analyzer.py` 的 `ENGINE_VERSION`
+   ——缓存按它失效，不递增等于让旧结论冒充新口径。
+3. **文件操作宁漏勿错**：破坏性操作走「预览 → 确认」；源文件只读；
+   输出**绝不覆盖**已有文件（撞名加序号）；删除一律先进隔离区。
+4. **发版纪律**：GitHub Release 草稿先行；版本 tag **永不复用**（v1.2.0 教训）；
+   CI 资产独立命名 `{tag}-ci` 挂草稿。
+5. **分层**：`core/` 保持 **Qt-free**（不 import PyQt6 / widgets / main_window）；
+   `threads/` 只依赖 `core/` 与 `models/`。
+6. **批式交付**：每个任务独立 commit、独立可回退，批末全量测试必须绿。
+
+另外两条来自项目记忆（踩过才知道）：
+
+- 静态引用审计（`tests/test_slot_refs.py`）只查「名字存不存在」，**拦不住语义错误**
+  （同名函数互相覆盖、方法插进 `__init__` 致半初始化）。改了 GUI / 控制器，
+  **必须跑动态巡检**。
+- 巡检会真实调用每个用户入口；涉及外部副作用（网络请求）的新入口，
+  要在巡检里 monkeypatch 成安全桩（见 P-024）。
+
+## 四、代码地图
+
+```
+main.py                入口：GUI 与 CLI（--scan / --fresh）
+main_window.py         主窗口：布局、信号接线、状态记忆、转发（APP_VERSION 在此）
+app_controllers.py     业务控制器（最厚的一层）：
+                       ScanController   扫描链 + 标记刷新
+                       FileOpsController 文件操作链 + 撤销/报告 + 待处理队列 + AI
+core/                  25 个模块，Qt-free
+  analyzer.py            判定引擎（口径冻结区）+ ENGINE_VERSION
+  scanner.py             递归枚举（排除 _待清除 / _安全输出 / .soniccheck）
+  library_db.py          SQLite 状态库：tracks/journal/batches/marks/ai_cache
+  incremental.py         增量判定（size+mtime → quick_hash 二次确认）
+  journal.py             append-only 记账 + 按批次撤销
+  marks.py               四类标记生成 + 决策记忆
+  fingerprint.py         chromaprint 采集 + 分片倒排比对
+  deduper.py             三路去重（标签/内容签名/声纹）+ 隔离区计划
+  renamer.py             改名计划（支持 stem_fn）+ 统一执行器
+  ai_advisor.py          灰区预筛 + 三项能力的请求/解析
+  ai_client.py           OpenAI 兼容客户端（标准库 urllib）
+  ai_budget.py           token 估算 + 预算护栏
+  ai_config.py / dpapi.py 配置与凭据加密
+  change_report.py       批次变更报告（MD/CSV/HTML）
+  其余：playlist / unlock / qqmusic_key / tag_renamer / html_report /
+        csv_exporter / quality_marks / ffmpeg_locator / fsutil / update_check
+models/result_item.py  ResultItem（分析结果 + 缓存键字段）
+threads/               scan_worker.py（QRunnable，命中缓存零 ffmpeg）
+                       scan_manager.py（QThreadPool 调度 + 协作式取消）
+widgets/               16 个：result_table / result_model（Model/View）、
+                       marks_dialog、settings_dialog、rename_dialog、compare_dialog 等
+tests/                 14 套件（test_*.py，自动发现）
+dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现，供口径比对）
+```
+
+数据流（扫描）：
+
+```
+选文件夹 → scanner 枚举 → ScanController._lookup_cache 查 tracks
+   ├─ 命中 → ScanWorker 用缓存行重建 ResultItem（零 ffmpeg）
+   └─ 未命中 → analyze_file → on_file_done → 写回 tracks
+扫描结束 → refresh_marks（文件级标记，O(n)）→ 标记列
+打开「待处理队列」→ 顺带算重复组 → 人工处置 → 决定落库 / 移入隔离区（journal）
+```
+
+## 五、当前状态（2026-12-21）
+
+- **已发布**：v2.0.2（`APP_VERSION` 仍是 `2.0.2`）
+- **已完成未发版**：批 0（状态库）、批 1（标记 + 声纹性能）、批 2（AI 辅助）
+  —— 提交在 main，批 0/1 已推三远端，**批 2 未推送**
+- **待开工**：批 3（传输清单 + 校验）→ 见 [tasks/TASK_批3_传输闭环.md](../tasks/TASK_批3_传输闭环.md)
+- **待拍板**：v2.1 发版节奏 → 见 [tasks/TASK_发版_v2.1.md](../tasks/TASK_发版_v2.1.md)
+
+## 六、接手第一天的建议动作
+
+1. 读根 `AGENTS.md`（门禁）与本文件（全局观）；
+2. 读 [design/ARCHITECTURE.md](../design/ARCHITECTURE.md)（分层与数据流）；
+3. 跑一遍 `python tests/run_all.py` 与 `python dev/audit_slots_dynamic.py`，
+   确认基线全绿（不绿说明环境有问题，先别改代码）；
+4. 读 [project-memory/dev/pitfalls.md](../project-memory/dev/pitfalls.md)
+   ——25 条踩过的坑，能省你半天；
+5. 从 [tasks/ROADMAP_v2.1.md](../tasks/ROADMAP_v2.1.md) 挑下一个任务，
+   按任务书的「分步实施」与「验收标准」做。
+
+## 七、常见坑速查
+
+| 症状 | 先看 |
+|---|---|
+| GUI 启动即崩 / 点按钮闪退 | P-001（槽链引用）、P-023（方法插进 `__init__`） |
+| 扫描结果与预期不符 | P-008（判定边界值）、DEC-001（口径冻结） |
+| 缓存命中了却该重算 | P-019（mtime 精度）、`ENGINE_VERSION` 是否递增 |
+| 标记/AI 结论存了但界面不显示 | P-021（路径未 `resolve`） |
+| 测试概率性失败 | P-019（依赖文件系统时间戳粒度） |
+| CI / 打包环境差异 | P-003、P-004、P-005 |
+| 改动后巡检报参数数量不匹配 | P-020（同名函数被后导入覆盖） |
+
+完整清单见 [project-memory/dev/pitfalls.md](../project-memory/dev/pitfalls.md)。

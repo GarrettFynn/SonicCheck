@@ -1,0 +1,183 @@
+# 架构总览
+
+> 一句话：分层清晰、core 无 Qt、状态落 SQLite、破坏性操作一律「计划 → 预览 → 确认 → 执行」。
+> 想知道某个功能怎么工作，先查这里的模块职责与数据流，再去对应设计书。
+
+## 一、目标与非目标
+
+**目标**
+
+- 引擎（`core/`）可独立测试、可被 CLI 直接调用，不依赖 GUI；
+- 状态可持久化：扫描结果、变更记录、人工决定、AI 结论都落库，跨会话可用；
+- 所有写文件操作**可预览、可撤销、不覆盖**；
+- 外部依赖（网络、ffmpeg、AI）失败时降级，不阻塞主流程。
+
+**非目标**
+
+- 不做跨平台（仅 Windows：`os.startfile`、DPAPI、8.3 短名等都是 Windows 语义）；
+- 不做云同步 / 多用户；
+- 不做真删除（文件只进隔离区，删除由用户手动完成）；
+- 不绕过任何 DRM（见 `LEGAL_DISCLAIMER.md`）。
+
+## 二、分层与依赖规则
+
+```
+        main_window.py            ← 布局、信号接线、状态记忆、转发
+              │
+   ┌──────────┴──────────┐
+   │                     │
+app_controllers.py     widgets/      ← 业务控制器 / 界面组件
+   │                     │
+   ├─────────┬───────────┤
+   │         │           │
+threads/   core/      models/        ← 调度 / 引擎 / 数据模型
+             │
+          sqlite3 / numpy / ffmpeg / urllib
+```
+
+**硬规则**
+
+| 规则 | 违反后果 |
+|---|---|
+| `core/` 不 import PyQt6 / widgets / main_window | 引擎无法独立测试、CLI 起不来 |
+| `threads/` 只依赖 `core/` 与 `models/` | 跨线程 UI 竞态 |
+| `widgets/` 不直接写文件、不直接调引擎的写操作 | 破坏「预览→确认」纪律 |
+| 跨线程 UI 动作一律 `pyqtSignal` 回主线程 | `QTimer.singleShot` 在普通线程永不派发（P-007） |
+| 后台线程不写库（SQLite 连接不跨线程） | 写锁竞争；指纹/AI 结论由主线程落盘 |
+
+## 三、模块职责
+
+### 入口与窗口
+
+| 文件 | 职责 |
+|---|---|
+| `main.py` | GUI 与 CLI 两条入口；CLI 不 import PyQt6；闪退日志钩子 |
+| `main_window.py` | 三栏布局、信号接线、QSettings 状态记忆、方法转发、`APP_VERSION` |
+| `app_controllers.py` | **最厚的一层**：`ScanController`（扫描链、标记刷新）、`FileOpsController`（文件操作链、撤销、报告、待处理队列、AI） |
+
+### core/（25 个模块）
+
+| 分组 | 模块 | 职责 |
+|---|---|---|
+| 判定 | `analyzer` | 假无损三规则 + 六维评分（**冻结区**）；`ENGINE_VERSION` |
+| 扫描 | `scanner` | 递归枚举，排除 `_待清除` / `*_安全输出` / `.soniccheck` |
+| 状态库 | `library_db` | SQLite 五张表 + 迁移 + 损坏自愈 |
+| | `incremental` | 缓存命中判定、quick_hash、ResultItem 往返 |
+| | `journal` | append-only 记账、按批次撤销 |
+| | `marks` | 四类标记生成、决策记忆、队列 |
+| 去重 | `deduper` | 三路并查（标签 / 内容签名 / 声纹）、隔离区计划 |
+| | `fingerprint` | chromaprint 采集、分片倒排比对 |
+| 文件操作 | `renamer` | 改名计划（支持 `stem_fn`）+ 统一执行器 |
+| | `tag_renamer` | 标签改名、文件名净化 |
+| | `playlist` | 歌单解析与复制 |
+| | `unlock` / `qqmusic_key` | 格式解锁、QQ 密钥（DPAPI） |
+| AI | `ai_advisor` | 灰区预筛、指标行、三项能力的请求/解析 |
+| | `ai_client` / `ai_budget` / `ai_config` / `dpapi` | 客户端、预算护栏、配置、凭据加密 |
+| 导出 | `csv_exporter` / `html_report` / `change_report` | CSV、HTML 证据报告、批次变更报告 |
+| 杂项 | `quality_marks` / `ffmpeg_locator` / `fsutil` / `update_check` | 质量标记文本、ffmpeg 定位、歌词伴随、更新检查 |
+
+### models/ 与 threads/
+
+- `models/result_item.py`：`ResultItem` —— 一行的全部数据（判定 + `detail` 原始结果 +
+  缓存键字段 `from_cache` / `file_size` / `file_mtime` / `quick_hash`）。
+- `threads/scan_worker.py`：单文件 `QRunnable`；**命中缓存时零 ffmpeg**。
+- `threads/scan_manager.py`：独立 `QThreadPool` 调度、协作式取消、进度结算。
+
+## 四、关键数据流
+
+### 扫描
+
+```
+选择文件夹
+  → _EnumWorker（后台枚举，避免万级曲库卡 UI）
+  → _on_files_enumerated：清空旧结果、灌入 pending 行
+  → _lookup_cache：逐文件查 tracks + decide()
+       命中 → 缓存行交给 ScanWorker，直接重建 ResultItem
+       未命中 → ScanWorker 跑 analyze_file
+  → on_file_done（主线程）：新结果 upsert_track
+  → on_scan_finished：end_batch + refresh_marks（文件级标记，O(n)）
+```
+
+### 文件操作（改名 / 去重 / 隔离区）
+
+```
+_pick_scope（选范围）→ build_*_plan（生成计划，不动文件）
+  → 对话框预览（含跳过项）→ 用户确认
+  → execute_*_plan（逐条执行，单条失败不中断）
+  → record_ops 落 journal（+ 缓存键同步）
+  → UI 同步（表格行、汇总、还原按钮可用性）
+```
+
+### 撤销
+
+```
+last_undoable_batch → build_undo_plan（倒序，冲突跳过）
+  → 确认 → execute_undo（反向移动 + 写 undo 条目 + 原条标 undone）
+  → 补回 .restore_map.json（若撤销的是「还原清除」）
+```
+
+### AI
+
+```
+on_ai(action) → 读配置（未配置只提示）
+  → 灰区预筛 / 范围选择 → 缓存过滤 → 预算计划
+  → 预览确认（超上限拒绝）→ _AIWorker 后台批量
+  → 主线程解析 → 写 ai_cache → 展示（队列 AI 列 / 对话框 / 改名计划）
+```
+
+## 五、线程模型
+
+| 工作 | 在哪 | 取消方式 |
+|---|---|---|
+| 目录枚举 | `QThreadPool` 全局池（`_EnumWorker`） | 无（快） |
+| 逐文件分析 | 独立 `QThreadPool`（`ScanManager`） | 置 `threading.Event`，worker 在阶段边界退出，ffmpeg 子进程被 kill |
+| 声纹采集 | 全局池（`_FingerprintWorker`） | 置 Event |
+| 声纹比对 | 全局池（`_MatchWorker`） | 置 Event + 进度对话框 |
+| AI 请求 | 全局池（`_AIWorker`） | 置 Event |
+| 写库 | **只在主线程** | — |
+
+**铁律**：worker 只发信号，主线程做 UI 与写库；worker 需要读库时自己开独立只读连接。
+
+## 六、配置与状态存储（三处，别搞混）
+
+| 位置 | 存什么 | 谁管 |
+|---|---|---|
+| **QSettings**（Windows 注册表） | 窗口几何、扫描参数、质量标记文本、最近文件夹、表格列宽 | `main_window.py` |
+| **`<曲库根>/.soniccheck/library.db`** | 分析缓存、变更日志、批次、标记、AI 结论 | `core/library_db.py` |
+| **`~/.soniccheck/`** | AI 配置（key 走 DPAPI）、QQ 密钥库、崩溃日志、CLI 日志 | `core/ai_config.py` 等 |
+
+曲库状态库**随曲库走**（换盘符 / 换机器仍有效）；`~/.soniccheck/` 是本机全局。
+
+## 七、关键决策与约束
+
+| 约束 | 出处 |
+|---|---|
+| 判定口径冻结（只增不改），改口径须 `ENGINE_VERSION` 递增 + 新旧全字段比对 diff=0 | DEC-001 |
+| 标记 ≠ 删除；文件只进隔离区，可还原 | DEC-005、批 1 |
+| AI 只建议不执行，不进判定不进评分 | DEC-013 |
+| journal 只追加，撤销写反向记录（撤销的撤销 = 重做） | 批 0 |
+| 缓存键绑 `ENGINE_VERSION` 与 `analyze_seconds`，参数变了必须重算 | 批 0 |
+| 路径一律存相对曲库根（tracks）/ 绝对（journal）；跨层传路径统一 `resolve()` | 批 0、P-021 |
+
+## 八、改动指引
+
+| 我要改… | 先看 |
+|---|---|
+| 判定 / 评分 | `core/analyzer.py` + **必须**跑 `dev/compare_new_vs_legacy.py`；递增 `ENGINE_VERSION` |
+| 扫描 / 缓存 | [STATE_LIBRARY.md](STATE_LIBRARY.md) |
+| 表结构 | [DATA_MODEL.md](DATA_MODEL.md)（改完递增 `SCHEMA_VERSION` + 写 `_migrate`） |
+| 标记 / 队列 / 隔离区 | [MARKS.md](MARKS.md) |
+| 声纹 | [FINGERPRINT_CACHE.md](FINGERPRINT_CACHE.md) |
+| AI | [AI_ASSIST.md](AI_ASSIST.md) |
+| 表格 | `widgets/result_model.py`（Model/View）+ `dev/bench_table.py` 基准 |
+| 新增用户入口 | `main_window.py` 接线 + `dev/audit_slots_dynamic.py` 登记 + `tests/test_slot_refs.py` 的 `LOCAL_FILES` 登记新类 |
+
+## 九、验证方式
+
+```bash
+python tests/run_all.py              # 14 套件，必须全绿
+python dev/audit_slots_dynamic.py    # 40 个用户入口，必须无异常
+python dev/compare_new_vs_legacy.py  # 仅在动判定口径时（需 samples/）
+```
+
+改动涉及性能时：`python dev/bench_table.py`（表格）、`python dev/bench_rc4.py`（解锁）。
