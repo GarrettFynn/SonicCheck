@@ -22,13 +22,31 @@ from PyQt6.QtWidgets import (QAbstractItemView, QDialog, QHBoxLayout,
                              QHeaderView, QLabel, QMessageBox, QPushButton,
                              QTableWidget, QTableWidgetItem, QVBoxLayout)
 
-COLUMNS = ("严重度", "类型", "文件", "理由", "建议")
+COLUMNS = ("严重度", "类型", "文件", "理由", "建议", "AI 建议")
 
 _SEVERITY_COLOR = {
     "high": QColor("#F44747"),
     "medium": QColor("#CCA700"),
     "low": QColor("#808080"),
 }
+
+_VERDICT_TEXT = {"fake": "倾向假无损", "true": "倾向真无损",
+                 "uncertain": "拿不准"}
+
+
+def _ai_text(row: dict) -> str:
+    """把缓存里的 AI 结论渲染成一行（批 2）。没有结论返回空串。"""
+    note = row.get("ai_note")
+    if not isinstance(note, dict) or not note:
+        return ""
+    label = _VERDICT_TEXT.get(str(note.get("verdict", "")), "未给出倾向")
+    try:
+        conf = float(note.get("confidence", 0))
+    except (TypeError, ValueError):
+        conf = 0.0
+    reason = str(note.get("reason", "")).strip()
+    text = f"{label}（{conf:.0%}）"
+    return f"{text} {reason}" if reason else text
 
 
 @dataclass
@@ -104,7 +122,7 @@ class MarksDialog(QDialog):
             for i, r in enumerate(self._rows):
                 cells = (r.get("severity_label", ""), r.get("kind_label", ""),
                          r.get("filename", ""), r.get("reason", ""),
-                         r.get("suggestion", ""))
+                         r.get("suggestion", ""), _ai_text(r))
                 for c, text in enumerate(cells):
                     item = QTableWidgetItem(str(text))
                     if c == 0:

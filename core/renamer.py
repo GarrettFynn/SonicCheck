@@ -44,13 +44,17 @@ def strip_quality_suffix(stem: str) -> str:
     return strip_quality_mark(stem)
 
 
-def build_rename_plan(items: list) -> tuple:
+def build_rename_plan(items: list, stem_fn=None) -> tuple:
     """从分析结果建重命名计划。
 
     返回 (plan, skipped)：plan 为可执行 RenameOp 列表，
     skipped 为 RenameSkip 列表（含无操作与目标冲突，供预览展示）。
 
     按路径排序后处理：撞名时谁先谁后是确定的（与扫描完成顺序无关）。
+
+    stem_fn（批 2）：item -> 目标主干（不含扩展名）。默认按本次判定加
+    质量标记；AI 命名建议传入自己的 stem_fn 即可复用同一套撞名、歌词
+    跟随与跳过规则——改名永远只有这一条执行路径。
     """
     items = sorted(items, key=lambda i: i.filepath)
     plan: list = []
@@ -63,7 +67,16 @@ def build_rename_plan(items: list) -> tuple:
         reason = "假无损" if item.is_fake else "真无损"
 
         old = Path(item.filepath)
-        new_stem = apply_mark(strip_quality_suffix(old.stem), item.is_fake)
+        if stem_fn is not None:
+            try:
+                new_stem = (stem_fn(item) or "").strip()
+            except Exception:   # 建议生成失败不能拖垮整批
+                new_stem = ""
+            if not new_stem:
+                skipped.append(RenameSkip(str(old), "未给出目标名"))
+                continue
+        else:
+            new_stem = apply_mark(strip_quality_suffix(old.stem), item.is_fake)
         candidates = [(old, KIND_AUDIO)]
         lrc_old = companion_lrc(old)
         if lrc_old is not None:

@@ -49,6 +49,12 @@ def main():
     import main_window as MW
     from models.result_item import STATUS_ERROR, ResultItem
 
+    # 批 2：巡检绝不发真实 AI 请求——把配置换成未启用（用户真实配置在
+    # ~/.soniccheck/ai_config.json，不受 QSettings 隔离保护）
+    import app_controllers as AC
+    from core.ai_config import AIConfig
+    AC.load_ai = lambda: AIConfig()
+
     w = MW.MainWindow()
     d = Path(tempfile.mkdtemp(prefix="audit_slots_dir_"))
     w.set_folder(str(d))
@@ -92,6 +98,10 @@ def main():
         # 批 1c：声纹采集/比对的完成回调（后台线程 emit → 主线程槽）
         ("控制器", lambda: w.ops._on_fp_done({}, {})),
         ("控制器", lambda: w.ops._on_match_done({})),
+        # 批 2：AI 助手三个动作（下方已把 AI 配置换成未启用，巡检不发真实请求）
+        ("窗口", lambda: w.on_ai("verdict")),
+        ("窗口", lambda: w.on_ai("naming")),
+        ("窗口", lambda: w.on_ai("brief")),
         ("窗口", lambda: w.on_show_detail("不存在的路径")),
         ("窗口", lambda: w.on_file_started(str(d / "ok.flac"))),
         ("窗口", lambda: w.on_file_done(ok_item)),

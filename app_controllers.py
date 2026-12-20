@@ -12,6 +12,7 @@ FileOpsController：导出/重命名/去重/还原/歌单/设置/解锁等文件
 转发（保持对外形状与旧测试兼容）。
 """
 
+import json
 import os
 import sqlite3
 import threading
@@ -22,6 +23,15 @@ from PyQt6.QtCore import QObject, QRunnable, QThreadPool, pyqtSignal
 from PyQt6.QtWidgets import (QCheckBox, QFileDialog, QInputDialog,
                              QMessageBox, QProgressDialog)
 
+from core.ai_advisor import (build_brief_messages, build_naming_messages,
+                             build_verdict_messages, library_stats,
+                             naming_cache_key, parse_brief_reply,
+                             parse_naming_reply, parse_verdict_reply,
+                             split_grey, verdict_cache_key, brief_cache_key)
+from core.ai_budget import plan_text_budget, plan_verdict_budget
+from core.ai_client import AIError, chat
+from core.ai_config import (DEFAULT_BASE_URL, DEFAULT_MODEL,
+                            load as load_ai, save as save_ai)
 from core.analyzer import ENGINE_VERSION
 from core.change_report import BATCH_KIND_LABELS, export_batch_report
 from core.csv_exporter import default_csv_name, export_csv
@@ -175,6 +185,39 @@ class _MatchWorker(QRunnable):
 
 class _EnumSignals(QObject):
     done = pyqtSignal(list, int)   # files, skipped_dirs
+
+
+class _AISignals(QObject):
+    progress = pyqtSignal(int, int)
+    done = pyqtSignal(list)        # [(ok, content_or_error, usage)]
+
+
+class _AIWorker(QRunnable):
+    """后台批量调用 AI（批 2）：网络请求绝不在主线程。
+
+    单批失败不影响其他批次，失败原因随结果返回；调用方负责降级——
+    AI 不可用时工具必须照常能用。
+    """
+
+    def __init__(self, cfg, batches: list, cancel: threading.Event):
+        super().__init__()
+        self.cfg = cfg
+        self.batches = batches      # [messages, ...]
+        self.cancel = cancel
+        self.signals = _AISignals()
+
+    def run(self) -> None:
+        out: list = []
+        for i, msgs in enumerate(self.batches):
+            if self.cancel.is_set():
+                break
+            try:
+                resp = chat(self.cfg, msgs)
+                out.append((True, resp["content"], resp.get("usage") or {}))
+            except AIError as exc:
+                out.append((False, str(exc), {}))
+            self.signals.progress.emit(i + 1, len(self.batches))
+        self.signals.done.emit(out)
 
 
 class _EnumWorker(QRunnable):
@@ -440,6 +483,7 @@ class FileOpsController(QObject):
         self._fp_dlg = None
         self._match_cancel = threading.Event()   # 批 1c：后台比对
         self._match_dlg = None
+        self._ai_cancel = threading.Event()      # 批 2：后台 AI 请求
 
     # ---------------- 变更记账（v2.1 批 0） ----------------
     def _begin(self, db, kind: str) -> int:
@@ -558,6 +602,7 @@ class FileOpsController(QObject):
     # ---------------- 设置 / 指南 / 解锁 ----------------
     def on_settings(self) -> None:
         mw = self.mw
+        ai_cfg = load_ai()
         current = {
             "threads": mw.left_panel.spin_threads.value(),
             "seconds": mw.left_panel.spin_seconds.value(),
@@ -570,6 +615,13 @@ class FileOpsController(QObject):
                 "settings/marks/position", POS_SUFFIX),
             "check_updates": mw._settings.value(
                 "settings/check_updates", True, type=bool),
+            # 批 2：AI 配置走 core.ai_config（key 经 DPAPI 加密，不进注册表）
+            "ai_enabled": ai_cfg.enabled,
+            "ai_base_url": ai_cfg.base_url,
+            "ai_model": ai_cfg.model,
+            "ai_api_key": "",
+            "ai_max_tokens": ai_cfg.max_tokens,
+            "ai_batch_size": ai_cfg.batch_size,
         }
         dialog = SettingsDialog(current, mw)
         if dialog.exec() != SettingsDialog.DialogCode.Accepted:
@@ -589,6 +641,25 @@ class FileOpsController(QObject):
         mw.log_panel.log(
             f"设置已更新: 线程 {v['threads']}，分析 {v['seconds']} 秒，"
             f"标记 真={v['mark_true']} 假={v['mark_fake']}（{pos_text}）")
+
+        # AI 配置落 core.ai_config（key 加密；留空表示不修改已保存的 key）
+        ai_cfg.enabled = bool(v["ai_enabled"])
+        ai_cfg.base_url = v["ai_base_url"] or DEFAULT_BASE_URL
+        ai_cfg.model = v["ai_model"] or DEFAULT_MODEL
+        if v["ai_api_key"]:
+            ai_cfg.api_key = v["ai_api_key"]
+        ai_cfg.max_tokens = int(v["ai_max_tokens"])
+        ai_cfg.batch_size = int(v["ai_batch_size"])
+        ok, note = save_ai(ai_cfg)
+        if not ok:
+            mw.log_panel.log_error(note)
+        elif note:
+            mw.log_panel.log_error(note)
+        else:
+            state = "已启用" if ai_cfg.ready else "未启用（缺 key 或未勾选）"
+            mw.log_panel.log(
+                f"AI 设置已保存：{state}，模型 {ai_cfg.model}，"
+                f"预算上限 {ai_cfg.max_tokens} token，每批 {ai_cfg.batch_size} 条")
 
     def on_guide(self) -> None:
         from widgets.guide_dialog import GuideDialog
@@ -1197,6 +1268,7 @@ class FileOpsController(QObject):
         try:
             mw.scan.refresh_marks(db, with_groups=True)
             rows = enrich(db, pending_marks(db))
+            self._attach_ai_notes(db, rows)
         except sqlite3.Error as exc:
             mw.log_panel.log_error(f"读取标记失败: {exc}")
             return
@@ -1283,3 +1355,319 @@ class FileOpsController(QObject):
             f"隔离区处置完成：移入 {ok_cnt} 个，"
             f"失败 {len(results) - ok_cnt} 个；可「还原清除」移回，"
             f"或「撤销上一批」回滚")
+
+    # ---------------- AI 辅助（批 2） ----------------
+    def _attach_ai_notes(self, db, rows: list) -> None:
+        """给队列行附加已缓存的 AI 结论；没有结论的行保持空"""
+        for r in rows:
+            try:
+                st = os.stat(r["abs_path"])
+            except OSError:
+                continue
+            key = verdict_cache_key(r["rel_path"], st.st_size, st.st_mtime)
+            try:
+                hit = db.get_ai_cache(key)
+            except sqlite3.Error:
+                continue
+            if hit and hit["payload"]:
+                r["ai_note"] = hit["payload"]
+
+    def on_ai(self, action: str) -> None:
+        """AI 助手分派：verdict / naming / brief / settings"""
+        mw = self.mw
+        if action == "settings":
+            self.on_settings()
+            return
+        cfg = load_ai()
+        if not cfg.ready:
+            mw.log_panel.log(
+                "AI 未配置或未启用：先在「AI 助手 ▾ → AI 设置…」里"
+                "填接口地址、模型与 API Key")
+            return
+        db = mw._open_library()
+        if db is None:
+            mw.log_panel.log("曲库状态库不可用，AI 结论无处缓存，已跳过")
+            return
+        if action == "verdict":
+            self._ai_verdict(cfg, db)
+        elif action == "naming":
+            self._ai_naming(cfg, db)
+        elif action == "brief":
+            self._ai_brief(cfg, db)
+
+    def _confirm_ai(self, title: str, text: str, info: str) -> bool:
+        """AI 任务执行前的预览→确认：预算透明，先算后花"""
+        mw = self.mw
+        box = QMessageBox(mw)
+        box.setWindowTitle(title)
+        box.setText(text)
+        box.setInformativeText(info)
+        btn = box.addButton("开始", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("取消", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        return box.clickedButton() is btn
+
+    def _start_ai(self, cfg, batches: list, on_done) -> None:
+        mw = self.mw
+        self._ai_cancel = threading.Event()
+        worker = _AIWorker(cfg, batches, self._ai_cancel)
+        worker.signals.progress.connect(
+            lambda k, n: mw.log_panel.log(f"AI 请求 {k}/{n}…"))
+        worker.signals.done.connect(on_done)
+        QThreadPool.globalInstance().start(worker)
+
+    # ---- 能力一：灰区音质裁决 ----
+    def _ai_verdict(self, cfg, db) -> None:
+        """本地预筛 → 缓存过滤 → 预算确认 → 后台批量 → 写缓存"""
+        mw = self.mw
+        items = [i for i in mw._results.values() if i.status == STATUS_DONE]
+        grey, reasons = split_grey(items)
+        if not grey:
+            mw.log_panel.log(
+                "没有灰区样本：本地规则结论明确，无需 AI（省 token）")
+            return
+
+        todo: list = []      # [(item, 灰区原因, 缓存键)]
+        cached = 0
+        for item, why in zip(grey, reasons):
+            rel = to_rel(db.root, item.filepath)
+            if not rel:
+                continue
+            try:
+                st = os.stat(item.filepath)
+            except OSError:
+                continue
+            key = verdict_cache_key(rel, st.st_size, st.st_mtime)
+            if db.get_ai_cache(key) is not None:
+                cached += 1
+                continue
+            todo.append((item, why, key))
+        if not todo:
+            mw.log_panel.log(
+                f"灰区 {len(grey)} 条全部命中缓存，无需请求（省 token）")
+            return
+
+        plan = plan_verdict_budget(len(todo), cfg.batch_size, cfg.max_tokens)
+        if not self._confirm_ai(
+                "AI 灰区裁决",
+                f"灰区样本 {len(todo)} 条"
+                + (f"（另有 {cached} 条已命中缓存）" if cached else ""),
+                plan.describe()
+                + "\n\n每首只送一行指标；结论只作建议，不改判定口径。"):
+            return
+        if not plan.within_limit:
+            mw.log_panel.log_error(
+                f"预算超限已拒绝：{plan.describe()}；"
+                f"可在 AI 设置里调高上限，或先处理掉一部分样本")
+            return
+
+        batches, meta = [], []
+        for start in range(0, len(todo), max(1, cfg.batch_size)):
+            chunk = todo[start:start + max(1, cfg.batch_size)]
+            batches.append(build_verdict_messages(
+                [c[0] for c in chunk], [(c[0], c[1]) for c in chunk]))
+            meta.append(chunk)
+        self._start_ai(cfg, batches, self._on_ai_verdict_done(cfg, db, meta))
+
+    def _on_ai_verdict_done(self, cfg, db, meta: list):
+        mw = self.mw
+
+        def _done(results: list) -> None:
+            ok_n = fail_n = 0
+            for (ok, content, _usage), chunk in zip(results, meta):
+                if not ok:
+                    fail_n += 1
+                    mw.log_panel.log_error(f"AI 请求失败: {content}")
+                    continue
+                try:
+                    parsed = parse_verdict_reply(content)
+                except AIError as exc:
+                    fail_n += 1
+                    mw.log_panel.log_error(f"AI 回复无法解析: {exc}")
+                    continue
+                for idx, v in parsed.items():
+                    if not (0 <= idx < len(chunk)):
+                        continue
+                    _item, why, key = chunk[idx]
+                    try:
+                        db.set_ai_cache(key, "verdict", cfg.model,
+                                        {**v, "grey_reason": why})
+                        ok_n += 1
+                    except sqlite3.Error as exc:
+                        mw.log_panel.log_error(f"AI 结论缓存失败: {exc}")
+            mw.log_panel.log(
+                f"AI 灰区裁决完成：{ok_n} 条建议已缓存，失败 {fail_n} 批；"
+                f"打开「待处理队列」可看到 AI 建议列")
+        return _done
+
+    # ---- 能力二：文件名规范化建议 ----
+    def _ai_naming(self, cfg, db) -> None:
+        """请求建议 → 生成改名计划 → 预览 → 确认后走统一改名执行链"""
+        mw = self.mw
+        items = self._pick_scope("AI 命名建议")
+        if not items:
+            if items is not None:
+                mw.log_panel.log("所选范围没有文件")
+            return
+
+        todo: list = []          # [(item, 缓存键)]
+        suggestions: dict = {}   # filepath -> 建议主干（含缓存命中的）
+        for item in items:
+            if item.status != STATUS_DONE:
+                continue
+            rel = to_rel(db.root, item.filepath)
+            if not rel:
+                continue
+            key = naming_cache_key(rel, item.stem)
+            hit = db.get_ai_cache(key)
+            if hit and hit["payload"].get("name"):
+                suggestions[item.filepath] = hit["payload"]["name"]
+                continue
+            todo.append((item, key))
+
+        if todo:
+            text = "\n".join(
+                f"#{i} | 文件名={it.stem}" for i, (it, _k) in enumerate(todo))
+            plan = plan_text_budget(text, cfg.max_tokens,
+                                    reply_tokens=80 * len(todo))
+            if not self._confirm_ai(
+                    "AI 命名建议",
+                    f"待规范化 {len(todo)} 个文件"
+                    + (f"（另有 {len(suggestions)} 个已命中缓存）"
+                       if suggestions else ""),
+                    plan.describe()
+                    + "\n\n建议会先做成改名计划供你预览，确认后才执行。"):
+                return
+            if not plan.within_limit:
+                mw.log_panel.log_error(f"预算超限已拒绝：{plan.describe()}")
+                return
+            batches, meta = [], []
+            for start in range(0, len(todo), max(1, cfg.batch_size)):
+                chunk = todo[start:start + max(1, cfg.batch_size)]
+                batches.append(build_naming_messages([c[0] for c in chunk]))
+                meta.append(chunk)
+            self._start_ai(cfg, batches,
+                           self._on_ai_naming_done(cfg, db, meta, suggestions,
+                                                   items))
+            return
+        self._apply_naming_suggestions(items, suggestions)
+
+    def _on_ai_naming_done(self, cfg, db, meta: list, suggestions: dict,
+                           items: list):
+        mw = self.mw
+
+        def _done(results: list) -> None:
+            fail_n = 0
+            for (ok, content, _usage), chunk in zip(results, meta):
+                if not ok:
+                    fail_n += 1
+                    mw.log_panel.log_error(f"AI 请求失败: {content}")
+                    continue
+                try:
+                    parsed = parse_naming_reply(content)
+                except AIError as exc:
+                    fail_n += 1
+                    mw.log_panel.log_error(f"AI 回复无法解析: {exc}")
+                    continue
+                for idx, v in parsed.items():
+                    if not (0 <= idx < len(chunk)):
+                        continue
+                    item, key = chunk[idx]
+                    suggestions[item.filepath] = v["name"]
+                    try:
+                        db.set_ai_cache(key, "naming", cfg.model, v)
+                    except sqlite3.Error:
+                        pass
+            if fail_n:
+                mw.log_panel.log_error(f"有 {fail_n} 批 AI 命名请求失败")
+            self._apply_naming_suggestions(items, suggestions)
+        return _done
+
+    def _apply_naming_suggestions(self, items: list, suggestions: dict) -> None:
+        """把建议做成改名计划 → 预览 → 确认 → 走统一执行链（journal 记账）"""
+        mw = self.mw
+        if not suggestions:
+            mw.log_panel.log("没有可用的命名建议")
+            return
+        from core.quality_marks import apply_mark
+        from core.tag_renamer import sanitize_filename
+
+        def _stem_fn(item) -> str:
+            name = suggestions.get(item.filepath, "")
+            if not name:
+                return ""
+            clean = sanitize_filename(name)     # AI 给的名字可能含非法字符
+            return apply_mark(clean, item.is_fake) if clean else ""
+
+        plan, skipped = build_rename_plan(items, stem_fn=_stem_fn)
+        for sk in skipped:
+            if "目标已存在" in sk.why:
+                mw.log_panel.log_error(f"跳过: {Path(sk.path).name} ← {sk.why}")
+        if not plan:
+            mw.log_panel.log("没有需要改名的文件（均已是目标名或被跳过）")
+            return
+        dialog = RenameDialog(plan, skipped, mw)
+        if dialog.exec() != RenameDialog.DialogCode.Accepted:
+            mw.log_panel.log("AI 命名建议已取消，未执行任何操作")
+            return
+        self._run_rename_plan(plan, "AI 命名建议")
+
+    # ---- 能力三：整库整理顾问 ----
+    def _ai_brief(self, cfg, db) -> None:
+        mw = self.mw
+        stats = library_stats(list(mw._results.values()))
+        if not stats.get("total"):
+            mw.log_panel.log("没有可统计的分析结果，先扫描一次")
+            return
+        key = brief_cache_key(stats)
+        hit = db.get_ai_cache(key)
+        if hit and hit["payload"].get("actions"):
+            mw.log_panel.log("整库顾问命中缓存（统计未变），未重新请求")
+            self._show_brief(hit["payload"]["actions"])
+            return
+
+        text = json.dumps(stats, ensure_ascii=False)
+        plan = plan_text_budget(text, cfg.max_tokens)
+        if not self._confirm_ai(
+                "整库整理顾问", f"曲库 {stats['total']} 首",
+                plan.describe() + "\n\n只送统计摘要，不送逐首数据。"):
+            return
+        if not plan.within_limit:
+            mw.log_panel.log_error(f"预算超限已拒绝：{plan.describe()}")
+            return
+        self._start_ai(cfg, [build_brief_messages(stats)],
+                       self._on_ai_brief_done(cfg, db, key))
+
+    def _on_ai_brief_done(self, cfg, db, key: str):
+        mw = self.mw
+
+        def _done(results: list) -> None:
+            if not results or not results[0][0]:
+                reason = results[0][1] if results else "无结果"
+                mw.log_panel.log_error(f"整库顾问请求失败: {reason}")
+                return
+            try:
+                actions = parse_brief_reply(results[0][1])
+            except AIError as exc:
+                mw.log_panel.log_error(f"整库顾问回复无法解析: {exc}")
+                return
+            try:
+                db.set_ai_cache(key, "brief", cfg.model, {"actions": actions})
+            except sqlite3.Error:
+                pass
+            self._show_brief(actions)
+        return _done
+
+    def _show_brief(self, actions: list) -> None:
+        mw = self.mw
+        order = {"high": 0, "medium": 1, "low": 2}
+        tags = {"high": "【优先】", "medium": "【建议】", "low": "【可选】"}
+        lines = []
+        for a in sorted(actions, key=lambda x: order.get(x.get("priority"), 1)):
+            lines.append(f"{tags.get(a.get('priority'), '')}"
+                         f"{a.get('title', '')}\n    {a.get('detail', '')}")
+        box = QMessageBox(mw)
+        box.setWindowTitle("整库整理顾问")
+        box.setText(f"AI 建议（{len(actions)} 条行动）：")
+        box.setDetailedText("\n\n".join(lines))
+        box.exec()

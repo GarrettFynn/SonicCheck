@@ -42,6 +42,7 @@ class ResultTable(QWidget):
     undo_batch_clicked = pyqtSignal()     # v2.1 批 0：撤销上一批变更
     change_report_clicked = pyqtSignal()  # v2.1 批 0：导出变更报告
     marks_clicked = pyqtSignal()          # 批 1：待处理队列
+    ai_clicked = pyqtSignal(str)          # 批 2：AI 动作（verdict/naming/brief/settings）
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -118,6 +119,12 @@ class ResultTable(QWidget):
             "导出某一批的变更记录（.md / .csv / .html）")
         bar2.addWidget(self.btn_undo_batch)
         bar2.addWidget(self.btn_change_report)
+        # 批 2：AI 助手收进下拉菜单（避免第二排按钮溢出）
+        self.btn_ai = QPushButton("AI 助手 ▾", self)
+        self.btn_ai.setToolTip(
+            "灰区音质裁决 / 命名建议 / 整库整理顾问（AI 只给建议，不改判定）")
+        self.btn_ai.setMenu(self._build_ai_menu())
+        bar2.addWidget(self.btn_ai)
         bar2.addStretch(1)
         bar2.addWidget(QLabel("双击行查看详情", self))
         lay.addLayout(bar2)
@@ -164,6 +171,23 @@ class ResultTable(QWidget):
 
         self.combo_filter.currentTextChanged.connect(self.apply_filter)
         self.table.doubleClicked.connect(self._on_double_clicked)
+
+    def _build_ai_menu(self):
+        """AI 助手下拉菜单（批 2）"""
+        from PyQt6.QtWidgets import QMenu
+        menu = QMenu(self)
+        for key, text in (("verdict", "灰区音质裁决"),
+                          ("naming", "文件名规范化建议"),
+                          ("brief", "整库整理顾问")):
+            act = menu.addAction(text)
+            # 默认参数捕获 key，避免闭包全部指向最后一项
+            act.triggered.connect(
+                lambda _checked=False, k=key: self.ai_clicked.emit(k))
+        menu.addSeparator()
+        act = menu.addAction("AI 设置…")
+        act.triggered.connect(
+            lambda _checked=False: self.ai_clicked.emit("settings"))
+        return menu
 
     def _on_double_clicked(self, proxy_index) -> None:
         path = proxy_index.siblingAtColumn(0).data(PATH_ROLE)

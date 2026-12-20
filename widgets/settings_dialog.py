@@ -8,7 +8,8 @@
 
 from PyQt6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox,
                              QFormLayout, QGroupBox, QHBoxLayout, QLabel,
-                             QPushButton, QSpinBox, QVBoxLayout, QWidget)
+                             QLineEdit, QPushButton, QSpinBox, QVBoxLayout,
+                             QWidget)
 
 from core.quality_marks import POS_PREFIX, POS_SUFFIX
 
@@ -52,6 +53,43 @@ class SettingsDialog(QDialog):
                                                        "mark_fake"))
         lay.addWidget(grp_marks)
 
+        # ── AI 辅助（批 2）──
+        grp_ai = QGroupBox("AI 辅助（自带 API）", self)
+        form_ai = QFormLayout(grp_ai)
+        self.chk_ai = QCheckBox("启用（灰区裁决 / 命名建议 / 整库顾问）", self)
+        form_ai.addRow("", self.chk_ai)
+        self.edit_ai_url = QLineEdit(self)
+        self.edit_ai_url.setPlaceholderText("https://api.openai.com/v1")
+        self.edit_ai_url.setToolTip(
+            "OpenAI 兼容接口地址：DeepSeek / 通义 / Kimi / 本地 Ollama 都可用")
+        form_ai.addRow("接口地址", self.edit_ai_url)
+        self.edit_ai_model = QLineEdit(self)
+        self.edit_ai_model.setPlaceholderText("gpt-4o-mini")
+        form_ai.addRow("模型", self.edit_ai_model)
+        self.edit_ai_key = QLineEdit(self)
+        self.edit_ai_key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.edit_ai_key.setPlaceholderText("留空表示不修改已保存的 key")
+        self.edit_ai_key.setToolTip(
+            "经 Windows DPAPI 加密后存 ~/.soniccheck/ai_config.json，不上传")
+        form_ai.addRow("API Key", self.edit_ai_key)
+        self.spin_ai_budget = QSpinBox(self)
+        self.spin_ai_budget.setRange(1000, 5_000_000)
+        self.spin_ai_budget.setSingleStep(10000)
+        self.spin_ai_budget.setSuffix(" token")
+        self.spin_ai_budget.setToolTip("单次任务预算上限，超过就拒绝执行")
+        form_ai.addRow("单次预算上限", self.spin_ai_budget)
+        self.spin_ai_batch = QSpinBox(self)
+        self.spin_ai_batch.setRange(1, 100)
+        self.spin_ai_batch.setToolTip(
+            "一次请求送多少条（共享同一段系统提示词，越大越省 token）")
+        form_ai.addRow("每批条数", self.spin_ai_batch)
+        tip_ai = QLabel(
+            "只送规则拿不准的灰区样本，每首仅一行指标；结论只作建议，"
+            "不改判定口径。", self)
+        tip_ai.setWordWrap(True)
+        form_ai.addRow(tip_ai)
+        lay.addWidget(grp_ai)
+
         # ── 高级 ──
         grp_adv = QGroupBox("高级", self)
         form_adv = QFormLayout(grp_adv)
@@ -85,6 +123,12 @@ class SettingsDialog(QDialog):
                              "mark_fake": v.get("mark_fake", "_假无损"),
                              "position": v.get("position", POS_SUFFIX)}
         self._refresh_mark_buttons()
+        self.chk_ai.setChecked(bool(v.get("ai_enabled", False)))
+        self.edit_ai_url.setText(str(v.get("ai_base_url", "")))
+        self.edit_ai_model.setText(str(v.get("ai_model", "")))
+        self.edit_ai_key.setText(str(v.get("ai_api_key", "")))
+        self.spin_ai_budget.setValue(int(v.get("ai_max_tokens", 200_000)))
+        self.spin_ai_batch.setValue(int(v.get("ai_batch_size", 25)))
 
     # ---------------- 质量标记编辑 ----------------
     def _mark_row(self, button: QPushButton, key: str) -> QWidget:
@@ -139,5 +183,11 @@ class SettingsDialog(QDialog):
             "seconds": self.spin_seconds.value(),
             "safe": self.chk_safe.isChecked(),
             "check_updates": self.chk_updates.isChecked(),
+            "ai_enabled": self.chk_ai.isChecked(),
+            "ai_base_url": self.edit_ai_url.text().strip(),
+            "ai_model": self.edit_ai_model.text().strip(),
+            "ai_api_key": self.edit_ai_key.text(),
+            "ai_max_tokens": self.spin_ai_budget.value(),
+            "ai_batch_size": self.spin_ai_batch.value(),
             **self._mark_values,
         }
