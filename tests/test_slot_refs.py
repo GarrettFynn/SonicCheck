@@ -23,6 +23,7 @@ LOCAL_FILES = {
     'main_window.py': {'MainWindow'},
     'app_controllers.py': {'ScanController', 'FileOpsController',
                            '_FingerprintWorker', '_FpSignals',
+                           '_MatchWorker', '_MatchSignals',
                            '_EnumWorker', '_EnumSignals'},
     'widgets/result_table.py': {'ResultTable'},
     'widgets/left_panel.py': {'LeftPanel'},

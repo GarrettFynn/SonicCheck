@@ -89,6 +89,9 @@ def main():
         ("窗口", w.on_change_report),
         # 批 1：待处理队列
         ("窗口", w.on_marks),
+        # 批 1c：声纹采集/比对的完成回调（后台线程 emit → 主线程槽）
+        ("控制器", lambda: w.ops._on_fp_done({}, {})),
+        ("控制器", lambda: w.ops._on_match_done({})),
         ("窗口", lambda: w.on_show_detail("不存在的路径")),
         ("窗口", lambda: w.on_file_started(str(d / "ok.flac"))),
         ("窗口", lambda: w.on_file_done(ok_item)),

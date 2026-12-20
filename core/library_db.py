@@ -27,7 +27,7 @@ from pathlib import Path
 
 DB_DIR_NAME = ".soniccheck"
 DB_FILE_NAME = "library.db"
-SCHEMA_VERSION = 2   # v2：新增 marks 表（批 1 统一标记与决策记忆）
+SCHEMA_VERSION = 3   # v2：marks 表（批 1a）；v3：tracks 指纹列（批 1c）
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -49,7 +49,14 @@ CREATE TABLE IF NOT EXISTS tracks (
     metrics         TEXT    NOT NULL DEFAULT '{}',
     spectrum        BLOB,
     first_seen      TEXT    NOT NULL,
-    last_checked    TEXT    NOT NULL
+    last_checked    TEXT    NOT NULL,
+    -- 声纹指纹缓存（批 1c）：采集一次复用多次，避免每次去重都重跑 ffmpeg。
+    -- 单独记 size/mtime：指纹与「被采集时的那个版本」绑定，tracks.mtime
+    -- 会被 touch_track 刷新，不能拿它当指纹的版本判据。
+    fingerprint     BLOB,
+    fp_size         INTEGER NOT NULL DEFAULT 0,
+    fp_mtime        REAL    NOT NULL DEFAULT 0,
+    fp_version      INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS batches (
@@ -182,12 +189,26 @@ class LibraryDB:
                 raise sqlite3.DatabaseError(
                     f"库 schema {row['value']} 高于程序支持的 {SCHEMA_VERSION}")
             elif int(row["value"]) < SCHEMA_VERSION:
-                # 旧库：_SCHEMA 全是 IF NOT EXISTS，上面已补齐新表与索引，
-                # 这里只推进版本号（批 1 的 marks 表即由此自动补上）。
-                # 迁移只增不改：老表结构一律不动，老数据原样保留。
-                self._conn.execute(
-                    "UPDATE meta SET value=? WHERE key='schema_version'",
-                    (str(SCHEMA_VERSION),))
+                # 旧库：_SCHEMA 全是 IF NOT EXISTS（新表/索引已补齐），
+                # 已存在的老表要加列则走 _migrate。迁移只增不改：老表
+                # 结构与老数据一律不动。
+                self._migrate(int(row["value"]))
+
+    def _migrate(self, from_version: int) -> None:
+        """旧库升级（幂等）：只加列，不改不删。"""
+        if from_version < 3:
+            cols = {r[1] for r in self.conn.execute(
+                "PRAGMA table_info(tracks)").fetchall()}
+            for name, ddl in (("fingerprint", "BLOB"),
+                              ("fp_size", "INTEGER NOT NULL DEFAULT 0"),
+                              ("fp_mtime", "REAL NOT NULL DEFAULT 0"),
+                              ("fp_version", "INTEGER NOT NULL DEFAULT 0")):
+                if name not in cols:
+                    self.conn.execute(
+                        f"ALTER TABLE tracks ADD COLUMN {name} {ddl}")
+        self.conn.execute(
+            "UPDATE meta SET value=? WHERE key='schema_version'",
+            (str(SCHEMA_VERSION),))
 
     def _quarantine_and_rebuild(self) -> None:
         """坏库改名留存（.corrupt-时间戳），再重建一个空库。"""
@@ -305,6 +326,33 @@ class LibraryDB:
     def count_tracks(self) -> int:
         return int(self.conn.execute(
             "SELECT COUNT(*) FROM tracks").fetchone()[0])
+
+    # ---------------- 声纹指纹缓存（批 1c） ----------------
+    def get_fingerprint(self, rel_path: str):
+        """返回 (fingerprint, size, mtime, version)；无缓存返回 None。
+
+        调用方自行比对 size/mtime/version 决定能否复用——指纹必须与
+        「被采集时的那个文件版本」对应。
+        """
+        row = self.conn.execute(
+            "SELECT fingerprint, fp_size, fp_mtime, fp_version FROM tracks"
+            " WHERE rel_path=?", (rel_path,)).fetchone()
+        if row is None or not row["fingerprint"]:
+            return None
+        return (bytes(row["fingerprint"]), int(row["fp_size"]),
+                float(row["fp_mtime"]), int(row["fp_version"]))
+
+    def set_fingerprint(self, rel_path: str, fingerprint: bytes, size: int,
+                        mtime: float, version: int) -> bool:
+        """写入指纹缓存。track 不存在则跳过（指纹是分析结果的附属品，
+        不为它单独建行）。返回是否写入。"""
+        with self.conn:
+            cur = self.conn.execute(
+                "UPDATE tracks SET fingerprint=?, fp_size=?, fp_mtime=?,"
+                " fp_version=? WHERE rel_path=?",
+                (fingerprint, int(size), float(mtime), int(version),
+                 rel_path))
+            return cur.rowcount > 0
 
     def list_tracks(self) -> list:
         rows = self.conn.execute(

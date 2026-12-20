@@ -112,12 +112,17 @@ def _same_signature(a, b) -> bool:
     return abs(da['cutoffs']['-60dB'] - db['cutoffs']['-60dB']) <= CUTOFF_TOL
 
 
-def find_duplicate_groups(items: list, fingerprints: dict = None) -> list:
+def find_duplicate_groups(items: list, fingerprints: dict = None,
+                          fp_matches: dict = None) -> list:
     """返回 DupGroup 列表（每组 ≥2 个，按评分降序，items[0] 为建议保留）。
 
     fingerprints: {filepath: chromaprint raw 字节串}（可选，V14-2 声纹
     第三路）；None 时行为与 v1.3.0 完全一致。声纹命中的组在 fp_note
     标注"声纹相似 N%"（组内声纹对的最低相似度，保守展示）。
+
+    fp_matches（批 1c）：调用方已在后台线程算好的 {path: {other: 相似度}}。
+    传入时不再重复比对——声纹比对是万首库卡 UI 的元凶，必须能后台跑完
+    再把结果交给主线程分组。
     """
     done = [i for i in items if i.status == STATUS_DONE]
     # 并查集
@@ -161,12 +166,13 @@ def find_duplicate_groups(items: list, fingerprints: dict = None) -> list:
 
     # 路 3：声纹合并（可选，宁漏勿错——阈值口径在 fingerprint 模块）
     fp_pairs = {}   # (id_a, id_b) -> 相似度，供组标注
-    if fingerprints:
+    if fingerprints or fp_matches:
         from core import fingerprint as _fp
         durations = {i.filepath: i.detail['meta'].get('duration', 0)
                      for i in done}
         by_path = {i.filepath: i for i in done}
-        matches = _fp.fingerprint_matches(fingerprints, durations)
+        matches = (fp_matches if fp_matches is not None
+                   else _fp.fingerprint_matches(fingerprints, durations))
         for pa, others in matches.items():
             ia = by_path.get(pa)
             if ia is None:

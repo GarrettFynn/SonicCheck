@@ -186,7 +186,7 @@ def main():
           and all(Path(r["abs_path"]).is_absolute() for r in rows_raw))
     db.close()
 
-    print("6. v1 → v2 库迁移（只增不改）")
+    print("6. v1 → 当前版本库迁移（只增不改）")
     root2 = tmp / "old_lib"
     (root2 / ".soniccheck").mkdir(parents=True)
     conn = sqlite3.connect(str(root2 / ".soniccheck" / "library.db"))
@@ -225,7 +225,13 @@ def main():
     check("旧库自动补上 marks 表", "marks" in tables)
     ver = db2.conn.execute(
         "SELECT value FROM meta WHERE key='schema_version'").fetchone()[0]
-    check("版本号推进到 2", ver == "2", f"实得 {ver}")
+    from core.library_db import SCHEMA_VERSION
+    check("版本号推进到当前 SCHEMA_VERSION",
+          ver == str(SCHEMA_VERSION), f"实得 {ver}")
+    cols = {r[1] for r in db2.conn.execute(
+        "PRAGMA table_info(tracks)").fetchall()}
+    check("老 tracks 表自动补上指纹列（批 1c）",
+          {"fingerprint", "fp_size", "fp_mtime", "fp_version"} <= cols)
     check("老数据原样保留", db2.get_track("old.flac") is not None
           and db2.get_track("old.flac")["score"] == 80.0)
     db2.upsert_mark("old.flac", KIND_LOW_SCORE, SEV_LOW, "新标记")

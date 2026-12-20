@@ -31,6 +31,9 @@ WORD_COMMON_CAP = 50     # 单字出现在超过此数量的文件中 → 非信
 SECONDS_PER_WORD = 0.125 # raw 指纹密度（V14-0 实测），滑移范围据此换算
 SLIDE_MARGIN_WORDS = 64  # 滑移余量（约 8s，覆盖 live 前奏/结尾差异）
 
+# 指纹缓存版本（批 1c）：采集口径（muxer/参数）变化时递增，旧缓存据此失效
+FINGERPRINT_VERSION = 1
+
 
 class FingerprintError(Exception):
     """用户可读的指纹采集失败"""
@@ -160,47 +163,62 @@ def pair_distance(fp_a: bytes, fp_b: bytes, dur_a: float,
     return best
 
 
-def candidate_pairs(fingerprints: dict) -> list:
+def candidate_pairs(fingerprints: dict, shards: int = 8) -> list:
     """全字倒排（排序式）生成候选对。
 
     fingerprints: {path: raw_bytes}
     返回 [(path_a, path_b)]（a<b，去重）。静音等非信息字按
     WORD_COMMON_CAP 剔除；共享字数 < SHARED_WORD_MIN 的对不产生。
+
+    分片（批 1c）：按 word % shards 把字空间切开，逐片拼接排序——
+    同一个字必落同一分片，候选对不会漏，峰值内存降为约 1/shards
+    （万首库原本拼接 + argsort 峰值约 300MB，8 分片降到 ~110MB）。
     """
     paths = [p for p, fp in fingerprints.items()
              if fp and len(fp) >= 256]   # <64 字的短指纹不参与
     if len(paths) < 2:
         return []
 
-    # 拼接大数组 + 文件索引，整体排序找同字组（比 dict 倒排省内存）
-    all_words = np.concatenate([words_of(fingerprints[p]) for p in paths])
-    owner = np.concatenate([
-        np.full(len(words_of(fingerprints[p])), i, dtype=np.int32)
-        for i, p in enumerate(paths)])
-    order = np.argsort(all_words, kind='stable')
-    all_words = all_words[order]
-    owner = owner[order]
-
-    # 同字组的文件去重集合
-    boundaries = np.flatnonzero(np.diff(all_words)) + 1
-    starts = np.concatenate([[0], boundaries])
-    ends = np.concatenate([boundaries, [len(all_words)]])
-
+    shards = max(1, int(shards))
     pair_count: dict = {}
-    for s, e in zip(starts, ends):
-        if e - s < 2:
+    for s in range(shards):
+        words_list, owner_list = [], []
+        for i, p in enumerate(paths):
+            w = words_of(fingerprints[p])       # frombuffer：零拷贝视图
+            mask = (w % shards) == s
+            cnt = int(mask.sum())
+            if cnt:
+                words_list.append(w[mask])
+                owner_list.append(np.full(cnt, i, dtype=np.int32))
+        if not words_list:
             continue
-        files = np.unique(owner[s:e])
-        if len(files) < 2 or len(files) > WORD_COMMON_CAP:
-            continue   # 唯一字无对；超高频字（静音类）剔除
-        # 语义＝共享"不同字"数（每字组每对 +1）：静音等重复字在两首
-        # 不同歌里也同形，若按出现次数累计会误当共享证据；真实音乐
-        # 重叠 40s ≈ 300 个不同字，门槛 8 余量充足。退化指纹（几乎
-        # 全是同一个字，如静音文件）不同字数 < 门槛 → 正确拒绝。
-        for i in range(len(files)):
-            for j in range(i + 1, len(files)):
-                key = (int(files[i]), int(files[j]))
-                pair_count[key] = pair_count.get(key, 0) + 1
+        all_words = np.concatenate(words_list)
+        owner = np.concatenate(owner_list)
+        if len(all_words) < 2:
+            continue
+        order = np.argsort(all_words, kind='stable')
+        all_words = all_words[order]
+        owner = owner[order]
+
+        # 同字组的文件去重集合
+        boundaries = np.flatnonzero(np.diff(all_words)) + 1
+        starts = np.concatenate([[0], boundaries])
+        ends = np.concatenate([boundaries, [len(all_words)]])
+
+        for st, e in zip(starts, ends):
+            if e - st < 2:
+                continue
+            files = np.unique(owner[st:e])
+            if len(files) < 2 or len(files) > WORD_COMMON_CAP:
+                continue   # 唯一字无对；超高频字（静音类）剔除
+            # 语义＝共享"不同字"数（每字组每对 +1）：静音等重复字在两首
+            # 不同歌里也同形，若按出现次数累计会误当共享证据；真实音乐
+            # 重叠 40s ≈ 300 个不同字，门槛 8 余量充足。退化指纹（几乎
+            # 全是同一个字，如静音文件）不同字数 < 门槛 → 正确拒绝。
+            for i in range(len(files)):
+                for j in range(i + 1, len(files)):
+                    key = (int(files[i]), int(files[j]))
+                    pair_count[key] = pair_count.get(key, 0) + 1
 
     out = []
     for (i, j), cnt in pair_count.items():

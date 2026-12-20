@@ -12,6 +12,7 @@ FileOpsController：导出/重命名/去重/还原/歌单/设置/解锁等文件
 转发（保持对外形状与旧测试兼容）。
 """
 
+import os
 import sqlite3
 import threading
 from datetime import datetime
@@ -29,7 +30,8 @@ from core.deduper import (CLEAR_DIR_NAME, build_clear_plan,
                           execute_move_plan, find_duplicate_groups,
                           prune_restore_map, record_restore_map)
 from core.ffmpeg_locator import find_ffmpeg, find_ffprobe
-from core.fingerprint import fingerprint_file
+from core.fingerprint import (FINGERPRINT_VERSION, fingerprint_file,
+                              fingerprint_matches)
 from core.html_report import export_html_report
 from core.incremental import DECISION_REUSE, cache_kwargs, decide
 from core.journal import (ACTION_COPY, ACTION_MOVE, ACTION_RENAME,
@@ -62,27 +64,113 @@ _JOURNAL_BY_NAME = {"重命名": ACTION_RENAME, "标签改名": ACTION_TAG_RENAM
 
 class _FpSignals(QObject):
     progress = pyqtSignal(int, int)
-    done = pyqtSignal(dict)
+    done = pyqtSignal(dict, dict)   # fps, fresh（本次新采集的，主线程写回库）
 
 
 class _FingerprintWorker(QRunnable):
-    """后台批量计算 chromaprint 指纹（V14-2b）"""
+    """后台批量计算 chromaprint 指纹（V14-2b）
 
-    def __init__(self, paths: list, cancel: threading.Event):
+    批 1c：优先复用曲库状态库里的指纹缓存（size+mtime+版本一致即命中，
+    零 ffmpeg）；新采集的指纹不在后台写库，交给主线程落盘——避免两个
+    连接在后台线程抢写。
+    """
+
+    def __init__(self, paths: list, cancel: threading.Event,
+                 db_path: str = None, root: str = None):
         super().__init__()
         self.paths = paths
         self.cancel = cancel
+        self.db_path = db_path
+        self.root = root
         self.signals = _FpSignals()
 
+    def _open_cache(self):
+        if not self.db_path:
+            return None
+        try:
+            conn = sqlite3.connect(self.db_path, timeout=30)
+            conn.row_factory = sqlite3.Row
+            return conn
+        except sqlite3.Error:
+            return None
+
+    def _cached(self, conn, path: str, size: int, mtime: float):
+        """库里的指纹能否复用（须与被采集时的文件版本一致）"""
+        if conn is None or not self.root or not size:
+            return None
+        rel = to_rel(self.root, path)
+        if not rel:
+            return None
+        try:
+            row = conn.execute(
+                "SELECT fingerprint, fp_size, fp_mtime, fp_version"
+                " FROM tracks WHERE rel_path=?", (rel,)).fetchone()
+        except sqlite3.Error:
+            return None
+        if (row is None or not row["fingerprint"]
+                or int(row["fp_size"]) != size
+                or abs(float(row["fp_mtime"]) - mtime) > 1e-6
+                or int(row["fp_version"]) != FINGERPRINT_VERSION):
+            return None
+        return bytes(row["fingerprint"])
+
     def run(self) -> None:
-        fps = {}
+        fps: dict = {}
+        fresh: dict = {}          # path -> (fp, size, mtime)
         total = len(self.paths)
-        for i, p in enumerate(self.paths):
-            if self.cancel.is_set():
-                break
-            fps[p] = fingerprint_file(p, cancel_check=self.cancel.is_set)
-            self.signals.progress.emit(i + 1, total)
-        self.signals.done.emit(fps)
+        conn = self._open_cache()
+        try:
+            for i, p in enumerate(self.paths):
+                if self.cancel.is_set():
+                    break
+                try:
+                    st = os.stat(p)
+                    size, mtime = int(st.st_size), round(float(st.st_mtime), 6)
+                except OSError:
+                    size, mtime = 0, 0.0
+                cached = self._cached(conn, p, size, mtime)
+                if cached is not None:
+                    fps[p] = cached
+                else:
+                    fp = fingerprint_file(p, cancel_check=self.cancel.is_set)
+                    fps[p] = fp
+                    if fp and size:
+                        fresh[p] = (fp, size, mtime)
+                self.signals.progress.emit(i + 1, total)
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except sqlite3.Error:
+                    pass
+        self.signals.done.emit(fps, fresh)
+
+
+class _MatchSignals(QObject):
+    progress = pyqtSignal(int, int)
+    done = pyqtSignal(dict)
+
+
+class _MatchWorker(QRunnable):
+    """后台声纹比对（批 1c）：候选生成 + 滑移精算。
+
+    比对是万首库卡死 UI 的元凶（v2.0.2 遗留缺陷）——主线程只拿结果分组。
+    """
+
+    def __init__(self, fingerprints: dict, durations: dict,
+                 cancel: threading.Event):
+        super().__init__()
+        self.fingerprints = fingerprints
+        self.durations = durations
+        self.cancel = cancel
+        self.signals = _MatchSignals()
+
+    def run(self) -> None:
+        matches = fingerprint_matches(
+            self.fingerprints, self.durations,
+            progress_cb=lambda k, total: self.signals.progress.emit(k, total),
+            cancel_check=self.cancel.is_set)
+        self.signals.done.emit(matches)
 
 
 class _EnumSignals(QObject):
@@ -350,6 +438,8 @@ class FileOpsController(QObject):
         self.mw = mw
         self._fp_cancel = threading.Event()
         self._fp_dlg = None
+        self._match_cancel = threading.Event()   # 批 1c：后台比对
+        self._match_dlg = None
 
     # ---------------- 变更记账（v2.1 批 0） ----------------
     def _begin(self, db, kind: str) -> int:
@@ -705,7 +795,12 @@ class FileOpsController(QObject):
         self._fp_dlg.setAutoReset(False)
         self._fp_dlg.setAutoClose(False)
         self._fp_dlg.canceled.connect(self._fp_cancel.set)
-        worker = _FingerprintWorker(paths, self._fp_cancel)
+        # 批 1c：指纹优先走曲库状态库缓存（命中零 ffmpeg）
+        db = mw._open_library()
+        worker = _FingerprintWorker(
+            paths, self._fp_cancel,
+            str(db.db_path) if db is not None else None,
+            db.root if db is not None else None)
         worker.signals.progress.connect(self._on_fp_progress)
         # 必须绑 method：lambda 无接收者对象，auto connection 退化为
         # Direct（槽在 worker 线程执行），与主线程 progress 槽竞态
@@ -724,7 +819,7 @@ class FileOpsController(QObject):
         if self._fp_dlg is not dlg:
             return   # setValue 重入期间批次已收尾
 
-    def _on_fp_done(self, fps: dict) -> None:
+    def _on_fp_done(self, fps: dict, fresh: dict) -> None:
         dlg, self._fp_dlg = self._fp_dlg, None
         if dlg is not None:
             # close() 会触发 canceled 信号（QDialog closeEvent→cancel
@@ -738,15 +833,83 @@ class FileOpsController(QObject):
             self.mw.log_panel.log("声纹比对已取消，未执行去重")
             return
         got = sum(1 for v in fps.values() if v)
+        cached = len(fps) - len(fresh)
         self.mw.log_panel.log(
-            f"指纹计算完成：{got}/{len(fps)} 首，开始声纹去重")
-        self._run_dedupe(fps)
+            f"指纹就绪：{got}/{len(fps)} 首"
+            + (f"（缓存命中 {cached} 首）" if cached else "")
+            + "，开始后台比对")
 
-    def _run_dedupe(self, fingerprints: dict) -> None:
-        """去重主流程（fingerprints 可为 None）"""
+        # 新采集的指纹由主线程落盘（后台不写库，避免两个连接抢写）
+        db = self.mw._library
+        if db is not None and fresh:
+            for p, (fp, size, mtime) in fresh.items():
+                rel = to_rel(db.root, p)
+                if not rel:
+                    continue
+                try:
+                    db.set_fingerprint(rel, fp, size, mtime,
+                                       FINGERPRINT_VERSION)
+                except sqlite3.Error:
+                    pass
+        self._start_match(fps)
+
+    # ---------------- 后台比对（批 1c） ----------------
+    def _start_match(self, fps: dict) -> None:
+        """比对放后台：万首库在主线程比对会卡死 UI（v2.0.2 遗留缺陷）"""
+        mw = self.mw
+        durations = {i.filepath: i.detail.get('meta', {}).get('duration', 0)
+                     for i in mw._results.values()
+                     if i.status == STATUS_DONE}
+        self._match_cancel = threading.Event()
+        dlg = QProgressDialog("正在比对声纹指纹…", "取消", 0, 0, mw)
+        dlg.setWindowModality(
+            __import__('PyQt6.QtCore', fromlist=['Qt']).Qt
+            .WindowModality.WindowModal)
+        dlg.setMinimumDuration(0)
+        dlg.setAutoReset(False)
+        dlg.setAutoClose(False)
+        dlg.canceled.connect(self._match_cancel.set)
+        self._match_dlg = dlg
+
+        worker = _MatchWorker(fps, durations, self._match_cancel)
+        worker.signals.progress.connect(self._on_match_progress)
+        worker.signals.done.connect(self._on_match_done)
+        QThreadPool.globalInstance().start(worker)
+
+    def _on_match_progress(self, done: int, total: int) -> None:
+        dlg = self._match_dlg
+        if dlg is None:
+            return
+        dlg.setMaximum(max(1, total))
+        dlg.setLabelText(f"正在比对声纹指纹（{done}/{total}）…")
+        dlg.setValue(done)
+        if self._match_dlg is not dlg:
+            return   # setValue 重入期间批次已收尾
+
+    def _on_match_done(self, matches: dict) -> None:
+        dlg, self._match_dlg = self._match_dlg, None
+        if dlg is not None:
+            try:
+                dlg.canceled.disconnect(self._match_cancel.set)
+            except TypeError:
+                pass
+            dlg.close()
+        if self._match_cancel.is_set():
+            self.mw.log_panel.log("声纹比对已取消，未执行去重")
+            return
+        pairs = sum(len(v) for v in matches.values()) // 2
+        self.mw.log_panel.log(f"声纹比对完成：命中 {pairs} 对")
+        self._run_dedupe(None, fp_matches=matches)
+
+    def _run_dedupe(self, fingerprints: dict, fp_matches: dict = None) -> None:
+        """去重主流程（fingerprints / fp_matches 均可为 None）
+
+        fp_matches（批 1c）：后台已算好的声纹比对结果，传入时不再重复比对。
+        """
         mw = self.mw
         groups = find_duplicate_groups(list(mw._results.values()),
-                                       fingerprints=fingerprints)
+                                       fingerprints=fingerprints,
+                                       fp_matches=fp_matches)
         if not groups:
             mw.log_panel.log(
                 "未发现同名、同内容或声纹相似的重复文件")
