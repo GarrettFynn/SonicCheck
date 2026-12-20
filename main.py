@@ -5,6 +5,8 @@
 CLI（不创建 QApplication，core 层本就 Qt-free）：
   python main.py --scan <目录> [--threads N] [--seconds N] [--out 路径]
                  [--fresh]
+  python main.py --export-manifest <目录> [--out 清单路径]
+  python main.py --verify <目标目录> --manifest <清单路径>
 
 --out 支持 .csv（默认）与 .html（v1.3.0 报告）。默认参数与 GUI 严格
 一致（分析 30 秒 / 8 线程），保证 CLI 与 GUI 对同一目录产出相同判定。
@@ -12,7 +14,8 @@ v2.1 批 0 起 CLI 与 GUI 共用曲库状态库缓存（<目录>/.soniccheck/li
 二次扫描只分析新文件；--fresh 强制全量重算。
 
 退出码（v2.0.2 审查修复②）：0 成功 / 2 参数错误（argparse 标准） /
-3 目录中没有音频文件 / 4 全部分析失败（0 行结果）。
+3 目录中没有音频文件 / 4 全部分析失败（0 行结果）；批 3 起追加
+5 = 传输校验发现不一致（缺失 / 大小不符 / hash 不符）。
 
 打包版是 --windowed（无控制台）：先 AttachConsole 接回调用方终端再
 解析参数（argparse 的报错/帮助也能被看到）；双击启动（无父控制台）
@@ -58,6 +61,79 @@ def _range_int(lo: int, hi: int, what: str):
     return parse
 
 
+def _app_version() -> str:
+    """版本号从源码 APP_VERSION 读取（与 CI build.yml 同一口径，P-004）
+
+    打包版没有 main_window.py 源码 → 返回空串（清单里的 tool_version
+    为空，不影响校验）。
+    """
+    try:
+        src = (Path(__file__).resolve().parent / "main_window.py").read_text(
+            encoding="utf-8")
+    except OSError:
+        return ""
+    for line in src.splitlines():
+        if line.strip().startswith("APP_VERSION"):
+            parts = line.split('"')
+            if len(parts) >= 2:
+                return parts[1]
+    return ""
+
+
+def run_export_manifest(args) -> int:
+    """导出传输清单（批 3）：曲库状态库 → 清单 JSON + CSV 副本"""
+    from core.library_db import LibraryDB
+    from core.manifest import (build_manifest, manifest_summary,
+                               write_manifest, write_manifest_csv)
+
+    root = args.export_manifest
+    try:
+        db = LibraryDB(root).open()
+    except Exception as exc:
+        print(f"⚠ 曲库状态库不可用: {exc}")
+        return 4
+    try:
+        manifest = build_manifest(db, root, tool_version=_app_version())
+    except Exception as exc:
+        print(f"清单生成失败: {exc}")
+        return 4
+    finally:
+        db.close()
+    if not manifest.get("files"):
+        print(f"该文件夹没有已分析的文件，先扫描一次: {root}")
+        return 3
+    out = args.out or str(Path(root) / ".soniccheck" / "manifest.json")
+    try:
+        real = write_manifest(manifest, out)
+        csv_real = write_manifest_csv(
+            manifest, str(Path(real).with_suffix(".csv")))
+    except OSError as exc:
+        print(f"清单导出失败: {exc}")
+        return 4
+    print(f"传输清单已导出：{manifest_summary(manifest)} → {real}")
+    print(f"CSV 副本：{csv_real}")
+    return 0
+
+
+def run_verify(args) -> int:
+    """校验目标介质（批 3；只读，绝不修改目标目录里的任何文件）"""
+    from core.manifest import ManifestError, read_manifest
+    from core.verifier import format_report, verify
+
+    try:
+        manifest = read_manifest(args.manifest)
+    except ManifestError as exc:
+        print(str(exc))
+        return 4
+    target = Path(args.verify)
+    if not target.is_dir():
+        print(f"目标目录不存在或不可访问: {target}")
+        return 4
+    result = verify(manifest, str(target))
+    print(format_report(result))
+    return 0 if result.get("ok") else 5
+
+
 def run_cli(args) -> int:
     """无头扫描：分析 → 导出。返回进程退出码。
 
@@ -84,12 +160,15 @@ def run_cli(args) -> int:
 
     db = None
     batch_id = 0
-    if not getattr(args, 'fresh', False):
-        try:
-            db = LibraryDB(args.scan).open()
-        except Exception as exc:   # 库不可用 → 退化为全量分析，不挡任务
-            print(f"⚠ 曲库状态库不可用，本次全量分析: {exc}")
-            db = None
+    # --fresh 只管「读不读缓存」，不管「写不写缓存」：重算的结果照样落库
+    # （GUI 一直如此）。否则 --scan --fresh 之后库里没有数据，
+    # 批 3 的 --export-manifest 会导不出清单。
+    try:
+        db = LibraryDB(args.scan).open()
+    except Exception as exc:   # 库不可用 → 退化为全量分析，不挡任务
+        print(f"⚠ 曲库状态库不可用，本次全量分析: {exc}")
+        db = None
+    fresh = bool(getattr(args, 'fresh', False))
 
     results = []
     todo = []
@@ -98,7 +177,7 @@ def run_cli(args) -> int:
         if db is not None:
             batch_id = db.begin_batch("scan")
         for fp in files:
-            if db is None:
+            if db is None or fresh:
                 todo.append(fp)
                 continue
             rel = to_rel(db.root, fp)
@@ -218,8 +297,10 @@ def _install_crash_log() -> None:
 
 
 def main() -> int:
-    # CLI 分支：--scan 出现在参数里即走无头模式（不 import PyQt6）
-    if '--scan' in sys.argv or '--help' in sys.argv or '-h' in sys.argv:
+    # CLI 分支：出现任一 CLI 子命令即走无头模式（不 import PyQt6）
+    cli_modes = ('--scan', '--export-manifest', '--verify')
+    if (any(m in sys.argv for m in cli_modes)
+            or '--help' in sys.argv or '-h' in sys.argv):
         # v2.0.2：先接管控制台再解析参数——argparse 的报错/帮助文本
         # 才能在 --windowed 版下被用户看到
         if not _attach_console():
@@ -237,9 +318,10 @@ def main() -> int:
         parser = argparse.ArgumentParser(
             prog='SonicCheck',
             description='声鉴·曲库管家——无损真伪批量鉴定（无头模式）',
-            epilog='退出码：0 成功 / 2 参数错误 / 3 无音频文件 / 4 全部失败')
-        parser.add_argument('--scan', required=True,
-                            help='要扫描的音乐文件夹')
+            epilog='退出码：0 成功 / 2 参数错误 / 3 无音频文件 / 4 全部失败'
+                   ' / 5 传输校验不一致')
+        parser.add_argument('--scan',
+                            help='要扫描的音乐文件夹（扫描模式）')
         # 范围与 GUI 左栏 spinbox 一致（widgets/left_panel.py 1..16 / 5..120）
         parser.add_argument('--threads', type=_range_int(1, 16, '线程数'),
                             default=8,
@@ -248,15 +330,35 @@ def main() -> int:
                             default=30,
                             help='每首分析的秒数 5~120（默认 30，与 GUI 一致）')
         parser.add_argument('--out', default='',
-                            help='输出文件（.csv 或 .html；默认 ./SonicCheck报告.csv）')
+                            help='输出文件（.csv / .html / 清单 JSON）')
         parser.add_argument('--fresh', action='store_true',
                             help='忽略曲库状态库缓存，强制全量重新分析'
                                  '（默认复用 <目录>/.soniccheck/library.db）')
+        # 批 3：传输清单导出 / 目标介质校验（CLI 与 GUI 同源）
+        parser.add_argument('--export-manifest', metavar='目录', default='',
+                            help='导出传输清单（清单模式）')
+        parser.add_argument('--verify', metavar='目录', default='',
+                            help='校验目标介质目录（校验模式，需要 --manifest）')
+        parser.add_argument('--manifest', metavar='路径', default='',
+                            help='传输清单 JSON（--verify 用）')
         args = parser.parse_args()
-        if not args.out:
+        modes = [bool(args.scan), bool(args.export_manifest),
+                 bool(args.verify)]
+        if sum(modes) != 1:
+            print('请指定且只指定一个模式：'
+                  '--scan / --export-manifest / --verify')
+            return 2
+        if args.verify and not args.manifest:
+            print('--verify 需要 --manifest <清单路径>')
+            return 2
+        if args.scan and not args.out:
             args.out = str(Path.cwd()
                            / f"SonicCheck报告_{__import__('datetime').datetime.now():%Y%m%d_%H%M%S}.csv")
         try:
+            if args.export_manifest:
+                return run_export_manifest(args)
+            if args.verify:
+                return run_verify(args)
             return run_cli(args)
         except KeyboardInterrupt:
             print("\n已中断")
