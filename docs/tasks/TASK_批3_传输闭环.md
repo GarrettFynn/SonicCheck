@@ -1,8 +1,9 @@
 # 任务书：批 3 —— 传输清单导出与目标介质校验
 
-> 状态：待开工｜预计规模：M（core 层 S + UI 接线 M）
+> 状态：**已提交（2026-12-21）**｜预计规模：M（core 层 S + UI 接线 M）
 > 依赖：批 0（状态库）✅、批 1（标记）✅
-> 相关设计：[DATA_MODEL](../design/DATA_MODEL.md)、[STATE_LIBRARY](../design/STATE_LIBRARY.md)
+> 相关设计：[DATA_MODEL](../design/DATA_MODEL.md)、[STATE_LIBRARY](../design/STATE_LIBRARY.md)、[TRANSFER](../design/TRANSFER.md)
+> 实施结果见文末「八、实施结果」
 
 ## 一、背景与目标
 
@@ -218,3 +219,43 @@ python main.py --verify <拷贝目录> --manifest manifest.json   # 退出码 0
 - 批 1 标记 ✅（清单带标记快照）
 - **不需要** AI、不需要网络
 - 需要：确认 v2.1 发版节奏（若批 3 进 v2.1，需在发版前完成；否则批 3 顺延 v2.2）
+
+
+## 八、实施结果（2026-12-21）
+
+### 改动清单
+
+| 文件 | 做了什么 |
+|---|---|
+| `core/library_db.py` | SCHEMA_VERSION 4→5；tracks 加 content_hash/hash_size/hash_mtime/hash_algo；_migrate 加 from_version<5 分支；get/set_content_hash、list_content_hashes、list_tracks_detail |
+| `core/manifest.py`（新） | file_hash（全文件 blake2b）/ load_snapshot / collect_manifest / build_manifest / write_manifest(+CSV) / read_manifest（版本不符明确报错）/ manifest_summary |
+| `core/verifier.py`（新） | verify（只读）/ format_summary / format_report |
+| `core/scanner.py` | `_excluded` → 公开 `is_excluded_dirname`（扫描与校验共用排除口径） |
+| `core/fsutil.py` | `unique_path()`：撞名加 (n) 序号，绝不覆盖 |
+| `widgets/result_table.py` | 第二排「传输清单 ▾」下拉（导出 / 校验），信号 manifest_clicked(str) |
+| `app_controllers.py` | _ManifestWorker / _VerifyWorker 后台线程；on_export_manifest / on_verify / 范围选择 / 耗时提示 / 校验报告导出 |
+| `main_window.py` | 信号接线 + on_manifest 转发 |
+| `main.py` | CLI：--export-manifest / --verify（退出码 0/3/4/5）；--fresh 改为「只管读不管写」（重算结果照样落库） |
+| `dev/audit_slots_dynamic.py` | 登记 2 个新入口 + mock QFileDialog.getOpenFileName |
+| `tests/test_slot_refs.py` | 登记 4 个新类 |
+| `tests/test_manifest.py`（新） | 27 项 |
+| `tests/test_verifier.py`（新） | 20 项 |
+
+### 验收结果
+
+- `python tests/run_all.py` → **16 套件全绿**（原 14）；
+- `python dev/audit_slots_dynamic.py` → **42 入口无异常**（原 40）；
+- CLI 端到端：scan → export-manifest → verify 一致（rc=0）；改一字节 → rc=5
+  且报告点名该文件；删文件 → rc=5；清单读不出来 → rc=4；重复导出撞名 →
+  `manifest (1).json`（原文件未被覆盖）；
+- GUI 端到端（offscreen）：范围选择 → 耗时确认 → 后台算 hash → 主线程回写
+  hash 缓存 → 清单落盘 → 选清单 + 目标目录 → 后台校验 → 报告对话框 → 导出报告；
+- 校验前后目标目录文件内容与 mtime **零变化**（有测试断言）。
+
+### 实现取舍（登记为 DEC-014）
+
+- 清单的文件集合 = 状态库里**已分析**的曲目（tracks 表），不是「曲库目录下
+  所有文件」：清单要带判定 / 评分 / 格式 / 标记快照，数据源就是 tracks；未
+  扫描的文件不进清单，校验时算「多余（仅提示）」。
+- hash 缓存只写 tracks 里已有的行（不为 hash 单独建行，与声纹指纹同一套路）。
+- 「多余」= 目标上有、清单里没有（封面 / 歌词等）→ 仅提示，不影响 ok 结论。

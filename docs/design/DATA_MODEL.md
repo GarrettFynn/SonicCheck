@@ -61,9 +61,13 @@
 | `first_seen` / `last_checked` | TEXT | 时间戳字符串 |
 | `fingerprint` | BLOB | 声纹缓存（批 1c） |
 | `fp_size` / `fp_mtime` / `fp_version` | INTEGER/REAL/INTEGER | 指纹的**独立**版本判据 |
+| `content_hash` | TEXT | **全文件** blake2b（批 3 传输清单用，带 `blake2b:` 前缀） |
+| `hash_size` / `hash_mtime` / `hash_algo` | INTEGER/REAL/TEXT | 内容 hash 的**独立**版本判据 |
 
 > **为什么指纹要单独记 size/mtime**：`tracks.mtime` 会被 `touch_track()` 刷新
 > （哈希二次确认命中时），不能拿它当「指纹对应哪个文件版本」的判据。
+> 内容 hash 同理（批 3）：`hash_size / hash_mtime / hash_algo` 三者都对上
+> 才复用缓存里的 hash，否则现算全文件 blake2b。
 
 ### `batches` —— 批次（一次整理会话）
 
@@ -140,7 +144,7 @@
 
 ## 四、迁移规则
 
-`SCHEMA_VERSION` 当前为 **4**，演进历史：
+`SCHEMA_VERSION` 当前为 **5**，演进历史：
 
 | 版本 | 变更 |
 |---|---|
@@ -148,6 +152,7 @@
 | 2 | + `marks` 表与索引 |
 | 3 | `tracks` 加指纹四列（`ALTER TABLE ADD COLUMN`） |
 | 4 | + `ai_cache` 表 |
+| 5 | `tracks` 加内容 hash 四列（`ALTER TABLE ADD COLUMN`） |
 
 **规则**
 
@@ -178,6 +183,8 @@
 | 写缓存 | `upsert_track(...)`；仅刷新时间 `touch_track(rel, mtime)` |
 | 改名后同步缓存键 | `rename_track(old_rel, new_rel)`（由 `journal.sync_track_key` 调用） |
 | 指纹 | `get_fingerprint(rel)` / `set_fingerprint(rel, fp, size, mtime, version)` |
+| 内容 hash（传输清单） | `get_content_hash(rel)` / `set_content_hash(rel, hash, size, mtime, algo)` / `list_content_hashes()` |
+| 清单快照 | `list_tracks_detail()`（判定/评分/格式来源，metrics 已解析） |
 | 批次 | `begin_batch(kind)` / `end_batch(id, summary)` / `list_batches(limit)` |
 | 记账 | `append_journal(...)` / `journal_of_batch(id)` |
 | 撤销 | `undoable_entries(id)` / `last_undoable_batch()` / `mark_undone(jid, undo_jid)` |
@@ -200,8 +207,10 @@
 
 ```bash
 python tests/test_library_db.py    # 27 项：建库、读写、批次、journal、损坏自愈、WAL
-python tests/test_marks.py         # 31 项：标记、决策记忆、v1→v4 迁移、隔离区计划
+python tests/test_marks.py         # 32 项：标记、决策记忆、v1→v5 迁移、隔离区计划
 python tests/test_ai_core.py       # 57 项：含 ai_cache 读写与缓存键
+python tests/test_manifest.py      # 27 项：全文件 hash、清单结构、撞名不覆盖、v4→v5 迁移
+python tests/test_verifier.py      # 20 项：缺失/多余/大小/hash 不符 + 校验只读
 ```
 
 改表结构后**必须**补一条「旧版本库 → 新版本」的迁移用例（照 `test_marks.py`

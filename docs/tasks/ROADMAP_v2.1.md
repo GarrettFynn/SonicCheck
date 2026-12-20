@@ -1,6 +1,6 @@
 # v2.1 路线图
 
-> 状态：批 0 / 1 / 2 已完成（批 2 未推送），批 3 待开工，发版待拍板。
+> 状态：批 0 / 1 / 2 / 3 已完成（批 2 已推三远端），v2.1 发版待拍板。
 > 最后更新：2026-12-21。
 
 ## 一、v2.1 的主题
@@ -19,15 +19,16 @@
 | 批 1c | 声纹落库 + 比对后台化 + 分片降内存 | ✅ 已推送 | `116b2de` | [FINGERPRINT_CACHE](../design/FINGERPRINT_CACHE.md) |
 | 批 2a | AI 辅助 core 层 | ✅ 已提交 | `6b6e5c5` | [AI_ASSIST](../design/AI_ASSIST.md) |
 | 批 2b | AI 助手接线（UI） | ✅ 已提交 | `33c062b` | [AI_ASSIST](../design/AI_ASSIST.md) |
-| 批 3 | 传输清单导出 + 目标介质校验 | ⬜ 待开工 | — | 见任务书 |
+| 批 3 | 传输清单导出 + 目标介质校验 | 🟡 已实现待提交 | — | [TRANSFER](../design/TRANSFER.md) |
 | 发版 | v2.1 打包发布 | ⬜ 待拍板 | — | [TASK_发版_v2.1](TASK_发版_v2.1.md) |
 
 ## 三、待办
 
 ### 近期（v2.1 内）
 
-- [ ] **推送批 2** 到三远端（origin / gitee / github）
-- [ ] **批 3**：传输清单 + 校验 → [TASK_批3_传输闭环.md](TASK_批3_传输闭环.md)
+- [x] **推送批 2** 到三远端（origin / gitee / github）——已复核：三远端 main
+      均为 55bfeaf
+- [x] **批 3**：传输清单 + 校验（已实现，待提交）→ [TASK_批3_传输闭环.md](TASK_批3_传输闭环.md)
 - [ ] **发版 v2.1** → [TASK_发版_v2.1.md](TASK_发版_v2.1.md)
 - [ ] **internal 分支** merge main 跟进（DEC-009 分支模型）
 
