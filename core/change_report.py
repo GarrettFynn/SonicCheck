@@ -24,6 +24,7 @@ BATCH_KIND_LABELS = {
     "rename": "一键重命名",
     "tag_rename": "标签改名",
     "dedupe": "去重清除",
+    "quarantine": "隔离区处置（待处理队列）",
     "restore": "还原清除",
     "playlist": "歌单导入",
     "unlock": "格式解锁",

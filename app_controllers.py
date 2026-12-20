@@ -25,8 +25,8 @@ from core.analyzer import ENGINE_VERSION
 from core.change_report import BATCH_KIND_LABELS, export_batch_report
 from core.csv_exporter import default_csv_name, export_csv
 from core.deduper import (CLEAR_DIR_NAME, build_clear_plan,
-                          build_restore_plan, execute_move_plan,
-                          find_duplicate_groups,
+                          build_quarantine_plan, build_restore_plan,
+                          execute_move_plan, find_duplicate_groups,
                           prune_restore_map, record_restore_map)
 from core.ffmpeg_locator import find_ffmpeg, find_ffprobe
 from core.fingerprint import fingerprint_file
@@ -37,6 +37,9 @@ from core.journal import (ACTION_COPY, ACTION_MOVE, ACTION_RENAME,
                           build_undo_plan, execute_undo, record_one,
                           record_ops)
 from core.library_db import to_rel
+from core.marks import (DEFAULT_LOW_SCORE, STATUS_IGNORED, STATUS_KEEP,
+                        build_marks, decide_marks, dismiss_marks_of, enrich,
+                        pending_marks, sync_marks)
 from core.playlist import copy_matched
 from core.scanner import find_audio_files
 from core.quality_marks import POS_SUFFIX
@@ -48,6 +51,7 @@ from models.result_item import STATUS_ANALYZING, STATUS_DONE, ResultItem
 from threads.scan_manager import ScanManager
 from widgets.compare_dialog import MODE_COMPARE, MODE_DEDUPE, CompareDialog
 from widgets.detail_dialog import DetailDialog
+from widgets.marks_dialog import MarksDialog
 from widgets.rename_dialog import RenameDialog
 from widgets.settings_dialog import SettingsDialog
 from widgets.unlock_dialog import UnlockDialog
@@ -303,6 +307,38 @@ class ScanController(QObject):
                     f"{len(done_items) - cached} 首为本次新分析并已入库")
             elif done_items:
                 mw.log_panel.log(f"曲库状态库：{len(done_items)} 首已入库")
+
+        # 批 1：扫描后刷新文件级标记（假无损/疑似升频/低分，O(n)）。
+        # 重复组不在这里算——那要 O(n²) 签名比对，留到用户主动打开
+        # 「待处理队列」时按需计算，不拖慢每次扫描。
+        if db is not None:
+            try:
+                stats = self.refresh_marks(db, with_groups=False)
+                pending = db.count_marks("pending")
+                mw.log_panel.log(
+                    f"标记：新增 {stats['new']} 条，当前待处理 {pending} 条"
+                    + ("（可点「待处理队列」处置）" if pending else ""))
+            except sqlite3.Error as exc:
+                mw.log_panel.log_error(f"标记生成失败: {exc}")
+
+    # ---------------- 标记（批 1） ----------------
+    def refresh_marks(self, db, with_groups: bool = False) -> dict:
+        """把当前扫描结果同步成标记，并刷新表格标记列。
+
+        with_groups=True 时顺带算重复组（不带声纹，纯内存）——只在用户
+        主动打开待处理队列时做。已人工决定的标记不会被覆盖（决策记忆）。
+        """
+        mw = self.mw
+        items = list(mw._results.values())
+        groups = find_duplicate_groups(items) if with_groups else None
+        threshold = float(mw._settings.value(
+            "settings/low_score_threshold", DEFAULT_LOW_SCORE))
+        marks = build_marks(items, db.root, groups=groups,
+                            low_score_threshold=threshold)
+        stats = sync_marks(db, marks)
+        db.prune_marks()   # 清掉已不在曲库里的孤儿标记
+        mw.result_table.set_marks(enrich(db, db.list_marks()))
+        return stats
 
 
 
@@ -986,3 +1022,101 @@ class FileOpsController(QObject):
             mw.log_panel.log_error(f"变更报告导出失败: {exc}")
             return
         mw.log_panel.log(f"变更报告已导出（{rows} 条）: {real_path}")
+
+    # ---------------- 待处理队列（批 1） ----------------
+    def on_marks(self) -> None:
+        """打开待处理队列：先按当前结果刷新标记（含重复组），再让用户处置"""
+        mw = self.mw
+        db = mw._open_library()
+        if db is None:
+            mw.log_panel.log("曲库状态库不可用，无法查看待处理队列")
+            return
+        try:
+            mw.scan.refresh_marks(db, with_groups=True)
+            rows = enrich(db, pending_marks(db))
+        except sqlite3.Error as exc:
+            mw.log_panel.log_error(f"读取标记失败: {exc}")
+            return
+        if not rows:
+            mw.log_panel.log("没有待处理的标记")
+            return
+
+        dialog = MarksDialog(rows, mw)
+        if dialog.exec() != MarksDialog.DialogCode.Accepted:
+            return
+        d = dialog.decision
+        try:
+            if d.keep:
+                decide_marks(db, d.keep, STATUS_KEEP)
+            if d.ignored:
+                decide_marks(db, d.ignored, STATUS_IGNORED)
+        except sqlite3.Error as exc:
+            mw.log_panel.log_error(f"标记决定落库失败: {exc}")
+        if d.quarantine:
+            self._run_quarantine(d.quarantine)
+        try:
+            mw.result_table.set_marks(enrich(db, db.list_marks()))
+        except sqlite3.Error:
+            pass
+        mw.log_panel.log(
+            f"待处理队列：保留 {len(d.keep)} 条，忽略 {len(d.ignored)} 条，"
+            f"移入隔离区 {len(d.quarantine)} 个文件；"
+            f"剩余待处理 {db.count_marks('pending')} 条")
+
+    def _run_quarantine(self, paths: list) -> None:
+        """把文件移入 _待清除/ 隔离区：journal 记账 + 还原清单 + 清标记。
+
+        与去重清除同一套机制——同隔离区、同还原清单，因此「还原清除」
+        与「撤销上一批」对两条来路一视同仁。
+        """
+        mw = self.mw
+        if mw.safe_mode_on:
+            # 安全模式：不碰文件，只从结果列表移除；标记保留，仍可再处理
+            for p in paths:
+                mw._results.pop(p, None)
+            mw.result_table.remove_rows_by_paths(paths)
+            mw._refresh_summary()
+            mw.log_panel.log(
+                f"安全模式：{len(paths)} 个文件未移动，仅从结果列表移除"
+                "（标记保留，仍可再次处理）")
+            return
+
+        db = mw._open_library()
+        plan, _ = build_quarantine_plan(paths, mw._current_folder,
+                                        "待处理队列人工处置")
+        batch_id = self._begin(db, "quarantine")
+        results = execute_move_plan(plan)
+        ok_cnt = 0
+        moved = []          # (new_path, old_path) 供还原清单
+        cleared = []        # 已移走的音频路径
+        for op, ok, err in results:
+            name = Path(op.old_path).name
+            if ok:
+                ok_cnt += 1
+                moved.append((op.new_path, op.old_path))
+                if op.kind == KIND_AUDIO:
+                    cleared.append(op.old_path)
+                mw.log_panel.log(f"已移入 {CLEAR_DIR_NAME}/: {name}")
+            else:
+                mw.log_panel.log_error(f"移动失败: {name} ← {err}")
+        if moved:
+            record_restore_map(
+                str(Path(mw._current_folder) / CLEAR_DIR_NAME), moved)
+        self._record(db, batch_id, ACTION_MOVE, results)
+        self._end(db, batch_id,
+                  f"移入隔离区 {ok_cnt} 个，失败 {len(results) - ok_cnt} 个")
+        if cleared:
+            for p in cleared:
+                mw._results.pop(p, None)
+            mw.result_table.remove_rows_by_paths(cleared)
+            if db is not None:
+                try:
+                    dismiss_marks_of(db, cleared)
+                except sqlite3.Error:
+                    pass
+            mw._refresh_summary()
+        mw._refresh_restore_enabled()
+        mw.log_panel.log(
+            f"隔离区处置完成：移入 {ok_cnt} 个，"
+            f"失败 {len(results) - ok_cnt} 个；可「还原清除」移回，"
+            f"或「撤销上一批」回滚")

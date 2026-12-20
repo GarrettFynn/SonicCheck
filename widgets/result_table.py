@@ -24,6 +24,7 @@ from widgets.result_model import (COLUMNS, KIND_ROLE, PATH_ROLE, RESULT_ITEM_ROL
 FILTER_ALL = "全部"
 FILTER_TRUE = "只看真无损"
 FILTER_FAKE = "只看假无损"
+FILTER_PENDING = "只看待处理"   # 批 1：只看待处理标记
 
 _KIND_BY_FILTER = {FILTER_TRUE: StatusKind.TRUE, FILTER_FAKE: StatusKind.FAKE}
 
@@ -40,6 +41,7 @@ class ResultTable(QWidget):
     detail_requested = pyqtSignal(str)  # A：双击行查看详情（filepath）
     undo_batch_clicked = pyqtSignal()     # v2.1 批 0：撤销上一批变更
     change_report_clicked = pyqtSignal()  # v2.1 批 0：导出变更报告
+    marks_clicked = pyqtSignal()          # 批 1：待处理队列
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -52,7 +54,8 @@ class ResultTable(QWidget):
         bar.setContentsMargins(0, 0, 0, 0)
         bar.addWidget(QLabel("筛选:"))
         self.combo_filter = QComboBox(self)
-        self.combo_filter.addItems([FILTER_ALL, FILTER_TRUE, FILTER_FAKE])
+        self.combo_filter.addItems([FILTER_ALL, FILTER_TRUE, FILTER_FAKE,
+                                    FILTER_PENDING])
         bar.addWidget(self.combo_filter)
         # V13-3：文本搜索（文件名/歌名/歌手标签子串，与真假筛选叠加）
         self.edit_search = QLineEdit(self)
@@ -102,6 +105,11 @@ class ResultTable(QWidget):
         # v2.1 批 0：变更历史入口（与扫描结果无关，有曲库即可用；
         # 无记录时由控制器在日志里说明，不做误禁用）
         bar2.addSpacing(12)
+        # 批 1：待处理队列（标记 ≠ 删除，处置由人工确认）
+        self.btn_marks = QPushButton("待处理队列", self)
+        self.btn_marks.setToolTip(
+            "集中查看重复/假无损/疑似升频/评分偏低的标记，逐条或批量处置")
+        bar2.addWidget(self.btn_marks)
         self.btn_undo_batch = QPushButton("撤销上一批", self)
         self.btn_undo_batch.setToolTip(
             "把最近一批可撤销的变更移回原位置（撤销本身也记入变更历史）")
@@ -121,6 +129,7 @@ class ResultTable(QWidget):
         self.btn_playlist.clicked.connect(self.playlist_clicked)
         self.btn_undo_batch.clicked.connect(self.undo_batch_clicked)
         self.btn_change_report.clicked.connect(self.change_report_clicked)
+        self.btn_marks.clicked.connect(self.marks_clicked)
 
         # ---- 表格（v2.0：Model/View） ----
         self.model = ResultTableModel(self)
@@ -266,7 +275,13 @@ class ResultTable(QWidget):
     # ---------------- 筛选（P1；V13-3 扩展；v2.0 下沉 proxy） ----------------
     def apply_filter(self, text: str) -> None:
         self.proxy.set_kind_filter(_KIND_BY_FILTER.get(text))
+        self.proxy.set_only_pending(text == FILTER_PENDING)
         self.proxy.set_search_text(self.edit_search.text())
+
+    # ---------------- 标记（批 1） ----------------
+    def set_marks(self, rows: list) -> None:
+        """刷新标记列（rows 为 core.marks.enrich() 的结果）"""
+        self.model.set_marks(rows)
 
     def set_actions_enabled(self, enabled: bool) -> None:
         self.btn_export.setEnabled(enabled)

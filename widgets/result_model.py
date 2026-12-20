@@ -20,16 +20,25 @@ from PyQt6.QtGui import QColor
 from models.result_item import (STATUS_ANALYZING, STATUS_CANCELLED, STATUS_DONE,
                                 STATUS_ERROR, STATUS_PENDING, ResultItem)
 
-COLUMNS = ("文件名", "评分", "截止(-60dB)", "DR(dB)", "状态")
+COLUMNS = ("文件名", "评分", "截止(-60dB)", "DR(dB)", "状态", "标记")
 
 COLOR_TRUE = QColor("#4EC9B0")
 COLOR_FAKE = QColor("#F44747")
 COLOR_GRAY = QColor("#808080")
 COLOR_ERROR = QColor("#F48771")
+COLOR_MARK_HIGH = QColor("#F44747")
+COLOR_MARK_MEDIUM = QColor("#CCA700")
+COLOR_MARK_LOW = QColor("#808080")
 
 PATH_ROLE = Qt.ItemDataRole.UserRole + 1      # 完整路径（对外契约保留）
 KIND_ROLE = Qt.ItemDataRole.UserRole + 2      # 状态种类：StatusKind
 RESULT_ITEM_ROLE = Qt.ItemDataRole.UserRole + 3   # data() 直接吐 ResultItem
+MARK_ROLE = Qt.ItemDataRole.UserRole + 4      # 批 1：该行的标记列表（proxy 筛选用）
+
+MARK_COL = 5
+_SEVERITY_RANK = {"high": 3, "medium": 2, "low": 1}
+_SEVERITY_COLOR = {"high": COLOR_MARK_HIGH, "medium": COLOR_MARK_MEDIUM,
+                   "low": COLOR_MARK_LOW}
 
 
 class StatusKind(Enum):
@@ -71,6 +80,16 @@ def kind_of(item: ResultItem) -> StatusKind:
     return StatusKind.PENDING
 
 
+def _mark_sort_key(rows: list) -> tuple:
+    """标记列排序键：有标记的在前，高危更靠前，再按待处理条数。"""
+    if not rows:
+        return (0, 0)
+    top = max((_SEVERITY_RANK.get(r.get("severity"), 0) for r in rows),
+              default=0)
+    pending = sum(1 for r in rows if r.get("status") == "pending")
+    return (1 + top, pending)
+
+
 class ResultTableModel(QAbstractTableModel):
     """rows: list[ResultItem]（model 持有顺序；排序交给 proxy）"""
 
@@ -78,6 +97,7 @@ class ResultTableModel(QAbstractTableModel):
         super().__init__(parent)
         self._rows: list[ResultItem] = []
         self._row_by_path: dict[str, int] = {}
+        self._marks_by_path: dict[str, list] = {}   # 批 1：路径 → 标记行
 
     # ---------------- Qt 基础 ----------------
     def rowCount(self, parent=QModelIndex()):
@@ -103,6 +123,8 @@ class ResultTableModel(QAbstractTableModel):
             return kind_of(item)
         if role == RESULT_ITEM_ROLE:
             return item
+        if role == MARK_ROLE and col == MARK_COL:
+            return self._marks_by_path.get(item.filepath, [])
         if role == Qt.ItemDataRole.DisplayRole:
             if col == 0:
                 return item.filename
@@ -133,6 +155,40 @@ class ResultTableModel(QAbstractTableModel):
                     return "\n".join(tips)
                 if item.status == STATUS_ERROR and item.error_message:
                     return item.error_message
+        if col == MARK_COL:
+            rows = self._marks_by_path.get(item.filepath, [])
+            if role == Qt.ItemDataRole.DisplayRole:
+                if not rows:
+                    return ""
+                pending = [r for r in rows if r.get("status") == "pending"]
+                labels: list = []
+                for r in (pending or rows):
+                    lb = r.get("kind_label") or r.get("kind", "")
+                    if lb and lb not in labels:
+                        labels.append(lb)
+                text = " · ".join(labels)
+                return text if pending else f"{text}（已处理）"
+            if role == Qt.ItemDataRole.ForegroundRole:
+                if not rows:
+                    return None
+                top = max((_SEVERITY_RANK.get(r.get("severity"), 0)
+                           for r in rows), default=0)
+                for name, rank in _SEVERITY_RANK.items():
+                    if rank == top:
+                        return _SEVERITY_COLOR[name]
+                return None
+            if role == Qt.ItemDataRole.ToolTipRole:
+                lines: list = []
+                for r in rows:
+                    state = "" if r.get("status") == "pending" \
+                        else f"（{r.get('status')}）"
+                    lines.append(
+                        f"【{r.get('kind_label', r.get('kind', ''))}】"
+                        f"{r.get('reason', '')}{state}")
+                    if r.get("suggestion"):
+                        lines.append(f"　→ {r['suggestion']}")
+                return "\n".join(lines) if lines else None
+            return None
         return None
 
     # ---------------- 数据操作（ResultTable 外壳调用） ----------------
@@ -141,6 +197,23 @@ class ResultTableModel(QAbstractTableModel):
         self._rows = list(items)
         self._reindex()
         self.endResetModel()
+
+    # ---------------- 标记（批 1） ----------------
+    def set_marks(self, rows: list) -> None:
+        """rows：core.marks.enrich() 的结果（须含 abs_path / status / kind_label）
+
+        只改标记列，不动行数据——扫描结果与标记是两条独立数据源。
+        """
+        self._marks_by_path = {}
+        for r in rows:
+            self._marks_by_path.setdefault(r.get("abs_path", ""), []).append(r)
+        if self._rows:
+            self.dataChanged.emit(
+                self.index(0, MARK_COL),
+                self.index(len(self._rows) - 1, MARK_COL))
+
+    def marks_of(self, filepath: str) -> list:
+        return self._marks_by_path.get(filepath, [])
 
     def append_row(self, item: ResultItem) -> None:
         row = len(self._rows)
@@ -161,7 +234,8 @@ class ResultTableModel(QAbstractTableModel):
                 return False
         self._rows[idx] = item
         self._row_by_path[filepath] = idx
-        self.dataChanged.emit(self.index(idx, 0), self.index(idx, 4))
+        self.dataChanged.emit(self.index(idx, 0),
+                              self.index(idx, len(COLUMNS) - 1))
         return True
 
     def rename_path(self, old_path: str, new_path: str) -> bool:
@@ -180,7 +254,8 @@ class ResultTableModel(QAbstractTableModel):
                 return False
         self._row_by_path.pop(old_path, None)
         self._row_by_path[new_path] = idx
-        self.dataChanged.emit(self.index(idx, 0), self.index(idx, 4))
+        self.dataChanged.emit(self.index(idx, 0),
+                              self.index(idx, len(COLUMNS) - 1))
         return True
 
     def remove_by_paths(self, paths) -> int:
@@ -201,7 +276,8 @@ class ResultTableModel(QAbstractTableModel):
             if k in (StatusKind.PENDING, StatusKind.ANALYZING):
                 r.status = STATUS_CANCELLED
                 count += 1
-                self.dataChanged.emit(self.index(i, 0), self.index(i, 4))
+                self.dataChanged.emit(self.index(i, 0),
+                                  self.index(i, len(COLUMNS) - 1))
         return count
 
     def _reindex(self):
@@ -223,6 +299,7 @@ class ResultTableModel(QAbstractTableModel):
             2: lambda r: r.cutoff_60db,
             3: lambda r: r.dr,
             4: lambda r: kind_of(r).value,
+            5: lambda r: _mark_sort_key(self._marks_by_path.get(r.filepath, [])),
         }.get(col)
         if keymap is None:
             return
@@ -255,6 +332,7 @@ class ResultProxyModel(QSortFilterProxyModel):
         super().__init__(parent)
         self._kind = None
         self._needle = ''
+        self._only_pending = False   # 批 1：只看待处理标记
 
     def set_kind_filter(self, kind) -> None:
         self._kind = kind
@@ -264,12 +342,21 @@ class ResultProxyModel(QSortFilterProxyModel):
         self._needle = (text or '').strip().lower()
         self.invalidateFilter()
 
+    def set_only_pending(self, flag: bool) -> None:
+        self._only_pending = bool(flag)
+        self.invalidateFilter()
+
     def filterAcceptsRow(self, source_row, source_parent) -> bool:
         model = self.sourceModel()
         idx4 = model.index(source_row, 4, source_parent)
         kind = idx4.data(KIND_ROLE)
         if self._kind is not None and kind is not self._kind:
             return False
+        if self._only_pending:
+            rows = model.index(source_row, MARK_COL,
+                               source_parent).data(MARK_ROLE) or []
+            if not any(r.get("status") == "pending" for r in rows):
+                return False
         if not self._needle:
             return True
         idx0 = model.index(source_row, 0, source_parent)
