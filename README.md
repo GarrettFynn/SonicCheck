@@ -6,7 +6,8 @@
 [![Python](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/)
 [![PyQt6](https://img.shields.io/badge/PyQt6-6.6+-green.svg)](https://www.riverbankcomputing.com/software/pyqt/)
 
-> **当前版本 v2.1.0**。近期三个版本的主线：
+> **当前版本 v2.1.1**（热修）。近期版本的主线：
+> - **v2.1.1 缺陷清理**：清掉 v2.0.2 遗留 4 条缺陷——lrc 半改名（带 `_真无损` 等质量标记的音频改名时歌词不再掉队）、歌单「包含」匹配过松（歌手校验 + 词边界，歧义宁可不配）、解锁临时文件崩溃残留（开跑前只清自己前缀）、密钥导入取消粒度（点取消一首之内立刻停，已取密钥照常落盘）。
 > - **v2.1 给工具装上记忆**：**曲库状态库**（增量扫描 + 变更日志 + 按批次撤销）；**统一标记与待处理队列**（决策记忆，标记 ≠ 删除）；**AI 辅助**（灰区裁决 / 命名建议 / 整库顾问，自带 API、只建议不执行）；**传输清单与介质校验**（导出清单 → 拷到硬盘 → 只读校验「传没传坏」）。
 > - **v2.0** 架构升级：结果表格迁移 Model/View——**扫描进行中即可排序/筛选**，2 万行插入约 1 秒、排序底层 4ms；主窗口拆分业务控制器；推送版本 tag 自动 CI 打包；启动时静默检查新版本。
 > - **v1.4 引擎能力**：**声纹指纹去重**（chromaprint，识别改名/不同音质/live 变体）；**疑似升频提示**；**CLI 无头模式**（`--scan` 批量鉴定不打开窗口）。
@@ -37,7 +38,7 @@
 
 ### 方式一：绿色版（推荐）
 
-从 [GitHub Releases](https://github.com/GarrettFynn/SonicCheck/releases) 下载 `SonicCheck_v2.0.0_win64.zip`（约 176MB），**解压即用**——ffmpeg 已内置，目标机器无需安装 Python。
+从 [GitHub Releases](https://github.com/GarrettFynn/SonicCheck/releases) 下载 `SonicCheck_v2.1.1_win64.zip`，**解压即用**——ffmpeg 已内置，目标机器无需安装 Python。
 
 ### 方式二：源码运行
 

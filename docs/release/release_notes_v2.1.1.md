@@ -78,6 +78,6 @@
   `.soniccheck/` 目录可直接沿用，无需迁移
 - 歌单匹配收紧后，以前靠「包含」误配上的条目重新导入会回到 unmatched
   ——这是修正错配，不会动曲库里的文件
-- Gitee 的 v2.1.0 发行版没有单独补发，本版起 GitHub / Gitee 两端同发 v2.1.1
+- GitHub 发布 v2.1.1；Gitee 的 v2.1.0 发行版没有单独补发，Gitee 端发行版本轮暂缓
 
 > 完整更新历史见各版 `docs/release/release_notes_*.md`。
