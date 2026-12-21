@@ -115,8 +115,17 @@ def execute_ops(plan: list, action) -> list:
 
 
 def execute_plan(plan: list) -> list:
-    """执行重命名，返回 [(op, ok, error)]；单条失败不中断整批"""
-    return execute_ops(plan, lambda old, new: os.rename(old, new))
+    """执行重命名/移动，返回 [(op, ok, error)]；单条失败不中断整批。
+
+    目标父目录不存在时自动创建（目录归整会移入新子目录）；绝不覆盖已存在文件。
+    """
+    def _move(old: Path, new: Path) -> None:
+        if new.exists():
+            raise FileExistsError(f"目标已存在: {new.name}")
+        new.parent.mkdir(parents=True, exist_ok=True)
+        os.rename(old, new)
+
+    return execute_ops(plan, _move)
 
 
 def execute_copy_plan(plan: list) -> list:
