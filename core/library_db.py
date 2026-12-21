@@ -367,6 +367,28 @@ class LibraryDB:
         return conn
 
     @classmethod
+    def read_track(cls, root, rel_path: str):
+        """只读查询单条曲目记录（v2.4：驾驶舱查歌重建只读详情）。
+
+        库不存在/记录不存在返回 None（绝不创建 .soniccheck）；
+        损坏/读取异常按 sqlite3.Error 抛出，由调用方转可读提示。
+        """
+        db_file = Path(root) / DB_DIR_NAME / DB_FILE_NAME
+        if not db_file.is_file() or not rel_path:
+            return None
+        conn = cls._connect_readonly(db_file)
+        try:
+            row = conn.execute(
+                "SELECT * FROM tracks WHERE rel_path=?", (rel_path,)
+            ).fetchone()
+            return dict(row) if row is not None else None
+        finally:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+
+    @classmethod
     def read_health(cls, root) -> dict:
         """只读健康卡：库不存在/损坏/离线都不抛异常，返回可读状态。
 

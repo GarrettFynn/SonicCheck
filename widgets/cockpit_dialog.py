@@ -6,7 +6,7 @@
 查歌/便携切换全部通过信号交回控制器，对话框自身不碰文件系统。
 """
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, Qt, pyqtSignal
 from PyQt6.QtWidgets import (QCheckBox, QDialog, QGroupBox, QHBoxLayout,
                              QHeaderView, QLabel, QLineEdit, QPushButton,
                              QTableWidget, QTableWidgetItem, QVBoxLayout)
@@ -24,6 +24,9 @@ class CockpitDialog(QDialog):
     register_requested = pyqtSignal()      # 登记当前曲库
     portable_toggled = pyqtSignal(bool)    # 便携模式开关
     search_requested = pyqtSignal(str)     # 跨库查歌关键词
+    # v2.4-2：驾驶舱下钻（只发信号，切库/打开由控制器在对话框关闭后做）
+    open_pending_requested = pyqtSignal(str)        # 曲库根
+    open_track_requested = pyqtSignal(str, str)     # 曲库根, rel_path
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -54,18 +57,22 @@ class CockpitDialog(QDialog):
         hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         for col in (0, 2, 3, 4, 5, 6):
             hdr.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.installEventFilter(self)
         lay.addWidget(self.table, 3)
 
         btns = QHBoxLayout()
         self.btn_open = QPushButton("打开所选", self)
         self.btn_open.setToolTip("切换主窗口到所选曲库文件夹")
+        self.btn_open_pending = QPushButton("打开待处理队列", self)
+        self.btn_open_pending.setToolTip(
+            "切到所选曲库并打开待处理队列（不重新扫描）")
         self.btn_register = QPushButton("登记当前曲库", self)
         self.btn_register.setToolTip("把主窗口当前文件夹登记进多盘注册表")
         self.btn_remove = QPushButton("移除所选", self)
         self.btn_remove.setToolTip("仅移除登记，不删除音频或状态库文件")
         self.btn_refresh = QPushButton("刷新", self)
-        for b in (self.btn_open, self.btn_register, self.btn_remove,
-                  self.btn_refresh):
+        for b in (self.btn_open, self.btn_open_pending, self.btn_register,
+                  self.btn_remove, self.btn_refresh):
             btns.addWidget(b)
         btns.addStretch(1)
         self.chk_portable = QCheckBox("便携模式（配置随当前曲库走）", self)
@@ -102,11 +109,14 @@ class CockpitDialog(QDialog):
         shdr.setSectionResizeMode(6, QHeaderView.ResizeMode.Stretch)
         for col in (0, 1, 2, 3, 4, 5):
             shdr.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
+        self.search_table.installEventFilter(self)
         slay.addWidget(self.search_table)
         lay.addWidget(box, 2)
 
         # 信号：按钮/输入 → 对外信号
         self.btn_open.clicked.connect(self._emit_open)
+        self.btn_open_pending.clicked.connect(
+            lambda _checked=False: self._emit_open_pending())
         self.btn_remove.clicked.connect(self._emit_remove)
         self.btn_refresh.clicked.connect(self.refresh_requested.emit)
         self.btn_register.clicked.connect(self.register_requested.emit)
@@ -114,6 +124,20 @@ class CockpitDialog(QDialog):
         self.btn_search.clicked.connect(self._emit_search)
         self.edit_search.returnPressed.connect(self._emit_search)
         self.btn_close.clicked.connect(self.reject)
+        self.table.cellDoubleClicked.connect(self._on_health_activated)
+        self.search_table.cellDoubleClicked.connect(self._on_search_activated)
+
+    def eventFilter(self, obj, event) -> bool:
+        """健康表/查歌表回车激活（v2.4-2）"""
+        if (event.type() == QEvent.Type.KeyPress
+                and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)):
+            if obj is self.table:
+                self._emit_open_pending(self.table.currentRow())
+                return True
+            if obj is self.search_table:
+                self._emit_open_track(self.search_table.currentRow())
+                return True
+        return super().eventFilter(obj, event)
 
     # ---------------- 外部状态更新 ----------------
     @staticmethod
@@ -250,6 +274,8 @@ class CockpitDialog(QDialog):
                                  str(h.get("library_root") or ""))
                     item.setToolTip(str(h.get("library_root") or ""))
                 if col == 6:
+                    item.setData(Qt.ItemDataRole.UserRole,
+                                 str(h.get("rel_path") or ""))
                     item.setToolTip(str(h.get("path") or ""))
                 self.search_table.setItem(row, col, item)
 
@@ -280,10 +306,56 @@ class CockpitDialog(QDialog):
             "tracks": tracks,
         }
 
+    def selected_search_target(self) -> tuple:
+        """当前选中查歌行的 (library_root, rel_path)；无行返回空串对"""
+        row = self.search_table.currentRow()
+        if row < 0:
+            return "", ""
+        it0 = self.search_table.item(row, 0)
+        it6 = self.search_table.item(row, 6)
+        root = str(it0.data(Qt.ItemDataRole.UserRole) or "") if it0 else ""
+        rel = str(it6.data(Qt.ItemDataRole.UserRole) or "") if it6 else ""
+        return root, rel
+
+    def _root_of_row(self, row: int) -> str:
+        if row < 0:
+            return ""
+        it = self.table.item(row, 0)
+        if it is None:
+            return ""
+        return str(it.data(Qt.ItemDataRole.UserRole) or "")
+
     def _emit_open(self) -> None:
         root = self.selected_root()
         if root:
             self.open_requested.emit(root)
+
+    def _emit_open_pending(self, row: int = -1) -> None:
+        if row is None or row < 0:
+            root = self.selected_root()
+        else:
+            root = self._root_of_row(row)
+        if root:
+            self.open_pending_requested.emit(root)
+
+    def _on_health_activated(self, row: int, _col: int = 0) -> None:
+        self._emit_open_pending(row)
+
+    def _emit_open_track(self, row: int = -1) -> None:
+        if row is None or row < 0:
+            root, rel = self.selected_search_target()
+        else:
+            it0 = self.search_table.item(row, 0)
+            it6 = self.search_table.item(row, 6)
+            root = str(it0.data(Qt.ItemDataRole.UserRole) or "") \
+                if it0 else ""
+            rel = str(it6.data(Qt.ItemDataRole.UserRole) or "") \
+                if it6 else ""
+        if root and rel:
+            self.open_track_requested.emit(root, rel)
+
+    def _on_search_activated(self, row: int, _col: int = 0) -> None:
+        self._emit_open_track(row)
 
     def _emit_remove(self) -> None:
         root = self.selected_root()

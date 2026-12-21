@@ -289,6 +289,7 @@ def main():
         self_dlg.btn_register.click()
         self_dlg.btn_open.click()
         seen["folder"] = str(w4._current_folder)
+        seen["folder_in_modal"] = str(w4._current_folder)
         return AC.CockpitDialog.DialogCode.Rejected
 
     w4 = MW.MainWindow()
@@ -304,9 +305,310 @@ def main():
           str(seen))
     check("驾驶舱登记当前库后仍在列表中",
           is_registered(str(lib1)) and seen.get("rows", 0) >= 1)
-    check("驾驶舱打开所选切换主窗口文件夹",
+    check("驾驶舱打开所选在模态返回后才切库",
           bool(seen.get("selected"))
-          and seen.get("folder") == seen.get("selected"), str(seen))
+          and seen.get("folder_in_modal") != seen.get("selected")
+          and str(w4._current_folder) == seen.get("selected"), str(seen))
+
+    print("7. v2.4-2 驾驶舱下钻：新信号 / 按钮 / 双击 / 回车 / 目标")
+    from PyQt6.QtCore import QEvent, QPointF, Qt
+    from PyQt6.QtGui import QKeyEvent
+    dlg2 = CockpitDialog()
+    got2 = []
+    dlg2.open_pending_requested.connect(
+        lambda r: got2.append(("pending", r)))
+    dlg2.open_track_requested.connect(
+        lambda r, rel: got2.append(("track", r, rel)))
+    dlg2.set_rows(rows)
+    dlg2.table.selectRow(1)
+    dlg2.btn_open_pending.click()
+    check("打开待处理队列按钮发所选 root",
+          got2 == [("pending", str(lib2))]
+          and "不重新扫描" in dlg2.btn_open_pending.toolTip(), str(got2))
+    got2.clear()
+    dlg2.table.cellDoubleClicked.emit(0, 0)
+    check("健康表双击发 open_pending_requested",
+          got2 == [("pending", str(lib1))], str(got2))
+    got2.clear()
+    dlg2.table.selectRow(0)
+    app.sendEvent(dlg2.table, QKeyEvent(
+        QEvent.Type.KeyPress, Qt.Key.Key_Return, Qt.KeyboardModifier.NoModifier))
+    check("健康表回车发 open_pending_requested",
+          got2 == [("pending", str(lib1))], str(got2))
+
+    dlg2.set_search_results(result)
+    dlg2.search_table.selectRow(0)
+    check("selected_search_target 返回曲库根与相对路径",
+          dlg2.selected_search_target() == (str(lib1), "周杰伦/晴天.flac"),
+          str(dlg2.selected_search_target()))
+    got2.clear()
+    dlg2.search_table.cellDoubleClicked.emit(0, 6)
+    check("查歌表双击发 open_track_requested(root, rel_path)",
+          got2 == [("track", str(lib1), "周杰伦/晴天.flac")], str(got2))
+    got2.clear()
+    dlg2.search_table.setCurrentCell(0, 6)
+    app.sendEvent(dlg2.search_table, QKeyEvent(
+        QEvent.Type.KeyPress, Qt.Key.Key_Enter,
+        Qt.KeyboardModifier.NoModifier))
+    check("查歌表回车发 open_track_requested",
+          got2 == [("track", str(lib1), "周杰伦/晴天.flac")], str(got2))
+    # rel_path 为空的行不可激活
+    dlg2.set_search_results({"query": "x", "results": [{
+        "path": str(lib1 / "x"), "title": "无相对路径", "library": "曲库一",
+        "library_root": str(lib1)}]})
+    got2.clear()
+    dlg2.search_table.selectRow(0)
+    dlg2.search_table.cellDoubleClicked.emit(0, 0)
+    check("无 rel_path 的查歌行不发激活信号",
+          got2 == [] and dlg2.selected_search_target()
+          == (str(lib1), ""), str(got2))
+    dlg2.deleteLater()
+
+    print("8. v2.4-2 控制器时序与拒绝路径")
+    import app_controllers as AC2
+    from core.cockpit import inspect_library
+    lib1_norm = inspect_library(str(lib1))["root"]
+    lib_unscanned = tmp / "未扫描下钻库"
+    lib_unscanned.mkdir()
+    marks_calls = []
+    orig_exec2 = AC2.CockpitDialog.exec
+
+    def fake_exec_pending(self_dlg):
+        # 模态内选当前库（曲库一）行，点打开待处理队列
+        for i in range(self_dlg.table.rowCount()):
+            it = self_dlg.table.item(i, 0)
+            if it is not None and it.data(Qt.ItemDataRole.UserRole) == lib1_norm:
+                self_dlg.table.selectRow(i)
+                break
+        seen["pending_folder_in_modal"] = str(w4b._current_folder)
+        self_dlg.btn_open_pending.click()
+        return AC2.CockpitDialog.DialogCode.Accepted
+
+    w4b = MW.MainWindow()
+    try:
+        w4b.set_folder(str(lib2.parent))  # 先放另一处，确保会切库
+        w4b.ops.on_marks = lambda: marks_calls.append(w4b._current_folder)
+        AC2.CockpitDialog.exec = fake_exec_pending
+        w4b.on_cockpit()
+    finally:
+        AC2.CockpitDialog.exec = orig_exec2
+    check("打开待处理队列：模态内未切库，返回后切库并调 on_marks",
+          seen.get("pending_folder_in_modal") != lib1_norm
+          and str(w4b._current_folder) == lib1_norm
+          and len(marks_calls) == 1
+          and marks_calls[0] == w4b._current_folder, str(marks_calls))
+
+    warn_msgs, info_msgs = [], []
+    orig_warn = QMessageBox.warning
+    orig_info = QMessageBox.information
+
+    def fake_warn(parent, title, text, *a, **k):
+        warn_msgs.append((title, text))
+        return QMessageBox.StandardButton.Ok
+
+    def fake_info(parent, title, text, *a, **k):
+        info_msgs.append((title, text))
+        return QMessageBox.StandardButton.Ok
+
+    QMessageBox.warning = staticmethod(fake_warn)
+    QMessageBox.information = staticmethod(fake_info)
+    try:
+        before = str(w4b._current_folder)
+        w4b.ops._apply_cockpit_request({
+            "kind": "open_root", "root": str(tmp / "已拔出的盘")})
+        check("离线库拒绝切换并提示原因",
+              str(w4b._current_folder) == before
+              and warn_msgs and "曲库当前不可用（离线）"
+              in warn_msgs[-1][1], str(warn_msgs[-1:]))
+        warn_msgs.clear()
+        w4b.ops._apply_cockpit_request({
+            "kind": "open_root", "root": str(lib_unscanned)})
+        check("未扫描库拒绝「打开所选」并提示原因",
+              str(w4b._current_folder) == before
+              and warn_msgs and "曲库当前不可用（未扫描）"
+              in warn_msgs[-1][1], str(warn_msgs[-1:]))
+        # 离线行双击：经模态只记 pending，返回后拒绝，不切库
+        warn_msgs.clear()
+        def fake_exec_offline(self_dlg):
+            # 手工填入离线行并双击
+            self_dlg.set_rows([{
+                "root": str(tmp / "离线双击库"), "name": "离线库",
+                "registered": True, "current": False, "online": False,
+                "has_db": False, "ok": False, "tracks": 0, "fake": 0,
+                "pending": 0, "last_checked": "", "status": "离线",
+                "error": "盘符不存在"}])
+            self_dlg.table.selectRow(0)
+            self_dlg.table.cellDoubleClicked.emit(0, 0)
+            return AC2.CockpitDialog.DialogCode.Accepted
+        AC2.CockpitDialog.exec = fake_exec_offline
+        try:
+            w4b.on_cockpit()
+        finally:
+            AC2.CockpitDialog.exec = orig_exec2
+        check("双击离线行不切库并给出提示",
+              str(w4b._current_folder) == before
+              and warn_msgs and "曲库当前不可用（离线）"
+              in warn_msgs[-1][1])
+        # 扫描中拒绝
+        info_msgs.clear()
+        w4b.scan._enumerating = True
+        try:
+            w4b.ops._apply_cockpit_request({
+                "kind": "open_root", "root": str(lib1)})
+        finally:
+            w4b.scan._enumerating = False
+        check("扫描中下钻被拒绝并提示",
+              str(w4b._current_folder) == before
+              and info_msgs
+              and info_msgs[-1] == ("驾驶舱", "扫描中，请稍后再试"),
+              str(info_msgs))
+        # 打开所选（未扫描行）走模态后同样拒绝
+        warn_msgs.clear()
+        def fake_exec_open_unscanned(self_dlg):
+            self_dlg.set_rows([{
+                "root": str(lib_unscanned), "name": "未扫描下钻库",
+                "registered": True, "current": False, "online": True,
+                "has_db": False, "ok": True, "tracks": 0, "fake": 0,
+                "pending": 0, "last_checked": "", "status": "未扫描",
+                "error": ""}])
+            self_dlg.table.selectRow(0)
+            self_dlg.btn_open.click()
+            return AC2.CockpitDialog.DialogCode.Accepted
+        AC2.CockpitDialog.exec = fake_exec_open_unscanned
+        try:
+            w4b.on_cockpit()
+        finally:
+            AC2.CockpitDialog.exec = orig_exec2
+        check("打开所选未扫描库不静默切库",
+              str(w4b._current_folder) == before
+              and warn_msgs and "曲库当前不可用（未扫描）"
+              in warn_msgs[-1][1])
+    finally:
+        QMessageBox.warning = orig_warn
+        QMessageBox.information = orig_info
+        w4b.close()
+
+    print("9. v2.4-2 查歌只读详情与 select_path")
+    from core.library_db import LibraryDB
+    from core.incremental import item_from_cache  # noqa: F811
+    search_lib = tmp / "查歌库"
+    (search_lib / "歌手").mkdir(parents=True)
+    song_file = search_lib / "歌手" / "s.flac"
+    song_file.write_bytes(b"audio-bytes")
+    sdb = LibraryDB(str(search_lib)).open()
+    sdb.upsert_track(
+        rel_path="歌手/s.flac", size=11, mtime=1700000000.0,
+        quick_hash="h", engine_version=1, analyze_seconds=30,
+        is_fake=False, insufficient=False, score=77.0, fake_reasons=[],
+        metrics={"meta": {"filename": "s.flac", "title": "只读歌",
+                          "artist": "歌手", "album": "专辑",
+                          "format": "FLAC"},
+                 "cutoffs": {"-60dB": 19800.0}, "dr": 9.5},
+        spectrum=b"\x01\x02\x03\x04")
+    sdb.close()
+    s_root = inspect_library(str(search_lib))["root"]
+    w7 = MW.MainWindow()
+    detail_seen = []
+    orig_detail_cls = AC2.DetailDialog
+
+    class CapturedDetail(orig_detail_cls):
+        def __init__(self, item, parent=None):
+            detail_seen.append(item)
+            super().__init__(item, parent)
+
+        def exec(self):
+            return 0
+
+    AC2.DetailDialog = CapturedDetail
+    rt_calls = []
+    orig_rt = LibraryDB.read_track.__func__
+
+    def spy_rt(cls, root, rel):
+        rt_calls.append((str(root), rel))
+        return orig_rt(cls, root, rel)
+
+    LibraryDB.read_track = classmethod(spy_rt)
+    try:
+        w7.set_folder(s_root)
+        check("目标库已在主窗口且结果为空", w7._results == {})
+        w7.ops._apply_cockpit_request({
+            "kind": "open_track", "root": s_root, "rel_path": "歌手/s.flac"})
+        check("查歌目标不在结果表：只读 read_track 重建详情且不改 _results",
+              len(detail_seen) == 1
+              and detail_seen[0].filename == "s.flac"
+              and detail_seen[0].status == "done"
+              and detail_seen[0].detail.get("spectrum") == b"\x01\x02\x03\x04"
+              and w7._results == {}
+              and rt_calls == [(s_root, "歌手/s.flac")],
+              str(detail_seen))
+        # 文件缺失
+        detail_seen.clear()
+        rt_calls.clear()
+        QMessageBox.warning = staticmethod(fake_warn)
+        warn_msgs.clear()
+        w7.ops._apply_cockpit_request({
+            "kind": "open_track", "root": s_root,
+            "rel_path": "missing.flac"})
+        check("查歌文件缺失：提示且不开详情",
+              detail_seen == [] and rt_calls == [] and warn_msgs
+              and "曲目已不在该库或记录缺失" in warn_msgs[-1][1],
+              str(warn_msgs[-1:]))
+        # 记录缺失（文件存在但库里无记录）
+        orphan = search_lib / "孤儿.flac"
+        orphan.write_bytes(b"x")
+        detail_seen.clear()
+        rt_calls.clear()
+        warn_msgs.clear()
+        w7.ops._apply_cockpit_request({
+            "kind": "open_track", "root": s_root, "rel_path": "孤儿.flac"})
+        check("查歌记录缺失：提示且不开详情",
+              detail_seen == [] and rt_calls
+              and warn_msgs and "曲目已不在该库或记录缺失"
+              in warn_msgs[-1][1])
+        # 同一库已在结果表 → select_path 选中，不开详情
+        row = LibraryDB.read_track(s_root, "歌手/s.flac")
+        item = item_from_cache(str(song_file.resolve()), row)
+        w7._results[item.filepath] = item
+        w7.result_table.add_row(item)
+        detail_seen.clear()
+        rt_calls.clear()
+        w7.ops._apply_cockpit_request({
+            "kind": "open_track", "root": s_root, "rel_path": "歌手/s.flac"})
+        check("同库已在结果表：select_path 选中行且不调 read_track/详情",
+              detail_seen == [] and rt_calls == []
+              and w7.result_table.selected_paths() == [item.filepath],
+              str(w7.result_table.selected_paths()))
+    finally:
+        AC2.DetailDialog = orig_detail_cls
+        LibraryDB.read_track = classmethod(orig_rt)
+        QMessageBox.warning = orig_warn
+        w7.close()
+
+    # select_path 三种情况
+    from widgets.result_table import ResultTable
+    from models.result_item import ResultItem
+    rt = ResultTable()
+    p1, p2 = tmp / "sel_a.flac", tmp / "sel_b.mp3"
+    for p, fake in ((p1, False), (p2, True)):
+        rt.add_row(ResultItem(
+            filename=p.name, stem=p.stem, filepath=str(p), score=80.0,
+            is_fake=fake, fake_reasons=[], status="done"))
+    rt.apply_filter("全部")
+    check("select_path 普通路径选中并返回 True",
+          rt.select_path(str(p1)) is True
+          and rt.selected_paths() == [str(p1)])
+    rt.combo_filter.setCurrentText("只看假无损")
+    rt.edit_search.setText("zzz-不匹配-zzz")
+    rt.apply_filter(rt.combo_filter.currentText())
+    check("select_path 过滤隐藏时清搜索切全部并选中",
+          rt.select_path(str(p1)) is True
+          and rt.selected_paths() == [str(p1)]
+          and rt.edit_search.text() == ""
+          and rt.combo_filter.currentText() == "全部",
+          rt.edit_search.text())
+    check("select_path 不存在返回 False",
+          rt.select_path(str(tmp / "nope.flac")) is False)
+    rt.deleteLater()
 
     print("6. v2.4-1 key_status 四态与便携换机一次性提示")
     from core import ai_config

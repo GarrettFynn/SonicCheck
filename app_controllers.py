@@ -40,7 +40,8 @@ from core.ai_config import (DEFAULT_BASE_URL, DEFAULT_MODEL,
                             load as load_ai, save as save_ai)
 from core.analyzer import ENGINE_VERSION
 from core.change_report import BATCH_KIND_LABELS, export_batch_report
-from core.cockpit import collect_cockpit, query_across_libraries
+from core.cockpit import (collect_cockpit, inspect_library,
+                          query_across_libraries)
 from core.csv_exporter import default_csv_name, export_csv
 from core.drm import channel_hint, inspect_drm
 from core.deduper import (CLEAR_DIR_NAME, build_clear_plan,
@@ -51,13 +52,14 @@ from core.ffmpeg_locator import find_ffmpeg, find_ffprobe
 from core.fingerprint import (FINGERPRINT_VERSION, fingerprint_file,
                               fingerprint_matches)
 from core.html_report import export_html_report
-from core.incremental import DECISION_REUSE, cache_kwargs, decide
+from core.incremental import (DECISION_REUSE, cache_kwargs, decide,
+                              item_from_cache)
 from core.journal import (ACTION_COPY, ACTION_MOVE, ACTION_ORGANIZE,
                           ACTION_RENAME, ACTION_RESTORE, ACTION_TAG_RENAME,
                           ACTION_TAG_WRITE, ACTION_UNLOCK, build_undo_plan,
                           execute_undo, record_one, record_ops)
 from core.fsutil import unique_path
-from core.library_db import to_rel
+from core.library_db import LibraryDB, to_abs, to_rel
 from core.library_registry import (register_library, touch_library,
                                    unregister_library)
 from core.manifest import (ManifestError, load_snapshot, manifest_summary,
@@ -840,16 +842,24 @@ class FileOpsController(QObject):
             refresh_rows()
 
         def on_open(root):
+            # v2.4-2：模态内只记请求并关闭；切库/校验/提示统一在 exec() 后做
             if not root:
                 return
-            if not Path(root).is_dir():
-                QMessageBox.warning(
-                    mw, "打开曲库", f"曲库目录不存在或不可访问：\n{root}")
-                refresh_rows()
-                return
-            touch_library(root)
+            pending.update({"kind": "open_root", "root": root})
             dlg.accept()
-            mw.set_folder(root)
+
+        def on_open_pending(root):
+            if not root:
+                return
+            pending.update({"kind": "open_pending", "root": root})
+            dlg.accept()
+
+        def on_open_track(root, rel_path):
+            if not root or not rel_path:
+                return
+            pending.update({"kind": "open_track", "root": root,
+                            "rel_path": rel_path})
+            dlg.accept()
 
         def on_portable(checked):
             if checked:
@@ -884,13 +894,96 @@ class FileOpsController(QObject):
             mw.log_panel.log(
                 f"跨库查歌「{q}」：命中 {len(res.get('results', []))} 首")
 
+        pending = {}
         dlg.refresh_requested.connect(refresh_rows)
         dlg.register_requested.connect(on_register)
         dlg.remove_requested.connect(on_remove)
         dlg.open_requested.connect(on_open)
+        dlg.open_pending_requested.connect(on_open_pending)
+        dlg.open_track_requested.connect(on_open_track)
         dlg.portable_toggled.connect(on_portable)
         dlg.search_requested.connect(on_search)
         dlg.exec()
+        if pending:
+            self._apply_cockpit_request(dict(pending))
+
+    def _apply_cockpit_request(self, req: dict) -> None:
+        """驾驶舱关闭后执行下钻请求（v2.4-2，只读校验后切库/定位/详情）。"""
+        mw = self.mw
+        kind = str(req.get("kind") or "")
+        root = str(req.get("root") or "")
+        if not root:
+            return
+        if (getattr(mw._scan_manager, "is_running", False)
+                or getattr(mw.scan, "_enumerating", False)):
+            mw.log_panel.log("扫描中，已拒绝驾驶舱下钻请求")
+            QMessageBox.information(mw, "驾驶舱", "扫描中，请稍后再试")
+            return
+        info = inspect_library(root)
+        if info.get("status") != "在线":
+            status = str(info.get("status") or "不可用")
+            msg = f"曲库当前不可用（{status}）：{root}"
+            err = str(info.get("error") or "")
+            if err:
+                msg += f"\n{err}"
+            mw.log_panel.log_error(msg)
+            QMessageBox.warning(mw, "驾驶舱", msg)
+            return
+        try:
+            touch_library(root)
+        except Exception:
+            pass
+        mw.set_folder(root)
+        if kind == "open_root":
+            mw.log_panel.log(f"已切换曲库：{root}")
+            return
+        if kind == "open_pending":
+            self.on_marks()
+            mw.log_panel.log("已切换并打开待处理队列")
+            return
+        if kind == "open_track":
+            rel_path = str(req.get("rel_path") or "")
+            abs_path = to_abs(root, rel_path)
+            try:
+                target = os.path.normcase(str(Path(abs_path).resolve()))
+            except OSError:
+                target = os.path.normcase(os.path.normpath(abs_path))
+            matched = ""
+            for key in mw._results:
+                try:
+                    k = os.path.normcase(str(Path(key).resolve()))
+                except OSError:
+                    k = os.path.normcase(os.path.normpath(str(key)))
+                if k == target:
+                    matched = key
+                    break
+            if matched:
+                mw.result_table.select_path(matched)
+                mw.log_panel.log(f"已定位曲目：{rel_path}")
+                return
+            if not Path(abs_path).is_file():
+                mw.log_panel.log_error(
+                    f"曲目已不在该库或记录缺失：{rel_path}")
+                QMessageBox.warning(mw, "驾驶舱",
+                                    "曲目已不在该库或记录缺失")
+                return
+            try:
+                row = LibraryDB.read_track(root, rel_path)
+            except sqlite3.Error as exc:
+                mw.log_panel.log_error(f"读取曲目记录失败: {exc}")
+                QMessageBox.warning(mw, "驾驶舱",
+                                    "曲目已不在该库或记录缺失")
+                return
+            if row is None:
+                mw.log_panel.log_error(
+                    f"曲目已不在该库或记录缺失：{rel_path}")
+                QMessageBox.warning(mw, "驾驶舱",
+                                    "曲目已不在该库或记录缺失")
+                return
+            item = item_from_cache(str(Path(abs_path).resolve()), row)
+            DetailDialog(item, mw).exec()
+            mw.log_panel.log(f"已打开只读曲目详情：{rel_path}")
+            return
 
     def on_guide(self) -> None:
         from widgets.guide_dialog import GuideDialog

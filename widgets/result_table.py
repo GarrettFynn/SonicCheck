@@ -10,12 +10,13 @@ end_update / apply_filter / save-restore_header_state。
 begin_update/end_update 保留为空操作（model 原生高效），v2.1 删除。
 """
 
+import os
 from pathlib import Path
 
-from PyQt6.QtCore import QTimer, Qt, pyqtSignal
-from PyQt6.QtWidgets import (QComboBox, QHBoxLayout, QHeaderView, QLabel,
-                             QLineEdit, QPushButton, QTableView,
-                             QVBoxLayout, QWidget)
+from PyQt6.QtCore import QItemSelectionModel, QTimer, Qt, pyqtSignal
+from PyQt6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout,
+                             QHeaderView, QLabel, QLineEdit, QPushButton,
+                             QTableView, QVBoxLayout, QWidget)
 
 from models.result_item import ResultItem
 from widgets.result_model import (COLUMNS, KIND_ROLE, PATH_ROLE, RESULT_ITEM_ROLE,
@@ -356,6 +357,50 @@ class ResultTable(QWidget):
         self.proxy.set_kind_filter(_KIND_BY_FILTER.get(text))
         self.proxy.set_only_pending(text == FILTER_PENDING)
         self.proxy.set_search_text(self.edit_search.text())
+
+    def select_path(self, abs_path: str) -> bool:
+        """按绝对路径选中并滚动到对应行（v2.4-2 驾驶舱查歌定位）。
+
+        被筛选或搜索隐藏时先清空搜索并切回「全部」再映射；不改模型数据。
+        路径比较统一 normcase(resolve)，兼容 Windows 大小写/短路径。
+        """
+        if not abs_path:
+            return False
+        try:
+            target = os.path.normcase(str(Path(abs_path).resolve()))
+        except OSError:
+            target = os.path.normcase(os.path.normpath(str(abs_path)))
+        src_row = -1
+        for i, r in enumerate(self.model.rows):
+            try:
+                key = os.path.normcase(str(Path(r.filepath).resolve()))
+            except OSError:
+                key = os.path.normcase(os.path.normpath(str(r.filepath)))
+            if key == target:
+                src_row = i
+                break
+        if src_row < 0:
+            return False
+        src_idx = self.model.index(src_row, 0)
+        proxy_idx = self.proxy.mapFromSource(src_idx)
+        if not proxy_idx.isValid():
+            self.edit_search.blockSignals(True)
+            self.edit_search.clear()
+            self.edit_search.blockSignals(False)
+            self.combo_filter.blockSignals(True)
+            self.combo_filter.setCurrentText(FILTER_ALL)
+            self.combo_filter.blockSignals(False)
+            self.apply_filter(FILTER_ALL)
+            proxy_idx = self.proxy.mapFromSource(src_idx)
+        if not proxy_idx.isValid():
+            return False
+        sel = self.table.selectionModel()
+        sel.select(proxy_idx,
+                   QItemSelectionModel.SelectionFlag.ClearAndSelect
+                   | QItemSelectionModel.SelectionFlag.Rows)
+        self.table.scrollTo(proxy_idx,
+                            QAbstractItemView.ScrollHint.PositionAtCenter)
+        return True
 
     # ---------------- 标记（批 1） ----------------
     def set_marks(self, rows: list) -> None:
