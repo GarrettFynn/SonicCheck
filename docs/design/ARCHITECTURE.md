@@ -53,9 +53,10 @@ threads/   core/      models/        ← 调度 / 引擎 / 数据模型
 |---|---|
 | `main.py` | GUI 与 CLI 两条入口；CLI 不 import PyQt6；闪退日志钩子 |
 | `main_window.py` | 三栏布局、信号接线、QSettings 状态记忆、方法转发、`APP_VERSION` |
-| `app_controllers.py` | **最厚的一层**：`ScanController`（扫描链、标记刷新）、`FileOpsController`（文件操作链、撤销、报告、待处理队列、AI） |
+| `app_controllers.py` | **最厚的一层**：`ScanController`（扫描链、标记刷新、采用覆盖应用）、`FileOpsController`（文件操作链、撤销、报告、待处理队列、AI 建议复核） |
+| `widgets/suggestion_review_dialog.py` | AI 重复组保留建议复核对话框（纯视图：7 列表、采用/忽略/撤销信号；不写库、不碰文件系统；v2.4） |
 
-### core/（35 个模块，不含 `__init__.py`）
+### core/（36 个模块，不含 `__init__.py`）
 
 | 分组 | 模块 | 职责 |
 |---|---|---|
@@ -66,7 +67,8 @@ threads/   core/      models/        ← 调度 / 引擎 / 数据模型
 | 状态库 | `library_db` | SQLite 五张表 + 迁移 + 损坏自愈；只读健康卡与跨库查歌（v2.3.0 C） |
 | | `incremental` | 缓存命中判定、quick_hash、ResultItem 往返 |
 | | `journal` | append-only 记账、按批次撤销 |
-| | `marks` | 六类标记生成、决策记忆、队列 |
+| | `marks` | 六类标记生成、决策记忆、队列；重复组协调 helper（v2.4） |
+| | `dupkeep_decisions` | 重复保留决策：建议 v2 校验、采用/忽略/撤销、复核行构建（v2.4；Qt-free、不写 SQL） |
 | 多曲库 / 便携（v2.3.0 C） | `user_paths` | 配置目录解析、`SONICCHECK_CONFIG_DIR` 隔离、便携模式启用/关闭与指针 |
 | | `library_registry` | `libraries.json` 多曲库注册表（原子写、坏 JSON 当空表） |
 | | `cockpit` | 健康卡聚合、跨库查歌（只读、离线/损坏不抛错） |
@@ -136,25 +138,32 @@ last_undoable_batch → build_undo_plan（倒序，冲突跳过）
   → 补回 .restore_map.json（若撤销的是「还原清除」）
 ```
 
-### 多曲库 / 驾驶舱（v2.3.0 C）
+### 多曲库 / 驾驶舱（v2.3.0 C；v2.4 下钻）
 
 ```
 扫描完成（有状态库）→ register_library → libraries.json（active_config_dir）
 顶栏「曲库驾驶舱」→ CockpitDialog（纯视图）
-  ├─ 刷新 → collect_cockpit → 各库只读 read_health → 健康卡表
+  ├─ 刷新 → collect_cockpit → 各库只读 read_health → 健康卡表（离线/未扫描显示 —，v2.4）
   ├─ 登记当前 / 移除所选 / 打开所选 → library_registry / touch_library / set_folder
   ├─ 跨库查歌 → query_across_libraries → LibraryDB.read_search（只读 URI）
-  └─ 便携模式开关 → MainWindow.apply_portable_mode → enable/disable_portable
-       + QSettings 在注册表 ↔ <曲库>/.soniccheck/config/settings.ini 间迁移
+  ├─ 打开待处理 / 激活健康行 → open_pending_requested / open_track_requested（v2.4）
+  │    → 仅记 pending → accept() → exec() 返回后 _apply_cockpit_request：
+  │      扫描中拒绝 / 离线提示 / set_folder / on_marks / select_path / read_track 只读详情
+  ├─ 便携模式开关 → MainWindow.apply_portable_mode → enable/disable_portable
+  │    + QSettings 在注册表 ↔ <曲库>/.soniccheck/config/settings.ini 间迁移
+  └─ 启动后 _check_portable_ai_key → key_status/fingerprint → 非阻塞提示条（每机一次，v2.4）
 ```
 
-### AI（v2.3.0 E 扩展）
+### AI（v2.3.0 E 扩展；v2.4 建议复核闭环）
 
 ```
 on_ai(action) → 读配置（未配置只提示）
   → 灰区预筛 / 范围选择 / 重复组分组 / 查询输入 → 缓存过滤 → 预算计划
   → 预览确认（超上限拒绝）→ _AIWorker 后台批量
   → 主线程解析 → 写 ai_cache → 展示（队列 AI 列 / 对话框 / 改名计划 / 查询清单）
+  └─ dupkeep（v2.4）→ validate_suggestion(v2) → SuggestionReviewDialog（纯视图）
+       → 采用二次确认 → adopt_suggestion → LibraryDB 单事务替换 marks + 决策行
+       → 忽略 / 撤销（history marks_snapshot 恢复）→ finally 按 list_marks 刷新主表
 ```
 
 ## 五、线程模型
@@ -176,7 +185,7 @@ on_ai(action) → 读配置（未配置只提示）
 |---|---|---|
 | **QSettings**（Windows 注册表；便携模式为 `<曲库>/.soniccheck/config/settings.ini`） | 窗口几何、扫描参数、质量标记文本、最近文件夹、表格列宽 | `main_window.py` |
 | **`<曲库根>/.soniccheck/library.db`** | 分析缓存、变更日志、批次、标记、AI 结论；同目录另有 `tag_backups/`（写标签备份）、`sentinel_snapshot.json`（新歌已见快照）、便携模式下的 `config/`（v2.3.0 C） | `core/library_db.py`、`core/tag_writer.py`、`core/sentinel.py`、`core/user_paths.py` |
-| **`~/.soniccheck/`** | AI 配置（key 走 DPAPI）、QQ 密钥库、崩溃日志、CLI 日志、多曲库注册表 `libraries.json`、便携指针 `portable_root.txt`（便携模式下 AI 配置/注册表迁到 `<曲库>/.../config/`） | `core/ai_config.py`、`core/library_registry.py`、`core/user_paths.py` 等 |
+| **`~/.soniccheck/`** | AI 配置（key 走 DPAPI）、QQ 密钥库、崩溃日志、CLI 日志、多曲库注册表 `libraries.json`、便携指针 `portable_root.txt`、便携凭据提示指纹 `portable_key_notice.json`（v2.4；便携模式下 AI 配置/注册表/设置迁到 `<曲库>/.../config/`） | `core/ai_config.py`、`core/library_registry.py`、`core/user_paths.py` 等 |
 
 曲库状态库与便携配置**随曲库走**（换盘符 / 换机器仍有效）；`~/.soniccheck/` 是本机全局。
 `SONICCHECK_CONFIG_DIR` 可整体替换本机配置目录（测试/巡检隔离）。
@@ -191,6 +200,7 @@ on_ai(action) → 读配置（未配置只提示）
 | 写标签用 mutagen：写前备份、写后校验、撤销校验 `post_sha256`；目录归整不覆盖 | DEC-017 |
 | AI 只建议不执行，不进判定不进评分 | DEC-013 |
 | 多曲库只读统计、不合并状态库；便携模式只写配置目录与指针，不动音频 | DEC-018、[MULTI_LIBRARY.md](MULTI_LIBRARY.md) |
+| v2.4 决策落点 `ai_cache(kind='dupkeep_decision')`、schema 仍 5；采用 AI 保留建议只改保留项与待处理标记并协调 marks，不移动/删除/改名文件；决策路径不建批次/不备份 | DEC-019 |
 | journal 只追加，撤销写反向记录（撤销的撤销 = 重做） | 批 0 |
 | 缓存键绑 `ENGINE_VERSION` 与 `analyze_seconds`，参数变了必须重算 | 批 0 |
 | 路径一律存相对曲库根（tracks）/ 绝对（journal）；跨层传路径统一 `resolve()` | 批 0、P-021 |
@@ -215,8 +225,8 @@ on_ai(action) → 读配置（未配置只提示）
 ## 九、验证方式
 
 ```bash
-python tests/run_all.py              # 27 套件，必须全绿
-python dev/audit_slots_dynamic.py    # 51 个用户入口，必须无异常
+python tests/run_all.py              # 28 套件，必须全绿
+python dev/audit_slots_dynamic.py    # 54 个用户入口，必须无异常
 python dev/compare_new_vs_legacy.py  # 仅在动判定口径时（缺 samples/ 时自动合成样本）
 ```
 

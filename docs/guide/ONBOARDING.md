@@ -98,6 +98,7 @@ core/                  35 个模块，Qt-free
   user_paths.py          配置目录 / 便携模式（指针、复制配置、失效回退）
   library_registry.py    多曲库注册表 libraries.json
   cockpit.py             多曲库健康卡聚合 + 跨库查歌
+  dupkeep_decisions.py   重复保留决策：建议 v2 校验/采用忽略撤销/复核行（v2.4，Qt-free，不写 SQL）
   ai_advisor.py          灰区预筛 + 六项能力的请求/解析
   spectrum_png.py        频谱概要 PNG 渲染（纯标准库，多模态裁决用）
   ai_client.py           OpenAI 兼容客户端（标准库 urllib）
@@ -110,10 +111,10 @@ core/                  35 个模块，Qt-free
 models/result_item.py  ResultItem（分析结果 + 缓存键字段；含 STATUS_DRM）
 threads/               scan_worker.py（QRunnable，命中缓存零 ffmpeg）
                        scan_manager.py（QThreadPool 调度 + 协作式取消）
-widgets/               20 个组件（+ __init__.py）：result_table / result_model（Model/View）、
-                       cockpit_dialog、tag_write_dialog、organize_dialog、marks_dialog、
+widgets/               21 个组件（+ __init__.py）：result_table / result_model（Model/View）、
+                       cockpit_dialog、suggestion_review_dialog（v2.4）、tag_write_dialog、organize_dialog、marks_dialog、
                        settings_dialog、rename_dialog、compare_dialog 等
-tests/                 27 套件（test_*.py，自动发现）
+tests/                 28 套件（test_*.py，自动发现）
 dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现，供口径比对）
 ```
 
@@ -133,20 +134,22 @@ dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现�
 
 ## 五、当前状态（2026-12-21）
 
-- **本地已完成、待发版**：**v2.3.0**（「多库驾驶舱 + AI 加餐」，批 6）——C 多曲库/介质驾驶舱 +
-  便携模式、E AI 加餐（重复组保留建议 / 自然语言查询 / 多模态灰区裁决）；`APP_VERSION` = `2.3.0`；
-  本地 main 最新代码提交 `74a464a` + 收尾文档提交；**未推送、未打 tag、未发版**（等用户批准）；
-  发布说明草稿见 [release/release_notes_v2.3.0.md](../release/release_notes_v2.3.0.md)
+- **本地已完成、待发版**：**v2.4.0**（「把发现接到决定」，批 7）——驾驶舱下钻到待处理队列/只读详情、
+  AI 重复组保留建议复核闭环（采用/忽略/撤销，只改保留项与标记）、诚实空值、便携换机凭据提示与查询范围文案；
+  `APP_VERSION` = `2.4.0`；本地 main 最新代码提交 `a58ad4b`（v2.4-4）+ 收尾文档提交；
+  **未推送、未打 tag、未发版**（等用户批准）；发布说明草稿见
+  [release/release_notes_v2.4.0.md](../release/release_notes_v2.4.0.md)。此前 v2.3.0（批 6）也仍待一并发版
 - **已发布**：**v2.2.0**（2026-12-21「把整理写进文件」，批 5）——A 标签写回（mutagen）+
   目录归整 + m3u8、B 新歌哨兵、D DRM 合规识别、小修包；GitHub Release 已 Publish（id `490961484`，
   资产 `SonicCheck_v2.2.0_win64.zip`，177,358,664 bytes）；Gitee 按拍板暂缓
 - **上一版**：**v2.1.1**（2026-12-21 热修）——清掉 v2.0.2 遗留 4 条缺陷，含 v2.1.0
   全部内容（批 0~3）；GitHub Release 已 Publish
-- **已归档任务书**：批 6 → [tasks/archive/TASK_批6_v2.3多库与AI加餐.md](../tasks/archive/TASK_批6_v2.3多库与AI加餐.md)；
+- **已归档任务书**：批 7 → [tasks/archive/TASK_批7_v2.4闭环版.md](../tasks/archive/TASK_批7_v2.4闭环版.md)；
+  批 6 → [tasks/archive/TASK_批6_v2.3多库与AI加餐.md](../tasks/archive/TASK_批6_v2.3多库与AI加餐.md)；
   批 5 → [tasks/archive/TASK_批5_v2.2整理闭环.md](../tasks/archive/TASK_批5_v2.2整理闭环.md)；
   批 4 → [tasks/archive/TASK_批4_缺陷清理.md](../tasks/archive/TASK_批4_缺陷清理.md)；
   批 3 → [tasks/archive/TASK_批3_传输闭环.md](../tasks/archive/TASK_批3_传输闭环.md)
-- **下一个动作**：v2.3.0 发版需用户批准（push / tag / 打包 / GitHub Release，另走发版流程）；
+- **下一个动作**：v2.3.0 / v2.4.0 发版需用户批准（push / tag / 打包 / GitHub Release，另走发版流程）；
   Gitee 端继续暂缓
 
 ## 六、接手第一天的建议动作

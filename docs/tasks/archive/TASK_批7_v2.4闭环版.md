@@ -1,6 +1,6 @@
 # 任务书：批 7（v2.4.0）—— 闭环版：把「发现」接到「决定」
 
-> 状态：**进行中（2026-12-21 开工；本地开发，不推送/不打 tag/不发版）**｜预计规模：**M–L（4 个实现批 + 收尾）**
+> 状态：**已完成（2026-12-21 本地收尾；不推送/不打 tag/不发版）**｜规模：**M–L（4 个实现批 + 收尾）**
 > 基线：本地 main @ `3516921`（v2.3.0 本地完成，未推送、未打 tag、未发版；`APP_VERSION=2.3.0`、`SCHEMA_VERSION=5`、`ENGINE_VERSION=1`）
 > 依赖文档：[ROADMAP_v2.4-v3.0.md](ROADMAP_v2.4-v3.0.md) §1、[DECISIONS_v2.4-v3.0.md](DECISIONS_v2.4-v3.0.md) D-01～D-05、[设计审查报告](../reviews/v2.4-v3.0-design-review.md)
 > 开工依据：用户 2026-12-21 批注「开始执行开发」，按任务书预写推荐选项 A 执行（DEC-019）；v2.3.0 的 push/tag/打包/Release 动作仍另行等用户批准，不随本任务书自动执行。
@@ -526,21 +526,21 @@ git diff --stat 3516921 -- core/analyzer.py
 
 验收清单（逐项勾选，全部满足才可收尾）：
 
-- [ ] D-01～D-05 已拍板并回填 §一 与 `product/decisions.md`。
-- [ ] `tests/test_dupkeep_decisions.py` 覆盖 §六 v2.4-3 所列 13 类场景并全绿。
-- [ ] `tests/test_cockpit_ui.py` 覆盖诚实空值、摘要、两个新信号、按钮/双击/回车、离线拒绝、扫描中拒绝、查歌只读详情、模态期间 `set_folder` 未被调用、`select_path` 三种情况。
-- [ ] `tests/test_ai_extra.py` / `test_ai_extra_ui.py` 覆盖缓存 v2 字段、v1 旧缓存拒绝、组 key/成员校验、同名冲突、复核对话框按钮状态/信号、控制器采用→撤销闭环。
-- [ ] 决策路径无 `begin_batch`/`backup`/`upsert_mark`/`set_mark_status`/`set_ai_cache` 调用；测试 spy 证明无批次新增、无 `.bak` 新增。
-- [ ] 单事务回滚测试通过：注入 `_upsert_ai_cache_conn` 异常后 payload 与 marks 均保持原状。
-- [ ] `read_track` 对不存在库返回 `None` 且不创建目录；已有库返回含 `spectrum` 的完整记录。
-- [ ] `clear_ai_cache()` 默认保留决策；`include_decisions=True` 才全清。
-- [ ] `SuggestionReviewDialog` 不写库、不碰文件系统；采用前二次确认文案含不移动/不改名/不删除。
-- [ ] 便携提示：四态 `key_status` 正确、同配置本机只提示一次、换机状态文件为空会提示、日志无 key/密文。
-- [ ] 查询输入/确认/结果/空结果文案均含「当前扫描结果（仅已分析成功的曲目）」。
-- [ ] UI 冒烟三条主路径在夹具库走通：① 驾驶舱（在线/未扫描/离线）→ 待处理队列；② 查歌 → 定位/只读详情；③ AI 建议 → 采用 → 待处理队列标记变化 → 撤销恢复原状态（含 `keep/ignored/pending` 与 `decided_at`）；扫描中下钻被拒绝。
-- [ ] 不变量：`core/analyzer.py` 零改动；`SCHEMA_VERSION=5`；`ENGINE_VERSION=1`；测试前后音频文件内容/mtime 不变；无文件移动/删除。
-- [ ] `APP_VERSION=2.4.0`；设计文档、发布说明草稿、`INDEX.md`、记忆文档已更新；任务书已移入 `docs/tasks/archive/`。
-- [ ] 未 push、未打 tag、未发版；发版动作单独等用户批准。
+- [x] D-01～D-05 已拍板并回填 §一 与 `product/decisions.md`。
+- [x] `tests/test_dupkeep_decisions.py` 覆盖 §六 v2.4-3 所列 13 类场景并全绿。
+- [x] `tests/test_cockpit_ui.py` 覆盖诚实空值、摘要、两个新信号、按钮/双击/回车、离线拒绝、扫描中拒绝、查歌只读详情、模态期间 `set_folder` 未被调用、`select_path` 三种情况。
+- [x] `tests/test_ai_extra.py` / `test_ai_extra_ui.py` 覆盖缓存 v2 字段、v1 旧缓存拒绝、组 key/成员校验、同名冲突、复核对话框按钮状态/信号、控制器采用→撤销闭环。
+- [x] 决策路径无 `begin_batch`/`backup`/`upsert_mark`/`set_mark_status`/`set_ai_cache` 调用；测试 spy 证明无批次新增、无 `.bak` 新增。
+- [x] 单事务回滚测试通过：注入 `_upsert_ai_cache_conn` 异常后 payload 与 marks 均保持原状。
+- [x] `read_track` 对不存在库返回 `None` 且不创建目录；已有库返回含 `spectrum` 的完整记录。
+- [x] `clear_ai_cache()` 默认保留决策；`include_decisions=True` 才全清。
+- [x] `SuggestionReviewDialog` 不写库、不碰文件系统；采用前二次确认文案含不移动/不改名/不删除。
+- [x] 便携提示：四态 `key_status` 正确、同配置本机只提示一次、换机状态文件为空会提示、日志无 key/密文。
+- [x] 查询输入/确认/结果/空结果文案均含「当前扫描结果（仅已分析成功的曲目）」。
+- [x] UI 冒烟三条主路径在夹具库走通：① 驾驶舱（在线/未扫描/离线）→ 待处理队列；② 查歌 → 定位/只读详情；③ AI 建议 → 采用 → 待处理队列标记变化 → 撤销恢复原状态（含 `keep/ignored/pending` 与 `decided_at`）；扫描中下钻被拒绝。
+- [x] 不变量：`core/analyzer.py` 零改动；`SCHEMA_VERSION=5`；`ENGINE_VERSION=1`；测试前后音频文件内容/mtime 不变；无文件移动/删除。
+- [x] `APP_VERSION=2.4.0`；设计文档、发布说明草稿、`INDEX.md`、记忆文档已更新；任务书已移入 `docs/tasks/archive/`。
+- [x] 未 push、未打 tag、未发版；发版动作单独等用户批准。
 
 ## 八、风险与回退
 
@@ -569,13 +569,12 @@ git diff --stat 3516921 -- core/analyzer.py
 
 | 批次 | commit | 门禁结果（run_all / audit） | 备注 |
 |---|---|---|---|
-| v2.4-0 |  |  | 拍板回填 |
-| v2.4-1 |  |  |  |
-| v2.4-2 |  |  |  |
-| v2.4-3 |  |  |  |
-| v2.4-4 |  |  |  |
-| v2.4-5 |  |  | 归档与发版说明草稿 |
+| v2.4-0 | `c2ea280` | 仅文档/决策（未改代码） | 拍板回填、任务书定稿 |
+| v2.4-1 | `edaec4d` | 27 套件（当时基线）全绿 | 诚实空值 / 便携凭据诊断与提示 / 查询范围文案 |
+| v2.4-2 | `f664728` | `test_cockpit_ui.py` 72/72；27 套件全绿 | 模态退出后统一切库；查歌只读详情；`select_path` |
+| v2.4-3 | `b590cd7` | `test_dupkeep_decisions.py` 73/73；28 套件全绿 | 决策 core / 单事务 / marks 协调 / `read_track` |
+| v2.4-4 | `a58ad4b` | `test_ai_extra_ui.py` 57/57；28 套件全绿；audit 54 入口无异常；slot_refs 通过 | 复核对话框 / 缓存 v2 / 采用忽略撤销 / 巡检登记 |
+| v2.4-5 | 收尾提交（本文件所在提交） | `tests/run_all.py` 28 套件全绿；`dev/audit_slots_dynamic.py` 54 入口无异常；`SCHEMA_VERSION=5`、`ENGINE_VERSION=1`；`git diff --stat 3516921 -- core/analyzer.py` 无输出 | 版本号 / 设计文档 / 发布说明草稿 / 记忆回写 / 归档 |
 
-- UI 冒烟记录（日期 / 夹具库 / 三条路径结果 / 扫描中拒绝）：
-
-- 遗留问题与后续（v2.5 / v2.6 待办）：
+- UI 冒烟记录（日期 / 夹具库 / 三条路径结果 / 扫描中拒绝）：2026-12-21 自动化 offscreen 测试在临时夹具库走通——`test_cockpit_ui.py` 覆盖 ① 驾驶舱（在线/未扫描/离线，诚实空值/摘要）→ 模态结束后切库并调 `on_marks`、② 查歌 → `select_path`/`read_track` 只读详情、扫描中下钻被拒（提示「扫描中，请稍后再试」）、模态内 `set_folder` 零调用；`test_ai_extra_ui.py` 覆盖 ③ AI 建议 → 复核采用二次确认 → marks 指向新 keep（保留原人工状态）→ 撤销按快照恢复 `ignored` 与 `decided_at` 且音频文件内容/mtime 不变；另验证异步回调切库丢弃、组变化警告、同名冲突禁用与绕过拒绝。
+- 遗留问题与后续（v2.5 / v2.6 待办）：v2.3.0 与 v2.4.0 的 push / tag / 打包 / GitHub Release 均待用户另行批准；Gitee 端继续暂缓；v2.6 再评估 `decision_log` 迁移与 `begin_batch(backup=False)`；v2.5 跨库账本/查重未开工（按 ROADMAP_v2.4-v3.0.md）。

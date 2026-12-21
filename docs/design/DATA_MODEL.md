@@ -149,7 +149,7 @@
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `key` | TEXT PK | 绑定输入版本（见下） |
-| `kind` | TEXT | `verdict` / `naming` / `brief` / `dupkeep` / `query`（v2.3.0 E 复用文本列，不改 schema） |
+| `kind` | TEXT | `verdict` / `naming` / `brief` / `dupkeep` / `query`；v2.4.0 新增 `dupkeep_decision`（人工决策行，与建议缓存共用此表，不改 schema） |
 | `model` | TEXT | 产出该结论的模型（换模型可据此判断是否重问） |
 | `payload` | TEXT | JSON 结论 |
 | `created` | TEXT | |
@@ -164,6 +164,21 @@
 | 整库顾问 | `brief:{统计摘要 JSON}` | 统计变了 → 重新问 |
 | 重复组保留建议（v2.3.0 E） | `dupkeep:{组签名 blake2b-16}` | 组标签或成员技术字段变了 → 重新问 |
 | 自然语言查询（v2.3.0 E） | `query:{规范化查询句 blake2b-16}` | 查询句变了 → 重新问 |
+| 重复保留决策（v2.4.0） | `dupkeep_decision:{group_key}` | 按组存当前决策（采用/忽略/未决）与 `history` 撤销栈；不参与 AI 建议缓存命中 |
+
+**v2.4.0 `dupkeep_decision` payload（`version=2`）**
+
+- `version`: 2；`group_key`；`members`: `[{filename, rel_path}]`（带相对路径的组成员快照）；
+  `keep_rel` / `keep_filename`（当前采用保留项；同名冲突或未采用时可为空）；
+  `suggestion`: 最近一次 AI 建议规范化结果（含 `keep_rel/keep_filename/confidence/reason/conflict/
+  group_key/members/version` 及 `cache_key/model`）；`decision`: `none|adopted|ignored`；
+  `override_keep_rel` / `override_keep_filename`；`marks_snapshot`: 采用前该组重复标记快照
+  （含 `status/created/decided_at`，最多 32 级 history）；`history`: 撤销栈。
+- `kind='dupkeep'` 的 AI 建议缓存升级为 v2（`build_suggestion` / `validate_suggestion`）：
+  必含 `version=2`、`group_key`、`keep_rel`、`members[].rel_path`；v1 缺字段/损坏/与当前组
+  成员不一致均判失效，不可采用，只触发重算覆盖；同名冲突（同组两个 `01.flac`）`conflict=True`、
+  `keep_rel=""`，可缓存但 `adoptable=False`，绕过 UI 调 `adopt_suggestion` 也会被拒。
+- schema 仍为 **5**：只新增 `ai_cache.kind` 文本取值与 payload 字段，无表/列/迁移改动。
 
 ## 四、迁移规则
 
@@ -203,7 +218,7 @@ journal action、`ai_cache.kind` 均为既有文本列取值；多曲库注册�
 
 | 需求 | 方法 |
 |---|---|
-| 查缓存 | `get_track(rel)` / `count_tracks()` / `list_tracks()` |
+| 查缓存 | `get_track(rel)` / `count_tracks()` / `list_tracks()` / `read_track(root, rel)`（只读单曲，v2.4） |
 | 多库只读健康卡（v2.3.0 C） | `LibraryDB.read_health(root)`（只读 URI 连接，不建库、不改文件） |
 | 跨库查歌（v2.3.0 C） | `LibraryDB.search_tracks(query, limit)` / `LibraryDB.read_search(root, query, limit)` |
 | 写缓存 | `upsert_track(...)`；仅刷新时间 `touch_track(rel, mtime)` |
@@ -214,8 +229,9 @@ journal action、`ai_cache.kind` 均为既有文本列取值；多曲库注册�
 | 批次 | `begin_batch(kind)` / `end_batch(id, summary)` / `list_batches(limit)` |
 | 记账 | `append_journal(...)` / `journal_of_batch(id)` |
 | 撤销 | `undoable_entries(id)` / `last_undoable_batch()` / `mark_undone(jid, undo_jid)` |
-| 标记 | `upsert_mark(...)` / `list_marks(status, kind)` / `set_mark_status` / `delete_marks_of` / `prune_marks` |
-| AI | `get_ai_cache(key)` / `set_ai_cache(...)` / `clear_ai_cache()` |
+| 标记 | `upsert_mark(...)` / `list_marks(status, kind)` / `set_mark_status` / `delete_marks_of` / `prune_marks` / `list_marks_by_group`（v2.4） / `replace_duplicate_marks`（v2.4） / `restore_marks_snapshot`（v2.4） |
+| AI | `get_ai_cache(key)` / `set_ai_cache(...)` / `clear_ai_cache(include_decisions=False)`（v2.4 默认保留决策） |
+| 重复保留决策（v2.4） | `apply_dupkeep_adopt` / `save_dupkeep_decision` / `undo_dupkeep_decision`（单事务组合） |
 
 **不要**在 `core/library_db.py` 之外手写 SQL。
 
@@ -237,6 +253,7 @@ python tests/test_marks.py         # 32 项：标记、决策记忆、v1→v5 �
 python tests/test_ai_core.py       # 57 项：含 ai_cache 读写与缓存键
 python tests/test_manifest.py      # 27 项：全文件 hash、清单结构、撞名不覆盖、v4→v5 迁移
 python tests/test_verifier.py      # 20 项：缺失/多余/大小/hash 不符 + 校验只读
+python tests/test_dupkeep_decisions.py  # 73 项：决策 payload v2/采用忽略撤销/回滚/只读/零副作用（v2.4）
 python tests/test_tag_writer.py    # 31 项：标签往返/备份/失败安全/缓存刷新/journal 撤销
 python tests/test_sentinel.py      # 20 项：新歌标记入队/快照/prune 保护/dry-run/CLI
 python tests/test_drm.py           # 18 项：DRM 标记同步/清理与报告提示

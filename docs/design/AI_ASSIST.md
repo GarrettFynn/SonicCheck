@@ -125,7 +125,7 @@
   `"multimodal": True` 与 `grey_reason`（队列「AI 建议」列可见）；
 - 需要支持图片输入的模型；模型不支持时 HTTP 错误经 `AIError` 记日志降级，其他功能照常。
 
-### 能力五：重复组保留建议（v2.3.0 E，菜单 `dupkeep`）
+### 能力五：重复组保留建议（v2.3.0 E，v2.4.0 复核闭环，菜单 `dupkeep`）
 
 - 请求：`build_duplicate_messages(groups)`——每组「组标签 + 成员数」，每成员一行紧凑技术行
   （文件名/格式/采样率位深/截止/断崖/DR/相关/峰值/评分/本地判定）；
@@ -134,8 +134,21 @@
   无可解析条目抛 `AIError`）；控制器再校验 `keep` 必须 ∈ 该组成员文件名集合，
   否则忽略且不写缓存；
 - 缓存键 `dupkeep_cache_key(group)` 基于 `duplicate_signature`（label + 成员技术字段）；
-- 呈现：`QMessageBox` + `setDetailedText`，**只展示建议**——不自动改 `keep_override`、
-  不移动/删除任何文件；用户可据此自行去「待处理队列」决定。
+- **v2.4.0 建议缓存 v2**：payload 增 `version: 2`、`group_key`、`keep_rel`、
+  `members: [{filename, rel_path}]`、`conflict`（另存 `cache_key/model` 便于决策留痕）；
+  `validate_suggestion(payload, group, root)` 校验组 key/成员/保留项：v1 旧缓存、损坏 JSON、
+  组成员或 key 不一致均判失效，**旧 v1 缓存不可采用**，只进入待重算 `todo` 并覆盖写新版；
+  同名冲突（组内两个 `01.flac`，AI 只回文件名无法唯一定位）可缓存（`conflict=True, keep_rel=""`），
+  但复核行 `adoptable=False`，绕过 UI 调 `adopt_suggestion` 也会被拒；
+- **复核对话框 `widgets/suggestion_review_dialog.py`**（纯视图，不写库/不碰文件系统）：
+  7 列「组 / 成员 / AI 建议保留 / 置信度 / 理由 / 当前保留 / 状态」，按钮「采用 / 忽略 / 撤销 / 关闭」；
+  仅 `pending` 可忽略、`adopted` 可忽略/撤销，`conflict`/`legacy`/`stale` 禁用采用；
+  `set_rows` 刷新，信号 `adopt_requested(dict)` / `ignore_requested(dict)` / `undo_requested(str)`；
+- **采用 / 忽略 / 撤销语义（v2.4.0）**：采用前二次确认「只改保留项与待处理标记，不会移动、删除或改名
+  任何文件」→ `adopt_suggestion` 设为该组保留项并单事务协调 marks；忽略只记人工忽略决策；
+  撤销从 `history` 弹出上一级并恢复采用前 marks 快照（含 `keep/ignored/pending` 与 `decided_at`）；
+  均不触发批次/整库备份，不移动/删除/改名文件。控制器复核期间组已变化时警告
+  「重复组已变化，请重新运行建议」且不写库；关闭对话框后用 `db.list_marks()` 刷新主表（不重算扫描标记）。
 
 ### 能力六：自然语言查询（v2.3.0 E，菜单 `query`）
 
@@ -185,6 +198,13 @@
   并在返回说明里讲清楚，**绝不退化成明文**；
 - 解密失败（换机器 / 换用户 / 损坏）→ 按「未配置」处理；
 - `AIConfig.ready` = 已启用 + 有 key + 有 base_url。
+- **v2.4.0 凭据诊断**：`key_status(cfg_or_path=None)` 返回四态
+  `no_portable`（未启用便携）/`missing`（未填）/`ok`/`undecryptable`（便携换机解不开）；
+  `key_fingerprint(path=None)` 为 `blake2b(portable_root()+"\n"+raw_encrypted, digest_size=8).hexdigest()`。
+  主窗口 `MainWindow._check_portable_ai_key()` 对 `undecryptable` 显示非阻塞提示条
+  「便携凭据在本机解不开，去填写」；按指纹记录在 `base_config_dir()/portable_key_notice.json`
+  （保留最近 20 个），**同一配置指纹在每台机器只自动提示一次**；换机状态文件为空会重新提示；
+  日志只记状态结论与指纹摘要，绝不输出 key/密文。
 
 协议：只做 OpenAI 兼容 `POST {base_url}/chat/completions`（`core/ai_client.chat`），
 只用标准库 `urllib`——不引入 requests/httpx，打包体积与依赖面都不动。
@@ -224,6 +244,10 @@ on_ai(action)
 | 模型返回「建议名」含非法字符 | `sanitize_filename()` 净化；净化后为空则跳过该条 |
 | 多模态模型不支持图片输入 | HTTP 错误经 `AIError` 记日志提示，其他 AI 功能照常 |
 | 重复组建议的 `keep` 不在成员文件名中 | 忽略该条且不写缓存（宁可不展示也不误指） |
+| 重复组缓存为 v1 / 损坏 JSON / 组 key·成员不一致（v2.4） | 判失效不采用；进入 `todo` 重新请求并覆盖为 v2；取消确认时日志提示「检测到旧版/失效建议缓存，需重新运行建议」 |
+| AI 返回同名冲突（v2.4） | `conflict=True, keep_rel=""` 可缓存；复核行 `status_key=conflict`、采用/忽略按钮禁用；绕过 UI 调 `adopt_suggestion` 被拒且不写决策 |
+| 模态复核期间重复组已变化（v2.4） | 警告「重复组已变化，请重新运行建议」，不写决策；关闭后按状态库刷新主表 |
+| 复核对话框打开期间切库/扫描（v2.4） | 异步回调先校验 `mw._library is db and mw._current_folder == db.root`，不符记「曲库已切换，丢弃过期 AI 建议」并返回 |
 | 灰区样本没有频谱数据 | 跳过并计数提示；全部没有则不发请求 |
 | 自然语言查询无法解析/空查询 | 空查询直接返回；解析失败按 `AIError` 失败，不猜 |
 | 二次请求同一重复组 / 同一查询句 | 命中 `ai_cache` 直接展示，不再请求 |
@@ -235,6 +259,7 @@ on_ai(action)
 | 灰区判据 | `core/ai_advisor.is_grey` + 常量；改完看 `tests/test_ai_core.py` 第 5 节 |
 | 提示词 | 系统提示词**固定**（利于 prompt caching）；改动要同步解析函数 |
 | 新增 AI 能力 | 复用 `_AIWorker` + 预算计划 + 缓存键；**必须**「只建议不执行」 |
+| 重复组保留建议（v2.4 起） | [MARKS.md](MARKS.md) / [DATA_MODEL.md](DATA_MODEL.md)；复核行 `build_review_rows`、`core/dupkeep_decisions.py` 与 `widgets/suggestion_review_dialog.py`；**不移动/删除/改名文件** |
 | 多模态请求 | 图片走 `data:image/png;base64,...`；`estimate_messages` 必须识别 content 列表，否则预算护栏失效 |
 | 预算常量 | 按实测校准（P-025）；改完跑 `tests/test_ai_core.py` 第 4 节与 `tests/test_ai_extra.py` |
 | 换协议（非 OpenAI 兼容） | `core/ai_client.chat`；保持 `AIError` 语义不变 |
@@ -245,9 +270,10 @@ on_ai(action)
 ```bash
 python tests/test_ai_core.py       # 57 项，全程不发网络请求
 python tests/test_ai_extra.py      # 49 项：频谱 PNG/保留建议/自然语言查询/多模态消息/预算（v2.3.0 E）
-python tests/test_ai_extra_ui.py   # 23 项：菜单与控制器接线（桩 _start_ai，无网络）
-python tests/run_all.py            # 27 套件
-python dev/audit_slots_dynamic.py  # 51 入口（含 6 个 AI 入口，已屏蔽真实配置）
+python tests/test_ai_extra_ui.py   # 57 项：菜单与控制器接线、缓存 v2/旧缓存拒绝/同名冲突/复核采用→撤销闭环（v2.4）
+python tests/test_dupkeep_decisions.py # 73 项：决策核心、单事务、快照、只读（v2.4）
+python tests/run_all.py            # 28 套件
+python dev/audit_slots_dynamic.py  # 54 入口（含 6 个 AI 入口与便携凭据检查，已屏蔽真实配置）
 ```
 
 端到端（需 mock `app_controllers.chat`）：构造含明确样本与灰区样本的
@@ -257,6 +283,7 @@ python dev/audit_slots_dynamic.py  # 51 入口（含 6 个 AI 入口，已屏蔽
 ## 十、相关决策
 
 - DEC-013（AI 首批三项能力、只建议不执行、实施顺序）
+- DEC-019（v2.4 采用/忽略/撤销 AI 保留建议，只改保留项与待处理标记并协调 marks，不移动/删除/改名文件）
 - DEC-017（C + E 排 v2.3.0）
 - DEC-018（v2.3.0 E 三项落地：重复组保留建议 / 自然语言查询 / 多模态灰区裁决）
 - DEC-001（判定口径冻结 → AI 结论不得进入判定与评分）

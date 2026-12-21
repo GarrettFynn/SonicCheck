@@ -149,6 +149,7 @@ last_undoable_batch()                    # 最近一个仍有未撤销可逆条�
 | 新增批次类型 | `core/change_report.BATCH_KIND_LABELS` 加中文名 |
 | 撤销语义 | `core/journal.py`；**任何改动都要先问「会不会覆盖/删除文件」** |
 | 报告格式 | `core/change_report.py`，保持「撞名不覆盖 + 返回实际路径」 |
+| 重复保留决策 / marks 协调（v2.4） | `core/dupkeep_decisions.py` 不碰 `conn`、不写 SQL；组合写入只走 `LibraryDB` 单连接单事务方法，改完跑 `tests/test_dupkeep_decisions.py` |
 
 ## 七、验证方式
 
@@ -156,6 +157,7 @@ last_undoable_batch()                    # 最近一个仍有未撤销可逆条�
 python tests/test_library_db.py     # 27 项：建库、批次、journal、损坏自愈、WAL
 python tests/test_incremental.py    # 19 项：decide 五分支、哈希、往返
 python tests/test_journal_undo.py   # 20 项：记账、撤销、重做、冲突跳过、报告
+python tests/test_dupkeep_decisions.py  # 73 项：决策 v2 / 单事务原子性 / 快照恢复 / read_track（v2.4）
 ```
 
 端到端（需 ffmpeg）：对同一目录跑两次 `python main.py --scan <dir>`，
@@ -166,3 +168,21 @@ python tests/test_journal_undo.py   # 20 项：记账、撤销、重做、冲突
 - DEC-013（状态库随曲库走、AI 首批能力、实施顺序）
 - DEC-001（判定口径冻结 → `ENGINE_VERSION` 的由来）
 - DEC-004 / DEC-005（预览确认、隔离区可还原 → 撤销设计的基础）
+- DEC-019（v2.4 决策落点：SCHEMA 仍 5，`ai_cache(kind='dupkeep_decision')` 暂存；决策路径不建批次/不备份）
+
+## 九、v2.4.0 决策事务与只读扩展（`SCHEMA_VERSION` 仍 5）
+
+- **只读单曲 `LibraryDB.read_track(root, rel_path)`**：只读 URI 连接；库不存在、记录不存在或
+  `rel_path` 为空均返回 `None`，**绝不创建目录/库**；损坏按 `sqlite3.Error` 抛出由调用方提示。
+- **`clear_ai_cache(include_decisions=False)`**：默认 `DELETE ... WHERE kind <> 'dupkeep_decision'`
+  保留人工决策；只有显式 `include_decisions=True` 才全清。
+- **单事务组合方法**：采用 = 替换该组重复标记 + upsert 决策行（`apply_dupkeep_adopt`）；
+  忽略 = 只 upsert 决策行（`save_dupkeep_decision`）；撤销 = 可选恢复 marks 快照 + upsert 决策行
+  （`undo_dupkeep_decision`）。三者都在 `LibraryDB` 内用**同一连接、单个 `with self.conn:`**
+  直接执行 SQL；内部 `_*_conn` helper 不自行提交，便于注入异常测试回滚。
+- **标记按组清理/恢复**：`list_marks_by_group(group_key, kind="duplicate", rel_paths)` 同时并入
+  成员旧组残留；`replace_duplicate_marks` 先删 `group_key`/scope 行再插新行；
+  `restore_marks_snapshot` 恢复 `status/created/decided_at` 原字段。
+- **禁止**：决策路径不调用 `begin_batch()` / `backup()` / `upsert_mark()` / `set_mark_status()` /
+  `set_ai_cache()` 等会各自提交的方法，不产生批次与 `.bak`。
+- 验证：`python tests/test_dupkeep_decisions.py`（13 组 73 项，含回滚、只读失败、零副作用）。

@@ -134,6 +134,8 @@
 | 新歌哨兵立即检查 / 5 分钟轮询 | `new_song` 标记（哨兵只读检测，不分析音频） | 一次目录枚举 + quick_hash |
 | 打开「待处理队列」（`on_marks`） | 顺带算重复组（`find_duplicate_groups`，**不带声纹**） | O(n²) 签名比对，用户主动触发 |
 | 「去重清除」完成 | 重复标记同样入库 | 已有流程 |
+| 扫描刷新 / 待处理队列（v2.4） | `refresh_marks(with_groups=True)` 在 `find_duplicate_groups` 后先 `apply_overrides(db, groups)`（已采用保留项生效）再 `build_marks`；失败仅记日志 | 规则同上，不改变 `build_marks` 口径 |
+| AI 保留建议「采用」（v2.4） | `adopt_suggestion` 单事务替换该组重复标记（clear 成员指向新 keep）+ upsert 决策；撤销按 `history` 快照恢复原 `status/created/decided_at` | 不移动/删除/改名任何文件 |
 
 **为什么重复组不在扫描后自动算**：那要 O(n²) 签名比对，会拖慢每次扫描；
 留到用户主动打开队列时按需计算（批 1c 已把声纹比对移出主线程）。
@@ -141,6 +143,17 @@
 `refresh_marks(db, with_groups)` 同时调 `db.prune_marks()` 清孤儿标记：
 `prune_marks()` 只删「`tracks` 中不存在**且**磁盘上也不存在」的 `rel_path` 标记
 （v2.2.0 起保护尚未入库但文件仍在磁盘的新歌 / DRM 标记）。
+
+**v2.4.0 重复组协调口径**：
+
+- `build_duplicate_marks(group, root)` 被提取供 `build_marks` 与协调复用，生成口径不变；
+- `reconcile_duplicate_group(db, group, root)`：`group_key=group_key_of(成员 rels)`，`scope_rels`
+  为全部成员；按 `list_marks_by_group(group_key, "duplicate", scope_rels)` 读旧行，
+  合并保留旧 `status/created/decided_at`，最后只调用 `replace_duplicate_marks`（单事务）；
+  不在循环里调用提交型方法，不拼 SQL；
+- 采用/忽略/撤销及快照规则见 [DATA_MODEL.md](DATA_MODEL.md) 的 `dupkeep_decision` payload 与
+  [AI_ASSIST.md](AI_ASSIST.md) 能力五；旧组 `marks` 残留按 `group_key OR rel_path IN scope_rels`
+  一并清理，撤销快照恢复人工 `keep/ignored/pending` 与 `decided_at`。
 
 ## 七、边界与失败模式
 
@@ -169,8 +182,9 @@
 python tests/test_marks.py    # 32 项：生成口径、组标识、决策记忆、清理、迁移、隔离区计划
 python tests/test_sentinel.py # 20 项：新歌标记入队 / prune 保护 / dry-run / CLI
 python tests/test_drm.py      # 18 项：DRM 标记同步 / 清理 / 报告提示
-python tests/run_all.py       # 27 套件
-python dev/audit_slots_dynamic.py   # 51 入口（含 on_marks 入口）
+python tests/test_dupkeep_decisions.py # 73 项：重复组标记协调 / 快照恢复 / 旧组残留清理（v2.4）
+python tests/run_all.py       # 28 套件
+python dev/audit_slots_dynamic.py   # 54 入口（含 on_marks 入口）
 ```
 
 端到端（需 ffmpeg）：扫描 → 队列处置（保留 / 忽略 / 隔离区）→ 撤销回原位，
@@ -182,3 +196,4 @@ python dev/audit_slots_dynamic.py   # 51 入口（含 on_marks 入口）
 - DEC-004 / DEC-005（预览确认、隔离区可还原）
 - DEC-012（DRM 检测已随 DEC-017 纳入 v2.2.0：只鉴定 + 标记 + 合规渠道提示，不解锁）
 - DEC-017（v2.2.0 范围与实现拍板：mutagen、歌单口径 B、新歌哨兵只读）
+- DEC-019（v2.4 采用 AI 保留建议 = 只改保留项与待处理标记并协调 marks，不动文件；撤销恢复原标记状态）

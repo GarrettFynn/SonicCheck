@@ -103,7 +103,11 @@
   - 跨库查歌输入框 + 结果表 7 列：`曲库 / 歌名 / 歌手 / 专辑 / 格式 / 判定 / 路径`；
   - 信号：`open_requested(str)`、`remove_requested(str)`、`refresh_requested()`、
     `register_requested()`、`portable_toggled(bool)`、`search_requested(str)`；
-  - 方法：`set_rows`、`update_state`、`set_search_results`、`selected_root`、`selected_row`。
+    v2.4 新增 `open_pending_requested(str)`、`open_track_requested(str, str)`；
+  - v2.4 新增按钮「打开待处理队列」，健康表/查歌表双击与回车激活；`selected_search_target()`
+    返回 `(root, rel_path)`；模态期间只记录待执行请求，关闭后交控制器 `_apply_cockpit_request`；
+  - 方法：`set_rows`、`update_state`、`set_search_results`、`selected_root`、`selected_row`、
+    `selected_search_target`。
 
 ### 主窗口与控制器
 
@@ -116,9 +120,20 @@
   - 登记当前曲库：空目录提示，否则 `register_library`；
   - 移除所选：Yes/No 确认，只移登记，不删任何文件；
   - 打开所选：校验目录，`touch_library`，关闭对话框后 `set_folder(root)`；
+  - **v2.4 下钻**：`on_cockpit` 在 `exec()` 内不切库，只把 `open_root/open_pending/open_track`
+    记入 `pending` 并在 `accept()` 后调用 `_apply_cockpit_request(req)`：
+    扫描中拒绝（提示先停止）；离线/损坏/未扫描分别给出可读提示；切库用 `set_folder(root)`；
+    打开待处理 = 切库后调用待处理队列；查歌 = 切库 + `result_table.select_path(abs_path)`，
+    不在当前结果表时用 `LibraryDB.read_track(root, rel)` 重建只读 `DetailDialog`，
+    **不自动扫描**；切换前校验 `mw._library is db and mw._current_folder == db.root`；
+  - **v2.4 诚实空值**：离线/未扫描/读取失败的统计数字显示 `—` 而非 `0`，摘要提示「可统计 N 库」；
   - 便携切换：未选目录警告并回弹复选框；成功则调用 `mw.apply_portable_mode`；
   - 查歌：`query_across_libraries(q, extra_roots=[当前目录])`，填结果表并在日志
     报告命中数 / 离线库 / 读取失败。
+- **v2.4 便携换机凭据提示**：`main_window._check_portable_ai_key()` 在启动后检查
+  `ai_config.key_status()`；`undecryptable` 时显示非阻塞提示条
+  （objectName `PortableKeyBar`，含「去填写」「稍后」），按 `key_fingerprint()` 记录在
+  `base_config_dir()/portable_key_notice.json`，同一配置指纹每台机器只自动提示一次。
 
 ## 六、边界与失败模式
 
@@ -133,14 +148,17 @@
 | U 盘拔出 / 指针失效 | `portable_root()` 返回空串，自动退回本机配置 |
 | 关闭便携 | 只删指针，U 盘配置文件保留 |
 | 只读介质 / 不可写 | 状态库只读统计正常；需要写注册表/配置时返回失败说明，不影响主流程 |
+| 驾驶舱下钻时正在扫描（v2.4） | 拒绝并提示先停止扫描，不切库、不打开对话框 |
+| 查歌命中离线/未扫描库（v2.4） | 拒绝下钻并说明原因，不自动创建状态库、不自动扫描 |
+| 便携配置换机后 key 解不开（v2.4） | 首次非阻塞提示条 + 「去填写」；同指纹本机只自动提示一次，日志不含 key/密文 |
 
 ## 七、验证方式
 
 ```bash
 python tests/test_library_cockpit.py   # 37 项：便携开关/重启复制不覆盖/注册表/健康卡/损坏库/只读不改库/跨库查询
-python tests/test_cockpit_ui.py        # 27 项：对话框/顶栏入口/便携 QSettings 迁移/自动登记/控制器接线
-python tests/run_all.py                # 27 套件全绿
-python dev/audit_slots_dynamic.py      # 51 个用户入口无异常（含 on_cockpit）
+python tests/test_cockpit_ui.py        # 72 项：对话框/顶栏入口/便携 QSettings 迁移/自动登记/控制器接线 + v2.4 诚实空值/下钻信号/只读详情（offscreen）
+python tests/run_all.py                # 28 套件全绿
+python dev/audit_slots_dynamic.py      # 54 个用户入口无异常（含 on_cockpit 与 v2.4 下钻/凭据检查）
 ```
 
 ## 八、相关决策
@@ -148,3 +166,4 @@ python dev/audit_slots_dynamic.py      # 51 个用户入口无异常（含 on_co
 - DEC-013（状态库随曲库走，一个曲库一个库）
 - DEC-017（C + E 排 v2.3.0）
 - DEC-018（批 6 落地登记：只读健康卡、配置随曲库、本地完成待发版）
+- DEC-019（v2.4 驾驶舱下钻 = 模态退出后统一执行；查歌切库 + 只读详情不自动扫描；便携换机提示每机一次）

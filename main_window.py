@@ -54,7 +54,7 @@ from widgets.unlock_dialog import UnlockDialog
 
 APP_NAME = "SonicCheck"
 DISPLAY_NAME = "声鉴·曲库管家"
-APP_VERSION = "2.3.0"
+APP_VERSION = "2.4.0"
 ORG_NAME = "SonicCheck"
 
 DEFAULT_W, DEFAULT_H = 1200, 800
@@ -207,7 +207,7 @@ class MainWindow(QMainWindow):
 
         self.btn_cockpit = QPushButton("曲库驾驶舱", header)
         self.btn_cockpit.setToolTip(
-            "多曲库健康卡、跨库查歌与便携模式（v2.3.0）")
+            "多曲库健康卡、跨库查歌、下钻与便携模式（v2.4）")
         self.btn_settings = QPushButton("设置", header)
         self.btn_settings.setToolTip("扫描参数、质量标记等统一设置")
 
