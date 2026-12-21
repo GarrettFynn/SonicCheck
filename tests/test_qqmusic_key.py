@@ -149,9 +149,10 @@ def main():
     Path('b.mflac').write_bytes(data)  # 第二个 musicex 文件（同 mid）
     orig_extract = Q.extract_cookie_from_process
     orig_fetch = Q.fetch_ekey
-    Q.extract_cookie_from_process = lambda: {
+    Q.extract_cookie_from_process = lambda cancel_check=None: {
         'ok': True, 'cookie': 'fresh', 'uin': '999', 'error': ''}
-    Q.fetch_ekey = lambda mid, fn, c, u: f'EKEY_FOR_{mid}'
+    Q.fetch_ekey = lambda mid, fn, c, u, cancel_check=None: \
+        f'EKEY_FOR_{mid}'
     try:
         fresh_store = Q.EkeyStore(tmp / 'ekeys2.json')
         r = Q.ensure_ekeys(['a.mflac', 'b.mflac'], store=fresh_store)
@@ -166,7 +167,7 @@ def main():
               r2['cached'] == 1 and r2['fetched'] == 0)
 
         # 客户端未运行 → 失败原因用户可读
-        Q.extract_cookie_from_process = lambda: {
+        Q.extract_cookie_from_process = lambda cancel_check=None: {
             'ok': False, 'error': '未检测到运行中的 QQ 音乐客户端'}
         r3 = Q.ensure_ekeys(['a.mflac'],
                             store=Q.EkeyStore(tmp / 'ekeys3.json'))

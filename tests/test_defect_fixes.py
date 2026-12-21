@@ -8,16 +8,23 @@
 2. D2 调用方护栏：renamer / tag_renamer / deduper / playlist 四条链
 3. D3 match_entries：歌手校验 / 词边界 token / 歧义入 unmatched / 具体度优先
 4. D1 sweep_unlock_temp_dir：只删 unlock_ 前缀临时文件 + 开跑前触发
+5. D4 fetch_ekey：请求前 / 请求中取消（KeyFetchCancelled）
+6. D4 ensure_ekeys：一首之内取消 + 已取密钥照常落盘
+7. D4 extract_cookie_from_process / 登录态提取：可取消、不算失败
 """
 
+import json
 import os
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core import deduper, fsutil, playlist, renamer, tag_renamer
+from core import qqmusic_key as Q
 from core import unlock as U
 from models.result_item import STATUS_DONE, ResultItem
 
@@ -358,12 +365,180 @@ def test_d1_dialog_start_sweeps():
         _Q.STORE_PATH = orig_store
 
 
+# ══════════════════════════════════════════════════════════════════
+# D4：M5 密钥导入取消粒度
+# ══════════════════════════════════════════════════════════════════
+
+class _FakeResp:
+    def __init__(self, payload: dict):
+        self._raw = json.dumps(payload).encode()
+
+    def read(self):
+        return self._raw
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _musicex_bytes(song_mid: str, filename: str) -> bytes:
+    """最小 musicex 合成文件（≥200 字节）：音频占位 + 184 字节尾块"""
+    tail = bytearray(184)
+    mid_raw = song_mid.encode('utf-16-le')
+    tail[28:28 + len(mid_raw)] = mid_raw
+    fn_raw = filename.encode('utf-16-le')
+    tail[88:88 + len(fn_raw)] = fn_raw
+    tail = bytes(tail)
+    return b'fLaC' + os.urandom(600) + tail + (184).to_bytes(4, 'little') \
+        + b'\x00' * 4 + Q.MUSICEX_MAGIC
+
+
+def _ekey_resp(ekey: str) -> dict:
+    return {'req_1': {'code': 0,
+                      'data': {'midurlinfo': [{'ekey': ekey}]}}}
+
+
+def test_d4_fetch_ekey_cancel():
+    print("5. D4 fetch_ekey：请求前 / 请求中取消")
+    # 5a 请求前已取消 → 不联网、立刻抛 KeyFetchCancelled
+    orig = Q.urllib.request.urlopen
+    calls = []
+    Q.urllib.request.urlopen = lambda *a, **k: calls.append(1)
+    try:
+        raised = False
+        try:
+            Q.fetch_ekey('MID', 'F0M0MID.mflac', 'c', '1',
+                         cancel_check=lambda: True)
+        except Q.KeyFetchCancelled:
+            raised = True
+        check('请求前取消 → 不发请求', raised and not calls)
+    finally:
+        Q.urllib.request.urlopen = orig
+
+    # 5b 请求进行中取消 → 不等响应返回，立刻抛 KeyFetchCancelled
+    release = threading.Event()
+
+    def slow_urlopen(req, timeout=0):
+        release.wait(5)
+        return _FakeResp(_ekey_resp('EKEY_SLOW'))
+
+    state = {'cancel': False}
+    orig = Q.urllib.request.urlopen
+    Q.urllib.request.urlopen = slow_urlopen
+    try:
+        def _flip():
+            time.sleep(0.05)
+            state['cancel'] = True
+        threading.Thread(target=_flip, daemon=True).start()
+        t0 = time.monotonic()
+        raised = False
+        try:
+            Q.fetch_ekey('MID', 'F0M0MID.mflac', 'c', '1',
+                         cancel_check=lambda: state['cancel'])
+        except Q.KeyFetchCancelled:
+            raised = True
+        elapsed = time.monotonic() - t0
+        check('请求中取消 → KeyFetchCancelled', raised)
+        check('取消不必等请求返回', elapsed < 1.0, f'{elapsed:.2f}s')
+    finally:
+        release.set()
+        Q.urllib.request.urlopen = orig
+
+
+def test_d4_ensure_ekeys_cancel():
+    print("6. D4 ensure_ekeys：一首之内取消 + 已取密钥落盘")
+    tmp = Path(tempfile.mkdtemp(prefix='d4_ensure_'))
+    d = tmp / 'files'
+    d.mkdir()
+    ids = [('a.mflac', 'MIDA00000001'), ('b.mflac', 'MIDB00000002'),
+           ('c.mflac', 'MIDC00000003')]
+    paths = []
+    for name, mid in ids:
+        p = d / name
+        p.write_bytes(_musicex_bytes(mid, f'F0M0{mid}.mflac'))
+        paths.append(str(p))
+
+    store_path = tmp / 'ekeys.json'
+    store = Q.EkeyStore(store_path)
+    store.set_auth('cookie-x', '10001')  # 已有登录态：跳过内存扫描
+
+    state = {'n': 0, 'cancel': False}
+
+    def fake_urlopen(req, timeout=0):
+        state['n'] += 1
+        if state['n'] == 1:
+            return _FakeResp(_ekey_resp('EKEY_FIRST'))
+        # 第二首：请求已发出后 50ms 用户点取消，响应要 3 秒才回
+        threading.Timer(0.05, lambda: state.__setitem__('cancel', True)).start()
+        time.sleep(3.0)
+        return _FakeResp(_ekey_resp('EKEY_LATE'))
+
+    orig = Q.urllib.request.urlopen
+    Q.urllib.request.urlopen = fake_urlopen
+    try:
+        t0 = time.monotonic()
+        r = Q.ensure_ekeys(paths, store=store,
+                           cancel_check=lambda: state['cancel'])
+        elapsed = time.monotonic() - t0
+    finally:
+        Q.urllib.request.urlopen = orig
+
+    check('中途取消 → cancelled=True', r.get('cancelled') is True, str(r))
+    check('取消不等第二首响应（<1.5s）', elapsed < 1.5, f'{elapsed:.2f}s')
+    check('已取 1 首', r.get('fetched') == 1, str(r.get('fetched')))
+    check('取消不算失败', r.get('failed') == [], str(r.get('failed')))
+    # 重新从磁盘加载：证明已取的 ekey 确实落盘
+    reloaded = Q.EkeyStore(store_path)
+    check('已取密钥落盘不丢',
+          reloaded.get('MIDA00000001') == 'EKEY_FIRST',
+          str(reloaded.get('MIDA00000001')))
+    check('被取消的一首未写入', reloaded.get('MIDB00000002') == '')
+    check('未轮到的第三首未请求', state['n'] == 2, str(state['n']))
+
+
+def test_d4_auth_extract_cancel():
+    print("7. D4 登录态提取：可取消 + 不把取消当失败")
+    tmp = Path(tempfile.mkdtemp(prefix='d4_auth_'))
+    p = tmp / 'a.mflac'
+    p.write_bytes(_musicex_bytes('MIDAUTH00001', 'F0M0MIDAUTH00001.mflac'))
+
+    orig = Q.extract_cookie_from_process
+    seen = {}
+
+    def fake_extract(cancel_check=None):
+        seen['got_check'] = cancel_check is not None
+        return {'ok': False, 'cookie': '', 'uin': '', 'error': '已取消',
+                'cancelled': True}
+
+    Q.extract_cookie_from_process = fake_extract
+    try:
+        r = Q.ensure_ekeys([str(p)], store=Q.EkeyStore(tmp / 'e.json'),
+                           cancel_check=lambda: False)
+    finally:
+        Q.extract_cookie_from_process = orig
+    check('提取环节收到 cancel_check', seen.get('got_check') is True)
+    check('提取被取消 → cancelled=True 且不算失败',
+          r.get('cancelled') is True and r.get('failed') == [], str(r))
+
+    if sys.platform == 'win32':
+        t0 = time.monotonic()
+        auth = Q.extract_cookie_from_process(cancel_check=lambda: True)
+        check('extract_cookie_from_process 已取消立即返回',
+              auth.get('cancelled') is True and auth.get('ok') is False
+              and time.monotonic() - t0 < 1.0, str(auth))
+
+
 def main():
     test_d2_companion_lrc()
     test_d2_callers()
     test_d3_playlist_match()
     test_d1_sweep_unlock_temp()
     test_d1_dialog_start_sweeps()
+    test_d4_fetch_ekey_cancel()
+    test_d4_ensure_ekeys_cancel()
+    test_d4_auth_extract_cancel()
 
     failed = [n for n, ok in PASS if not ok]
     print(f"\n结果: {len(PASS) - len(failed)}/{len(PASS)} 通过")

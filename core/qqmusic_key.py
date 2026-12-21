@@ -103,6 +103,11 @@ class KeyFetchError(Exception):
     """用户可读的密钥获取失败原因"""
 
 
+class KeyFetchCancelled(Exception):
+    """批 4 D4：取消不再挪到下一首才生效——请求/扫描途中用户点了取消，
+    立刻抛本异常中断当前这一首（不是失败，ensure_ekeys 不计入 failed）"""
+
+
 # ══════════════════════════════════════════════════════════════════
 # musicex 尾部解析
 # ══════════════════════════════════════════════════════════════════
@@ -287,9 +292,23 @@ def _cookie_from_chunk(buf, length: int):
     return None
 
 
-def extract_cookie_from_process() -> dict:
+def extract_cookie_from_process(cancel_check=None) -> dict:
     """扫描 QQMusic.exe 进程内存提取 cookie。
-    返回 {'ok': bool, 'cookie': str, 'uin': str, 'error': str}"""
+    返回 {'ok': bool, 'cookie': str, 'uin': str, 'error': str}。
+
+    cancel_check 可选（批 4 D4）：返回 True 时在下一个检查点（进程枚举
+    每轮、内存区域每块、分窗读取每窗）立刻放弃，返回
+    {'ok': False, 'cookie': '', 'uin': '', 'error': '已取消',
+     'cancelled': True}，不再整段不可中断。"""
+    def _cancel() -> bool:
+        return cancel_check is not None and cancel_check()
+
+    def _cancelled_result() -> dict:
+        return {'ok': False, 'cookie': '', 'uin': '', 'error': '已取消',
+                'cancelled': True}
+
+    if _cancel():
+        return _cancelled_result()
     if sys.platform != 'win32':
         return {'ok': False, 'error': '仅支持 Windows 平台'}
 
@@ -331,6 +350,8 @@ def extract_cookie_from_process() -> dict:
     num_procs = cb_needed.value // ctypes.sizeof(wt.DWORD)
     pid = None
     for i in range(num_procs):
+        if _cancel():
+            return _cancelled_result()
         candidate = enum_buf[i]
         if not candidate:
             continue
@@ -351,6 +372,8 @@ def extract_cookie_from_process() -> dict:
         return {'ok': False,
                 'error': '未检测到运行中的 QQ 音乐客户端，请先打开并登录'}
 
+    if _cancel():
+        return _cancelled_result()
     h_proc = kernel32.OpenProcess(
         PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, False, pid)
     if not h_proc:
@@ -378,6 +401,8 @@ def extract_cookie_from_process() -> dict:
         bytes_read = ctypes.c_size_t()
         buf = None
         while addr < 0x7FFFFFFFFFFFFFFF:
+            if _cancel():
+                return _cancelled_result()
             if kernel32.VirtualQueryEx(h_proc, ctypes.c_void_p(addr),
                                        ctypes.byref(mbi),
                                        ctypes.sizeof(mbi)) == 0:
@@ -394,6 +419,8 @@ def extract_cookie_from_process() -> dict:
                 if buf is None or len(buf) < CHUNK + OVERLAP:
                     buf = (ctypes.c_char * (CHUNK + OVERLAP))()
                 for w_off in range(0, region_size, CHUNK):
+                    if _cancel():
+                        return _cancelled_result()
                     want = min(CHUNK + OVERLAP, region_size - w_off)
                     if kernel32.ReadProcessMemory(
                             h_proc, ctypes.c_void_p(base_addr + w_off),
@@ -418,12 +445,19 @@ def extract_cookie_from_process() -> dict:
 # CgiGetVkey 接口取 ekey
 # ══════════════════════════════════════════════════════════════════
 
-def fetch_ekey(song_mid: str, filename: str, cookie: str, uin: str) -> str:
+def fetch_ekey(song_mid: str, filename: str, cookie: str, uin: str,
+               cancel_check=None) -> str:
     """按 song_mid + 客户端文件名向官方接口换取 ekey。失败抛 KeyFetchError。
 
     filename 必须是文件尾部记录的客户端原始文件名（自带正确扩展名，
     如 AIM0xxx.mflac / F0M0xxx.mflac / 8xxx.mgg），原样传给接口——
-    不同音质前缀（F0M0/AIM0/Q000…）对应不同扩展名，不能自行改写。"""
+    不同音质前缀（F0M0/AIM0/Q000…）对应不同扩展名，不能自行改写。
+
+    cancel_check 可选（批 4 D4）：请求前 / 请求中（后台线程轮询，50ms
+    一次）/ 响应到达后都检查，一旦返回 True 立刻抛 KeyFetchCancelled，
+    不必等本首网络请求跑完。"""
+    if cancel_check is not None and cancel_check():
+        raise KeyFetchCancelled()
     if not song_mid or not filename:
         raise KeyFetchError('文件尾部缺少歌曲标识，无法换取密钥')
     file_name = filename
@@ -458,9 +492,37 @@ def fetch_ekey(song_mid: str, filename: str, cookie: str, uin: str) -> str:
     req.add_header('Content-Type', 'application/json')
     req.add_header('Cookie', cookie)
     req.add_header('User-Agent', 'QQMusic/21')
+    # 请求放到（daemon）后台线程里跑：无 cancel_check 时直接同步执行，
+    # 行为与旧版一致；有 cancel_check 时主线程轮询等待，取消即抛。
+    box = {}
+
+    def _do_request():
+        try:
+            with urllib.request.urlopen(req, timeout=_API_TIMEOUT) as resp:
+                box['raw'] = resp.read()
+        except Exception as exc:   # noqa: BLE001 —— 交回主线程按旧口径归类
+            box['exc'] = exc
+        finally:
+            box['done'] = True
+
     try:
-        with urllib.request.urlopen(req, timeout=_API_TIMEOUT) as resp:
-            result = json.loads(resp.read())
+        if cancel_check is None:
+            _do_request()
+        else:
+            worker = threading.Thread(target=_do_request, daemon=True,
+                                      name='fetch_ekey')
+            worker.start()
+            while not box.get('done'):
+                if cancel_check():
+                    raise KeyFetchCancelled()
+                worker.join(0.05)
+            if cancel_check():
+                raise KeyFetchCancelled()
+        if 'exc' in box:
+            raise box['exc']
+        result = json.loads(box.get('raw') or b'')
+    except KeyFetchCancelled:
+        raise
     # 审查修复（低）：补 ConnectionResetError 族（OSError 子类，断连
     # 常见）与 IncompleteRead——此前会以非 KeyFetchError 逃逸，把整批
     # 密钥导入打断成"全批失败"
@@ -559,7 +621,8 @@ def ensure_ekeys(paths, store: 'EkeyStore | None' = None,
     客户端内存重新提取并重试一轮）→ 逐首换取 ekey 并落盘。
 
     progress(i, total, name) 可选回调；cancel_check() 返回 True 时在
-    下一首开始前停止（已获取的密钥照常落盘，结果带 'cancelled': True）。
+    一首之内立刻停（请求中/登录态扫描中同样生效，批 4 D4；已获取的
+    密钥照常落盘，结果带 'cancelled': True）。
     返回统计 dict：
     {'total', 'cached', 'fetched', 'failed': [(path, reason)], 'auth_ok',
      'cancelled'}
@@ -593,7 +656,10 @@ def ensure_ekeys(paths, store: 'EkeyStore | None' = None,
         if _cancelled():
             result['cancelled'] = True
             return result
-        auth = extract_cookie_from_process()
+        auth = extract_cookie_from_process(cancel_check=cancel_check)
+        if auth.get('cancelled'):
+            result['cancelled'] = True
+            return result
         if not auth['ok']:
             result['auth_ok'] = False
             result['failed'] = [(p, auth['error']) for p, _ in pending]
@@ -612,9 +678,12 @@ def ensure_ekeys(paths, store: 'EkeyStore | None' = None,
             progress(idx, len(pending), Path(p).name)
         try:
             ekey = fetch_ekey(info['song_mid'], info['filename'],
-                              cookie, uin)
+                              cookie, uin, cancel_check=cancel_check)
             store.put(ekey, info['song_mid'], info['filename'])
             result['fetched'] += 1
+        except KeyFetchCancelled:
+            cancelled = True
+            break
         except KeyFetchError as exc:
             result['failed'].append((p, str(exc)))
         idx += 1
@@ -624,7 +693,10 @@ def ensure_ekeys(paths, store: 'EkeyStore | None' = None,
                 cancelled = True
                 break
             retried = True
-            auth = extract_cookie_from_process()
+            auth = extract_cookie_from_process(cancel_check=cancel_check)
+            if auth.get('cancelled'):
+                cancelled = True
+                break
             if auth['ok'] and auth['cookie'] != cookie:
                 cookie, uin = auth['cookie'], auth['uin']
                 store.set_auth(cookie, uin)
