@@ -76,6 +76,28 @@ def group_key_of(rel_paths: list) -> str:
     return hashlib.blake2b(joined.encode("utf-8"), digest_size=8).hexdigest()
 
 
+def build_duplicate_marks(group, root: str) -> list:
+    """单个重复组的 duplicate 标记（口径与 v2.3.0 build_marks 完全一致）"""
+    marks: list = []
+    keep = group.keep
+    if keep is None:
+        return marks
+    rels = [to_rel(root, i.filepath) for i in group.items]
+    key = group_key_of(rels)
+    note = f"（{group.fp_note}）" if getattr(group, "fp_note", "") else ""
+    for item in group.clear:
+        rel = to_rel(root, item.filepath)
+        if not rel:
+            continue
+        marks.append(Mark(
+            rel_path=rel, kind=KIND_DUPLICATE, severity=SEV_HIGH,
+            reason=f"与「{keep.filename}」重复{note}",
+            group_key=key,
+            suggestion=f"建议移入隔离区，保留 {keep.filename}",
+            abs_path=item.filepath, filename=item.filename))
+    return marks
+
+
 def build_marks(items: list, root: str, groups: list = None,
                 low_score_threshold: float = DEFAULT_LOW_SCORE) -> list:
     """从扫描结果与去重分组生成标记（不落库）。
@@ -135,23 +157,43 @@ def build_marks(items: list, root: str, groups: list = None,
                 abs_path=item.filepath, filename=item.filename))
 
     for g in groups or []:
-        keep = g.keep
-        if keep is None:
-            continue
-        rels = [to_rel(root, i.filepath) for i in g.items]
-        key = group_key_of(rels)
-        note = f"（{g.fp_note}）" if getattr(g, "fp_note", "") else ""
-        for item in g.clear:
-            rel = to_rel(root, item.filepath)
-            if not rel:
-                continue
-            marks.append(Mark(
-                rel_path=rel, kind=KIND_DUPLICATE, severity=SEV_HIGH,
-                reason=f"与「{keep.filename}」重复{note}",
-                group_key=key,
-                suggestion=f"建议移入隔离区，保留 {keep.filename}",
-                abs_path=item.filepath, filename=item.filename))
+        marks.extend(build_duplicate_marks(g, root))
     return marks
+
+
+def reconcile_duplicate_group(db: LibraryDB, group, root: str) -> dict:
+    """按当前保留项协调单个重复组的 duplicate 标记（v2.4）。
+
+    先清 scope 内旧组/旧 key duplicate 标记，再写入新行；同组同 rel 的
+    既有 status/created/decided_at 原样保留。一次单事务替换，不在循环里
+    调用提交型方法。返回 {"deleted", "inserted", "updated"}。
+    """
+    rels = [to_rel(root, i.filepath) for i in group.items]
+    scope_rels = list(dict.fromkeys(r for r in rels if r))
+    key = group_key_of(rels)
+    existing = db.list_marks_by_group(key, KIND_DUPLICATE, scope_rels)
+    preserved = {(r["rel_path"], r["group_key"]): r for r in existing}
+    final_rows = []
+    updated = 0
+    for m in build_duplicate_marks(group, root):
+        old = preserved.get((m.rel_path, m.group_key))
+        if old is not None:
+            updated += 1
+        final_rows.append({
+            "rel_path": m.rel_path,
+            "kind": m.kind,
+            "group_key": m.group_key,
+            "severity": m.severity,
+            "reason": m.reason,
+            "suggestion": m.suggestion,
+            "status": old["status"] if old is not None else STATUS_PENDING,
+            "created": old["created"] if old is not None else "",
+            "decided_at": old["decided_at"] if old is not None else "",
+        })
+    res = db.replace_duplicate_marks(key, scope_rels, final_rows)
+    return {"deleted": int(res.get("deleted", 0)),
+            "inserted": int(res.get("inserted", 0)),
+            "updated": updated}
 
 
 def sync_marks(db: LibraryDB, marks: list) -> dict:

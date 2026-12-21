@@ -27,6 +27,7 @@ from pathlib import Path
 
 DB_DIR_NAME = ".soniccheck"
 DB_FILE_NAME = "library.db"
+DECISION_KIND = "dupkeep_decision"
 SCHEMA_VERSION = 5   # v2：marks（批 1a）；v3：tracks 指纹列（批 1c）；
                      # v4：ai_cache（批 2，AI 结论缓存）；
                      # v5：tracks 内容 hash 列（批 3，传输清单）
@@ -766,6 +767,53 @@ class LibraryDB:
                 " WHEN 'medium' THEN 1 ELSE 2 END, id")
         return [dict(r) for r in self.conn.execute(sql, args).fetchall()]
 
+    def list_marks_by_group(self, group_key: str, kind: str = "duplicate",
+                            rel_paths: list = None) -> list:
+        """按组读标记（id 升序）；rel_paths 非空时并入成员旧组残留。"""
+        sql = "SELECT * FROM marks WHERE kind=?"
+        args = [kind]
+        if rel_paths:
+            rels = list(dict.fromkeys(str(p) for p in rel_paths if p))
+            if rels:
+                sql += (" AND (group_key=? OR rel_path IN (%s))"
+                        % ",".join("?" for _ in rels))
+                args.append(str(group_key))
+                args.extend(rels)
+            else:
+                sql += " AND group_key=?"
+                args.append(str(group_key))
+        else:
+            sql += " AND group_key=?"
+            args.append(str(group_key))
+        sql += " ORDER BY id ASC"
+        return [dict(r) for r in self.conn.execute(sql, args).fetchall()]
+
+    def delete_mark_for_key(self, rel_path: str, kind: str,
+                            group_key: str) -> int:
+        """按 (rel_path, kind, group_key) 删一条标记，返回删除行数。"""
+        with self.conn:
+            cur = self.conn.execute(
+                "DELETE FROM marks WHERE rel_path=? AND kind=? AND group_key=?",
+                (rel_path, kind, group_key))
+            return int(cur.rowcount)
+
+    def list_dupkeep_decisions(self) -> list:
+        """列出重复组保留决策行（payload 解析为 dict；损坏行跳过）。"""
+        rows = self.conn.execute(
+            "SELECT key, model, payload, created FROM ai_cache"
+            " WHERE kind=? ORDER BY created, key", (DECISION_KIND,)).fetchall()
+        out = []
+        for r in rows:
+            try:
+                payload = json.loads(r["payload"] or "{}")
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(payload, dict):
+                continue
+            out.append({"key": r["key"], "model": r["model"],
+                        "payload": payload, "created": r["created"]})
+        return out
+
     def set_mark_status(self, mark_id: int, status: str) -> None:
         """人工决定：pending / keep / ignored（decided_at 记下决定时刻）"""
         with self.conn:
@@ -843,8 +891,151 @@ class LibraryDB:
                  json.dumps(payload, ensure_ascii=False, default=str),
                  _now()))
 
-    def clear_ai_cache(self) -> int:
-        """清空全部 AI 结论缓存（换模型/想重新问过时用）"""
+    def clear_ai_cache(self, include_decisions: bool = False) -> int:
+        """清 AI 结论缓存；默认保留 dupkeep_decision（v2.4 决策）"""
         with self.conn:
-            cur = self.conn.execute("DELETE FROM ai_cache")
+            if include_decisions:
+                cur = self.conn.execute("DELETE FROM ai_cache")
+            else:
+                cur = self.conn.execute(
+                    "DELETE FROM ai_cache WHERE kind <> ?", (DECISION_KIND,))
             return int(cur.rowcount)
+
+    # ---------------- v2.4 重复保留决策：单连接单事务组合方法 ----------------
+    @staticmethod
+    def _snapshot_mark_row(r: dict, default_group_key: str = "") -> dict:
+        """标记快照只存 9 个业务字段（不含自增 id）"""
+        return {
+            "rel_path": str(r.get("rel_path") or ""),
+            "kind": str(r.get("kind") or "duplicate"),
+            "group_key": str(r.get("group_key") or default_group_key or ""),
+            "severity": str(r.get("severity") or "medium"),
+            "reason": str(r.get("reason") or ""),
+            "suggestion": str(r.get("suggestion") or ""),
+            "status": str(r.get("status") or "pending"),
+            "created": str(r.get("created") or ""),
+            "decided_at": str(r.get("decided_at") or ""),
+        }
+
+    def _insert_mark_rows_conn(self, conn, mark_rows: list,
+                               default_group_key: str = "",
+                               default_kind: str = "duplicate") -> int:
+        """事务内直接插入标记行（不得自行提交）；返回插入条数。"""
+        now = _now()
+        n = 0
+        for r in mark_rows or []:
+            if not isinstance(r, dict):
+                continue
+            rel = str(r.get("rel_path") or "")
+            if not rel:
+                continue
+            kind = str(r.get("kind") or default_kind or "duplicate")
+            group_key = str(r.get("group_key") or default_group_key or "")
+            severity = str(r.get("severity") or "medium")
+            reason = str(r.get("reason") or "")
+            suggestion = str(r.get("suggestion") or "")
+            status = str(r.get("status") or "pending")
+            created = str(r.get("created") or "") or now
+            decided_at = str(r.get("decided_at") or "")
+            conn.execute(
+                "INSERT INTO marks(rel_path, kind, severity, reason,"
+                " group_key, suggestion, status, created, decided_at)"
+                " VALUES(?,?,?,?,?,?,?,?,?)",
+                (rel, kind, severity, reason, group_key, suggestion,
+                 status, created, decided_at))
+            n += 1
+        return n
+
+    def _delete_duplicate_marks_conn(self, conn, group_key: str = "",
+                                     rel_paths: list = None) -> int:
+        """事务内删除 duplicate 标记（group_key 或 rel_path 命中）。"""
+        rels = list(dict.fromkeys(str(p) for p in (rel_paths or []) if p))
+        conds, args = [], []
+        if group_key:
+            conds.append("group_key=?")
+            args.append(str(group_key))
+        if rels:
+            conds.append("rel_path IN (%s)" % ",".join("?" for _ in rels))
+            args.extend(rels)
+        if not conds:
+            return 0
+        cur = conn.execute(
+            "DELETE FROM marks WHERE kind='duplicate' AND (%s)"
+            % " OR ".join(conds), args)
+        return int(cur.rowcount)
+
+    def _replace_duplicate_marks_conn(self, conn, group_key: str,
+                                      scope_rels: list,
+                                      mark_rows: list) -> dict:
+        deleted = self._delete_duplicate_marks_conn(
+            conn, group_key, scope_rels)
+        inserted = self._insert_mark_rows_conn(
+            conn, mark_rows, default_group_key=group_key)
+        return {"deleted": deleted, "inserted": inserted}
+
+    def _restore_marks_snapshot_conn(self, conn, mark_rows: list,
+                                     group_key: str = "",
+                                     scope_rels: list = None) -> int:
+        rels = [str(r.get("rel_path") or "") for r in (mark_rows or [])
+                if isinstance(r, dict)]
+        rels.extend(str(p) for p in (scope_rels or []) if p)
+        deleted = self._delete_duplicate_marks_conn(conn, group_key, rels)
+        del deleted  # 返回值按约定是插入条数
+        return self._insert_mark_rows_conn(
+            conn, mark_rows, default_group_key=group_key,
+            default_kind="duplicate")
+
+    def _upsert_ai_cache_conn(self, conn, key: str, kind: str, model: str,
+                              payload: dict) -> None:
+        """事务内 upsert ai_cache（不得自行提交）；测试注入异常用此入口。"""
+        conn.execute(
+            "INSERT INTO ai_cache(key, kind, model, payload, created)"
+            " VALUES(?,?,?,?,?)"
+            " ON CONFLICT(key) DO UPDATE SET kind=excluded.kind,"
+            " model=excluded.model, payload=excluded.payload,"
+            " created=excluded.created",
+            (key, kind, model,
+             json.dumps(payload, ensure_ascii=False, default=str),
+             _now()))
+
+    def replace_duplicate_marks(self, group_key: str, scope_rels: list,
+                                mark_rows: list) -> dict:
+        """单事务替换重复标记：删 group_key/scope 内旧行，插 mark_rows。"""
+        with self.conn:
+            return self._replace_duplicate_marks_conn(
+                self.conn, group_key, scope_rels, mark_rows)
+
+    def restore_marks_snapshot(self, mark_rows: list, group_key: str = "",
+                               scope_rels: list = None) -> int:
+        """单事务恢复重复标记快照（保留 status/created/decided_at 原字段）。"""
+        with self.conn:
+            return self._restore_marks_snapshot_conn(
+                self.conn, mark_rows, group_key, scope_rels)
+
+    def apply_dupkeep_adopt(self, key: str, model: str, payload: dict,
+                            group_key: str, scope_rels: list,
+                            mark_rows: list) -> None:
+        """采用建议：替换 marks + upsert 决策行，单事务原子提交。"""
+        with self.conn:
+            self._replace_duplicate_marks_conn(
+                self.conn, group_key, scope_rels, mark_rows)
+            self._upsert_ai_cache_conn(
+                self.conn, key, DECISION_KIND, model, payload)
+
+    def save_dupkeep_decision(self, key: str, model: str,
+                              payload: dict) -> None:
+        """只 upsert 决策行（忽略/不恢复 marks 的撤销），单事务。"""
+        with self.conn:
+            self._upsert_ai_cache_conn(
+                self.conn, key, DECISION_KIND, model, payload)
+
+    def undo_dupkeep_decision(self, key: str, model: str, payload: dict,
+                              restore_group_key: str = "",
+                              mark_snapshot: list = None) -> None:
+        """撤销决策：单事务 upsert 决策行；有快照时先原子恢复 marks。"""
+        with self.conn:
+            if mark_snapshot is not None:
+                self._restore_marks_snapshot_conn(
+                    self.conn, mark_snapshot, restore_group_key, None)
+            self._upsert_ai_cache_conn(
+                self.conn, key, DECISION_KIND, model, payload)
