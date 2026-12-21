@@ -1,6 +1,7 @@
 # v2.1 路线图
 
-> 状态：批 0 / 1 / 2 / 3 已完成（批 2 已推三远端），v2.1 发版待拍板。
+> 状态：批 0 / 1 / 2 / 3 / 4 已完成；v2.1.0 与 v2.1.1（热修）已发布（GitHub Release；
+> Gitee 发行版按用户拍板暂缓）。
 > 最后更新：2026-12-21。
 
 ## 一、v2.1 的主题
@@ -19,8 +20,10 @@
 | 批 1c | 声纹落库 + 比对后台化 + 分片降内存 | ✅ 已推送 | `116b2de` | [FINGERPRINT_CACHE](../design/FINGERPRINT_CACHE.md) |
 | 批 2a | AI 辅助 core 层 | ✅ 已提交 | `6b6e5c5` | [AI_ASSIST](../design/AI_ASSIST.md) |
 | 批 2b | AI 助手接线（UI） | ✅ 已提交 | `33c062b` | [AI_ASSIST](../design/AI_ASSIST.md) |
-| 批 3 | 传输清单导出 + 目标介质校验 | 🟡 已实现待提交 | — | [TRANSFER](../design/TRANSFER.md) |
-| 发版 | v2.1 打包发布 | ⬜ 待拍板 | — | [TASK_发版_v2.1](TASK_发版_v2.1.md) |
+| 批 3 | 传输清单导出 + 目标介质校验 | ✅ 已发布 v2.1.0 | `2b7c7bd` `154099a` `44b5563` `8ebb1ac` | [TRANSFER](../design/TRANSFER.md) |
+| 批 4 | v2.0.2 遗留缺陷清理（4 条） | ✅ 已发布 v2.1.1 | `06f9443` `a514fdd` `5fb948a` `e7a4edf` `e6e3054` | [archive/TASK_批4_缺陷清理](archive/TASK_批4_缺陷清理.md) |
+| 发版 | v2.1 打包发布 | ✅ v2.1.0 已发布 | — | [TASK_发版_v2.1](TASK_发版_v2.1.md) |
+| 发版 | v2.1.1 热修打包发布 | ✅ 已发布（2026-12-21，GitHub Release；Gitee 暂缓） | — | [TASK_发版_v2.1](TASK_发版_v2.1.md) |
 
 ## 三、待办
 
@@ -30,9 +33,12 @@
       均为 55bfeaf
 - [x] **批 3**：传输清单 + 校验（已发布 v2.1.0）→ 任务书已归档
       [archive/TASK_批3_传输闭环.md](archive/TASK_批3_传输闭环.md)
-- [ ] **批 4**：v2.0.2 遗留缺陷清理（4 条）→ [TASK_批4_缺陷清理.md](TASK_批4_缺陷清理.md)
+- [x] **批 4**：v2.0.2 遗留缺陷清理（4 条）→ 已随 v2.1.1 发布，任务书已归档
+      [archive/TASK_批4_缺陷清理.md](archive/TASK_批4_缺陷清理.md)
 - [x] **发版 v2.1**（v2.1.0 已发布，GitHub Release 已 Publish；Gitee 的 v2.1.0
       有意跳过，随 v2.1.1 一起发）→ [TASK_发版_v2.1.md](TASK_发版_v2.1.md)
+- [x] **发版 v2.1.1**（热修已发布，2026-12-21，GitHub Release 已 Publish；
+      Gitee 发行版按用户拍板**暂缓**——本轮「gitee 那一端先不管」）
 - [x] **internal 分支** merge main 跟进（DEC-009 分支模型）——已同步至 `a209a63`
 
 ### 已挂账的候选（未排期，需拍板）
@@ -50,12 +56,13 @@
 
 来自 `project-memory/tasks/current.md`：
 
-- [ ] 解锁临时文件在崩溃场景残留
-- [ ] M5 密钥导入的取消粒度
-- [ ] L7 歌单包含匹配过松
-- [ ] L8 lrc 半改名
-- [ ] `dev/gui_smoke_test.py` 失效
+- [x] 解锁临时文件在崩溃场景残留（批 4 D1，`5fb948a`）
+- [x] M5 密钥导入的取消粒度（批 4 D4，`e7a4edf`）
+- [x] L7 歌单包含匹配过松（批 4 D3，`a514fdd`）
+- [x] L8 lrc 半改名（批 4 D2，`06f9443`）
+- [x] `dev/gui_smoke_test.py` 失效（批 4 步骤 5 已删，`e6e3054`）
 
+> **遗留缺陷清单已清零**（v2.1.1，2026-12-21）。
 > 「声纹比对在主线程 + 大库内存约 300MB」已在批 1c 解决。
 
 ## 四、v2.1 之后的候选方向

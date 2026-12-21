@@ -50,7 +50,7 @@ python dev/audit_slots_dynamic.py
 
 来自根 `AGENTS.md`，违反即回退：
 
-1. **提交前 `python tests/run_all.py` 全绿**（当前 14 个套件）。
+1. **提交前 `python tests/run_all.py` 全绿**（当前 17 个套件）。
 2. **触碰 `core/analyzer.py` 判定口径**（假无损三规则 / 六维评分公式）必须附
    `dev/compare_new_vs_legacy.py` 全字段比对 **diff=0**。口径冻结，只增不改
    （DEC-001）。改口径还要递增 `core/analyzer.py` 的 `ENGINE_VERSION`
@@ -101,7 +101,7 @@ threads/               scan_worker.py（QRunnable，命中缓存零 ffmpeg）
                        scan_manager.py（QThreadPool 调度 + 协作式取消）
 widgets/               16 个：result_table / result_model（Model/View）、
                        marks_dialog、settings_dialog、rename_dialog、compare_dialog 等
-tests/                 14 套件（test_*.py，自动发现）
+tests/                 17 套件（test_*.py，自动发现）
 dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现，供口径比对）
 ```
 
@@ -117,14 +117,14 @@ dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现�
 
 ## 五、当前状态（2026-12-21）
 
-- **已发布**：**v2.1.0**（2026-12-21；`APP_VERSION` = `2.1.0`）——含批 0（状态库）、
-  批 1（标记 + 声纹性能）、批 2（AI 辅助）、批 3（传输清单 + 校验）；
-  GitHub Release 已 Publish，三远端 main 均为 `798ed2a`
-- **下一批**：批 4（v2.0.2 遗留缺陷清理，4 条）→
-  见 [tasks/TASK_批4_缺陷清理.md](../tasks/TASK_批4_缺陷清理.md)
-- **批 3 任务书已归档** →
-  [tasks/archive/TASK_批3_传输闭环.md](../tasks/archive/TASK_批3_传输闭环.md)
-- **待拍板**：v2.1.1 发版节奏（Gitee 的 v2.1.0 发行版不补，随 v2.1.1 一起发）
+- **已发布**：**v2.1.1**（2026-12-21 热修；`APP_VERSION` = `2.1.1`）——清掉 v2.0.2
+  遗留 4 条缺陷（lrc 半改名 / 歌单错配 / 解锁临时文件残留 / 密钥导入取消粒度），
+  含 v2.1.0 全部内容（批 0 状态库、批 1 标记 + 声纹性能、批 2 AI 辅助、批 3 传输清单 + 校验）；
+  GitHub Release 已 Publish，origin / github 两端 main 与 tag 已同步（Gitee 按拍板暂缓）
+- **已归档任务书**：批 4 → [tasks/archive/TASK_批4_缺陷清理.md](../tasks/archive/TASK_批4_缺陷清理.md)；
+  批 3 → [tasks/archive/TASK_批3_传输闭环.md](../tasks/archive/TASK_批3_传输闭环.md)
+- **无在办批次**；下一步候选见 [tasks/ROADMAP_v2.1.md](../tasks/ROADMAP_v2.1.md) §三，
+  其中 DEC-012（DRM 检测是否挂入标记体系）待拍板
 
 ## 六、接手第一天的建议动作
 

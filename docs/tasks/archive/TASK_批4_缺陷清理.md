@@ -2,7 +2,7 @@
 
 > 状态：**待开工**｜预计规模：S（4 个缺陷 + 收尾，半日到一天）
 > 依赖：批 0/1/2/3 ✅、v2.1.0 已发布（2026-12-21）
-> 相关设计：[DATA_MODEL](../design/DATA_MODEL.md)、[MARKS](../design/MARKS.md)、[ARCHITECTURE](../design/ARCHITECTURE.md)
+> 相关设计：[DATA_MODEL](../../design/DATA_MODEL.md)、[MARKS](../../design/MARKS.md)、[ARCHITECTURE](../../design/ARCHITECTURE.md)
 > 缺陷来源：v2.0.2 审查批「未修记录在案」→ `docs/project-memory/tasks/current.md` 遗留缺陷清单
 > 完成后产出：**v2.1.1 热修**（Gitee 的 v2.1.1 与它一起发，v2.1.0 的 Gitee 发行版不再单独补）
 
