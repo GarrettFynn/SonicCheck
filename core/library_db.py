@@ -410,6 +410,43 @@ class LibraryDB:
                 (hash_value, int(size), float(mtime), algo, rel_path))
             return cur.rowcount > 0
 
+    def refresh_track_after_tag_write(self, rel_path: str, size: int,
+                                      mtime: float, quick_hash: str,
+                                      meta_fields: dict) -> bool:
+        """写回/撤销标签后刷新缓存键与 meta 标签字段。
+
+        - 音频流未变：保留判定/评分/频谱，避免重跑 ffmpeg；
+        - size/mtime/quick_hash 更新为当前版本（下次扫描命中缓存）；
+        - metrics.meta 的 title/artist 同步为新标签；
+        - content_hash 四列清空（下次导出传输清单重算）；
+        - 声纹指纹绑定旧 size/mtime，会在下次去重时自然失效重采。
+        """
+        row = self.get_track(rel_path)
+        if row is None:
+            return False
+        try:
+            metrics = json.loads(row.get("metrics") or "{}")
+        except (TypeError, ValueError):
+            metrics = {}
+        if not isinstance(metrics, dict):
+            metrics = {}
+        meta = metrics.get("meta")
+        if not isinstance(meta, dict):
+            meta = {}
+        for key in ("title", "artist"):
+            if key in (meta_fields or {}):
+                meta[key] = str(meta_fields.get(key) or "")
+        metrics["meta"] = meta
+        with self.conn:
+            cur = self.conn.execute(
+                "UPDATE tracks SET size=?, mtime=?, quick_hash=?, metrics=?,"
+                " content_hash='', hash_size=0, hash_mtime=0, hash_algo='',"
+                " last_checked=? WHERE rel_path=?",
+                (int(size), float(mtime), quick_hash,
+                 json.dumps(metrics, ensure_ascii=False, default=str),
+                 _now(), rel_path))
+            return cur.rowcount > 0
+
     def list_content_hashes(self) -> dict:
         """全部内容 hash 缓存：{rel_path: (hash, size, mtime, algo)}
 

@@ -26,11 +26,15 @@ ACTION_MOVE = "move"              # 去重清除：移入 _待清除/
 ACTION_RESTORE = "restore"        # 还原清除：_待清除/ → 原位
 ACTION_COPY = "copy"              # 安全模式改名 / 歌单复制（产出副本）
 ACTION_UNLOCK = "unlock"          # 格式解锁产出
+ACTION_TAG_WRITE = "tag_write"    # 写回文件标签（v2.2.0 A1，从备份恢复）
+ACTION_ORGANIZE = "organize"      # 按模板归整目录（v2.2.0 A2）
 ACTION_UNDO = "undo"              # 撤销条目（可再撤销 = 重做）
 
-# 可自动撤销的动作：都是「同一文件系统内的改名/移动」，反向操作即还原
+# 可自动撤销的动作：同一文件系统内的改名/移动，反向操作即还原；
+# tag_write 从备份恢复（build_undo_plan/execute_undo 单独处理）
 REVERSIBLE_ACTIONS = {ACTION_RENAME, ACTION_TAG_RENAME, ACTION_MOVE,
-                      ACTION_RESTORE, ACTION_UNDO}
+                      ACTION_RESTORE, ACTION_TAG_WRITE, ACTION_ORGANIZE,
+                      ACTION_UNDO}
 
 ACTION_LABELS = {
     ACTION_RENAME: "一键重命名",
@@ -39,6 +43,8 @@ ACTION_LABELS = {
     ACTION_RESTORE: "还原清除",
     ACTION_COPY: "复制产出",
     ACTION_UNLOCK: "格式解锁",
+    ACTION_TAG_WRITE: "写回标签",
+    ACTION_ORGANIZE: "目录归整",
     ACTION_UNDO: "撤销",
 }
 
@@ -49,6 +55,7 @@ class UndoOp:
     src: str        # 当前位置（要移走的）
     dst: str        # 还原到的位置
     reason: str
+    action: str = "move"  # move=反向改名/移动；tag_write=从备份恢复
 
 
 def _in_scan_scope(rel: str) -> bool:
@@ -120,6 +127,27 @@ def build_undo_plan(db: LibraryDB, batch_id: int) -> tuple:
     plan: list = []
     skipped: list = []
     for e in db.undoable_entries(batch_id):
+        if e.get("action") == ACTION_TAG_WRITE:
+            orig, backup = e["src"], e["dst"]
+            if not orig or not backup:
+                skipped.append((orig or backup or "?",
+                                "记录缺少路径，无法自动撤销"))
+                continue
+            if not Path(orig).is_file():
+                skipped.append((orig, "文件已不在记录位置"
+                                      "（可能已被后续操作移动或手动删除）"))
+                continue
+            if not Path(backup).is_file():
+                skipped.append((orig, "写标签前的备份文件不存在，无法恢复"))
+                continue
+            from core.tag_writer import parse_post_hash, _sha256_file
+            expected = parse_post_hash(e.get("reason", ""))
+            if expected and _sha256_file(orig) != expected:
+                skipped.append((orig, "文件在写标签后又被修改，撤销会覆盖新内容"))
+                continue
+            plan.append(UndoOp(int(e["id"]), orig, backup,
+                               "撤销 写回标签", action=ACTION_TAG_WRITE))
+            continue
         cur, back = e["dst"], e["src"]
         if not cur or not back:
             skipped.append((cur or back or "?",
@@ -146,6 +174,26 @@ def execute_undo(db: LibraryDB, batch_id: int, undo_batch_id: int) -> tuple:
     ok_cnt = 0
     fail_cnt = 0
     for op in plan:
+        if op.action == ACTION_TAG_WRITE:
+            try:
+                from core.tag_writer import refresh_track_cache, restore_backup
+                restore_backup(op.src, op.dst)
+            except Exception as exc:
+                fail_cnt += 1
+                db.append_journal(undo_batch_id, ACTION_UNDO, src=op.src,
+                                  dst=op.dst, reason=op.reason, ok=False,
+                                  error=str(exc), reversible=False)
+                continue
+            ok_cnt += 1
+            jid = db.append_journal(undo_batch_id, ACTION_UNDO, src=op.src,
+                                    dst=op.dst, reason=op.reason, ok=True,
+                                    reversible=False, undo_of=op.journal_id)
+            db.mark_undone(op.journal_id, jid)
+            try:
+                refresh_track_cache(db, op.src)
+            except Exception:
+                pass
+            continue
         try:
             dst = Path(op.dst)
             dst.parent.mkdir(parents=True, exist_ok=True)
