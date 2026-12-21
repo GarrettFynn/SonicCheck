@@ -134,23 +134,24 @@ dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现�
 
 ## 五、当前状态（2026-12-21）
 
-- **本地已完成、待发版**：**v2.4.0**（「把发现接到决定」，批 7）——驾驶舱下钻到待处理队列/只读详情、
+- **当前版本（已发布）**：**v2.4.0**（「把发现接到决定」，批 7；含此前未单独发版的 v2.3.0 批 6 全部能力）——驾驶舱下钻到待处理队列/只读详情、
   AI 重复组保留建议复核闭环（采用/忽略/撤销，只改保留项与标记）、诚实空值、便携换机凭据提示与查询范围文案；
-  `APP_VERSION` = `2.4.0`；本地 main 最新代码提交 `a58ad4b`（v2.4-4）+ 收尾文档提交；
-  **未推送、未打 tag、未发版**（等用户批准）；发布说明草稿见
-  [release/release_notes_v2.4.0.md](../release/release_notes_v2.4.0.md)。此前 v2.3.0（批 6）也仍待一并发版
-- **已发布**：**v2.2.0**（2026-12-21「把整理写进文件」，批 5）——A 标签写回（mutagen）+
+  `APP_VERSION` = `2.4.0`；`main` 发布提交 `5f0d320`；GitHub Release id `491435373` 已 Publish
+  （2026-12-21T15:41:52Z），资产 `SonicCheck_v2.4.0_win64.zip`（181,551,802 bytes，
+  SHA256 `497b56f8…990fb1` 与本地一致）；CI `v2.4.0-ci` 草稿独立保留；
+  发布说明见 [release/release_notes_v2.4.0.md](../release/release_notes_v2.4.0.md)
+- **上一版（已发布）**：**v2.2.0**（2026-12-21「把整理写进文件」，批 5）——A 标签写回（mutagen）+
   目录归整 + m3u8、B 新歌哨兵、D DRM 合规识别、小修包；GitHub Release 已 Publish（id `490961484`，
   资产 `SonicCheck_v2.2.0_win64.zip`，177,358,664 bytes）；Gitee 按拍板暂缓
-- **上一版**：**v2.1.1**（2026-12-21 热修）——清掉 v2.0.2 遗留 4 条缺陷，含 v2.1.0
+- **更早版本**：**v2.1.1**（2026-12-21 热修）——清掉 v2.0.2 遗留 4 条缺陷，含 v2.1.0
   全部内容（批 0~3）；GitHub Release 已 Publish
 - **已归档任务书**：批 7 → [tasks/archive/TASK_批7_v2.4闭环版.md](../tasks/archive/TASK_批7_v2.4闭环版.md)；
   批 6 → [tasks/archive/TASK_批6_v2.3多库与AI加餐.md](../tasks/archive/TASK_批6_v2.3多库与AI加餐.md)；
   批 5 → [tasks/archive/TASK_批5_v2.2整理闭环.md](../tasks/archive/TASK_批5_v2.2整理闭环.md)；
   批 4 → [tasks/archive/TASK_批4_缺陷清理.md](../tasks/archive/TASK_批4_缺陷清理.md)；
   批 3 → [tasks/archive/TASK_批3_传输闭环.md](../tasks/archive/TASK_批3_传输闭环.md)
-- **下一个动作**：v2.3.0 / v2.4.0 发版需用户批准（push / tag / 打包 / GitHub Release，另走发版流程）；
-  Gitee 端继续暂缓
+- **下一个动作**：v2.4.0 已发版闭环；下一阶段候选 v2.5.0 跨库版（D-06～D-09 待拍板，见
+  [tasks/ROADMAP_v2.4-v3.0.md](../tasks/ROADMAP_v2.4-v3.0.md)）；Gitee 端继续暂缓
 
 ## 六、接手第一天的建议动作
 
