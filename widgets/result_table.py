@@ -124,7 +124,8 @@ class ResultTable(QWidget):
         # 批 2：AI 助手收进下拉菜单（避免第二排按钮溢出）
         self.btn_ai = QPushButton("AI 助手 ▾", self)
         self.btn_ai.setToolTip(
-            "灰区音质裁决 / 命名建议 / 整库整理顾问（AI 只给建议，不改判定）")
+            "灰区音质裁决 / 多模态频谱裁决 / 命名建议 / 整库整理顾问 / "
+            "重复组保留建议 / 自然语言查询（AI 只给建议，不改判定）")
         self.btn_ai.setMenu(self._build_ai_menu())
         bar2.addWidget(self.btn_ai)
         # 批 3：传输清单收进下拉菜单（第二排控件已够多，不再堆按钮）
@@ -190,20 +191,27 @@ class ResultTable(QWidget):
         self.table.doubleClicked.connect(self._on_double_clicked)
 
     def _build_ai_menu(self):
-        """AI 助手下拉菜单（批 2）"""
+        """AI 助手下拉菜单（批 2 + v2.3.0 E 三项加餐）"""
         from PyQt6.QtWidgets import QMenu
         menu = QMenu(self)
-        for key, text in (("verdict", "灰区音质裁决"),
-                          ("naming", "文件名规范化建议"),
-                          ("brief", "整库整理顾问")):
+        items = (("verdict", "灰区音质裁决"),
+                 ("verdict_image", "多模态灰区裁决（频谱图）"),
+                 ("naming", "文件名规范化建议"),
+                 ("brief", "整库整理顾问"),
+                 None,
+                 ("dupkeep", "重复组保留建议"),
+                 ("query", "自然语言查询…"),
+                 None,
+                 ("settings", "AI 设置…"))
+        for entry in items:
+            if entry is None:
+                menu.addSeparator()
+                continue
+            key, text = entry
             act = menu.addAction(text)
             # 默认参数捕获 key，避免闭包全部指向最后一项
             act.triggered.connect(
                 lambda _checked=False, k=key: self.ai_clicked.emit(k))
-        menu.addSeparator()
-        act = menu.addAction("AI 设置…")
-        act.triggered.connect(
-            lambda _checked=False: self.ai_clicked.emit("settings"))
         return menu
 
     def _build_manifest_menu(self):

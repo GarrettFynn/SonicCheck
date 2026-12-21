@@ -23,12 +23,18 @@ from PyQt6.QtCore import QObject, QRunnable, QThreadPool, Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (QCheckBox, QFileDialog, QInputDialog,
                              QMessageBox, QProgressDialog)
 
-from core.ai_advisor import (build_brief_messages, build_naming_messages,
+from core.ai_advisor import (build_brief_messages, build_duplicate_messages,
+                             build_multimodal_verdict_messages,
+                             build_naming_messages, build_query_messages,
                              build_verdict_messages, library_stats,
                              naming_cache_key, parse_brief_reply,
-                             parse_naming_reply, parse_verdict_reply,
-                             split_grey, verdict_cache_key, brief_cache_key)
-from core.ai_budget import plan_text_budget, plan_verdict_budget
+                             parse_duplicate_reply, parse_naming_reply,
+                             parse_query_reply, parse_verdict_reply,
+                             split_grey, verdict_cache_key, brief_cache_key,
+                             dupkeep_cache_key, query_cache_key,
+                             apply_natural_query)
+from core.ai_budget import (ESTIMATE_REPLY_PER_ITEM, plan_messages_budget,
+                            plan_text_budget, plan_verdict_budget)
 from core.ai_client import AIError, chat
 from core.ai_config import (DEFAULT_BASE_URL, DEFAULT_MODEL,
                             load as load_ai, save as save_ai)
@@ -70,6 +76,7 @@ from core.tag_writer import (FIELD_LABELS, build_write_plan,
                              default_backup_root, execute_write_plan,
                              record_tag_writes, refresh_track_cache)
 from core.quality_marks import POS_SUFFIX
+from core.spectrum_png import render_spectrum_png
 from core.renamer import (KIND_AUDIO, build_rename_plan, execute_copy_plan,
                           execute_plan)
 from core.tag_renamer import (FMT_ARTIST_TITLE, FMT_TITLE_ARTIST,
@@ -1833,7 +1840,7 @@ class FileOpsController(QObject):
                 r["ai_note"] = hit["payload"]
 
     def on_ai(self, action: str) -> None:
-        """AI 助手分派：verdict / naming / brief / settings"""
+        """AI 助手分派：verdict / verdict_image / naming / brief / dupkeep / query / settings"""
         mw = self.mw
         if action == "settings":
             self.on_settings()
@@ -1850,10 +1857,16 @@ class FileOpsController(QObject):
             return
         if action == "verdict":
             self._ai_verdict(cfg, db)
+        elif action == "verdict_image":
+            self._ai_multimodal(cfg, db)
         elif action == "naming":
             self._ai_naming(cfg, db)
         elif action == "brief":
             self._ai_brief(cfg, db)
+        elif action == "dupkeep":
+            self._ai_dupkeep(cfg, db)
+        elif action == "query":
+            self._ai_query(cfg, db)
 
     def _confirm_ai(self, title: str, text: str, info: str) -> bool:
         """AI 任务执行前的预览→确认：预算透明，先算后花"""
@@ -1889,7 +1902,7 @@ class FileOpsController(QObject):
 
         todo: list = []      # [(item, 灰区原因, 缓存键)]
         cached = 0
-        for item, why in zip(grey, reasons):
+        for item, why in reasons:
             rel = to_rel(db.root, item.filepath)
             if not rel:
                 continue
@@ -2131,6 +2144,321 @@ class FileOpsController(QObject):
         box.setText(f"AI 建议（{len(actions)} 条行动）：")
         box.setDetailedText("\n\n".join(lines))
         box.exec()
+
+    # ---- 能力四：重复组保留建议（v2.3.0 E） ----
+    def _ai_dupkeep(self, cfg, db) -> None:
+        """重复组 → 缓存过滤 → 预算确认 → 后台请求 → 校验 keep 是成员 → 展示仅建议"""
+        mw = self.mw
+        items = [i for i in mw._results.values() if i.status == STATUS_DONE]
+        groups = find_duplicate_groups(items)
+        if not groups:
+            mw.log_panel.log("没有发现重复组，无需 AI 保留建议")
+            return
+
+        cached_suggestions: list = []
+        todo: list = []   # [(group, cache_key, member_filenames)]
+        for group in groups:
+            key = dupkeep_cache_key(group)
+            hit = db.get_ai_cache(key)
+            payload = hit.get("payload") if hit else None
+            if isinstance(payload, dict) and payload.get("keep"):
+                cached_suggestions.append({
+                    "label": payload.get("label") or group.label,
+                    "keep": payload["keep"],
+                    "confidence": payload.get("confidence", 0),
+                    "reason": payload.get("reason", ""),
+                })
+                continue
+            members = {str(getattr(it, "filename", "") or "")
+                       for it in (group.items or [])}
+            todo.append((group, key, members))
+        if not todo:
+            mw.log_panel.log(
+                f"重复组 {len(groups)} 组全部命中缓存，无需请求（省 token）")
+            self._show_dupkeep_suggestions(cached_suggestions)
+            return
+
+        batch_size = max(1, int(cfg.batch_size or 1))
+        batches, meta = [], []
+        for start in range(0, len(todo), batch_size):
+            chunk = todo[start:start + batch_size]
+            batches.append(build_duplicate_messages([c[0] for c in chunk]))
+            meta.append(chunk)
+        plan = plan_messages_budget(batches, cfg.max_tokens,
+                                    reply_tokens=80 * len(todo))
+        if not plan.within_limit:
+            mw.log_panel.log_error(
+                f"预算超限已拒绝：{plan.describe()}；可在 AI 设置里调高上限")
+            return
+        if not self._confirm_ai(
+                "AI 重复组保留建议",
+                f"待建议重复组 {len(todo)} 组"
+                + (f"（另有 {len(cached_suggestions)} 组已命中缓存）"
+                   if cached_suggestions else ""),
+                plan.describe()
+                + "\n\n只送组名+成员技术行；建议只展示，不改保留项、"
+                  "不移动/删除任何文件。"):
+            return
+        self._start_ai(
+            cfg, batches,
+            self._on_ai_dupkeep_done(cfg, db, meta, cached_suggestions))
+
+    def _on_ai_dupkeep_done(self, cfg, db, meta: list,
+                            cached_suggestions: list):
+        mw = self.mw
+
+        def _done(results: list) -> None:
+            suggestions = list(cached_suggestions)
+            ok_n = fail_n = 0
+            for (ok, content, _usage), chunk in zip(results, meta):
+                if not ok:
+                    fail_n += 1
+                    mw.log_panel.log_error(f"AI 请求失败: {content}")
+                    continue
+                try:
+                    parsed = parse_duplicate_reply(content)
+                except AIError as exc:
+                    fail_n += 1
+                    mw.log_panel.log_error(f"AI 回复无法解析: {exc}")
+                    continue
+                for idx, v in parsed.items():
+                    if not (0 <= idx < len(chunk)):
+                        continue
+                    group, key, members = chunk[idx]
+                    keep = v["keep"]
+                    if keep not in members:
+                        mw.log_panel.log_error(
+                            f"AI 保留建议无效（不是该组成员，已忽略）：{keep}")
+                        continue
+                    payload = {
+                        "label": group.label, "keep": keep,
+                        "confidence": v["confidence"], "reason": v["reason"],
+                        "members": sorted(m for m in members if m),
+                    }
+                    try:
+                        db.set_ai_cache(key, "dupkeep", cfg.model, payload)
+                        ok_n += 1
+                    except sqlite3.Error as exc:
+                        mw.log_panel.log_error(f"AI 结论缓存失败: {exc}")
+                        continue
+                    suggestions.append(payload)
+            mw.log_panel.log(
+                f"AI 重复组保留建议完成：新增 {ok_n} 组、缓存命中 "
+                f"{len(cached_suggestions)} 组、失败 {fail_n} 批"
+                "（仅建议，未改动保留项）")
+            self._show_dupkeep_suggestions(suggestions)
+        return _done
+
+    def _show_dupkeep_suggestions(self, suggestions: list) -> None:
+        mw = self.mw
+        if not suggestions:
+            mw.log_panel.log("没有可展示的重复组保留建议")
+            return
+        lines = []
+        for s in suggestions:
+            try:
+                conf = float(s.get("confidence", 0) or 0)
+            except (TypeError, ValueError):
+                conf = 0.0
+            lines.append(
+                f"【{s.get('label', '')}】建议保留：{s.get('keep', '')}"
+                f"（置信度 {conf:.0%}）\n    {s.get('reason', '')}")
+        box = QMessageBox(mw)
+        box.setWindowTitle("AI 重复组保留建议")
+        box.setText(
+            f"AI 保留建议（{len(suggestions)} 组，仅建议，"
+            "不自动改动保留项、不移动/删除任何文件）：")
+        box.setDetailedText("\n\n".join(lines))
+        box.exec()
+
+    # ---- 能力五：多模态灰区裁决（频谱 PNG，v2.3.0 E） ----
+    def _ai_multimodal(self, cfg, db) -> None:
+        """灰区且带频谱数据的样本 → 缓存过滤 → 渲染 PNG → 预算确认 → 后台请求"""
+        mw = self.mw
+        items = [i for i in mw._results.values() if i.status == STATUS_DONE]
+        grey, reasons = split_grey(items)
+        if not grey:
+            mw.log_panel.log(
+                "没有灰区样本：本地规则结论明确，无需 AI（省 token）")
+            return
+
+        todo: list = []   # [(item, 灰区原因, 缓存键, detail)]
+        cached = no_spec = 0
+        for item, why in reasons:
+            d = getattr(item, "detail", None) or {}
+            if not d.get("spectrum"):
+                no_spec += 1
+                continue
+            rel = to_rel(db.root, item.filepath)
+            if not rel:
+                continue
+            try:
+                st = os.stat(item.filepath)
+            except OSError:
+                continue
+            key = verdict_cache_key(rel, st.st_size, st.st_mtime)
+            if db.get_ai_cache(key) is not None:
+                cached += 1
+                continue
+            todo.append((item, why, key, d))
+        if no_spec:
+            mw.log_panel.log(
+                f"多模态裁决跳过 {no_spec} 条缺少频谱数据的灰区样本")
+        if not todo:
+            mw.log_panel.log(
+                f"灰区 {len(grey)} 条没有待请求样本（缓存 {cached} 条）")
+            return
+
+        batches, meta = [], []
+        for item, why, key, d in todo:
+            cutoff = float((d.get("cutoffs") or {}).get("-60dB", 0) or 0)
+            cliff = float(d.get("cliff_freq", 0) or 0)
+            png = render_spectrum_png(d.get("spectrum") or b"", cliff, cutoff)
+            batches.append(build_multimodal_verdict_messages(item, why, png))
+            meta.append((item, why, key))
+        plan = plan_messages_budget(
+            batches, cfg.max_tokens,
+            reply_tokens=ESTIMATE_REPLY_PER_ITEM * len(todo))
+        if not plan.within_limit:
+            mw.log_panel.log_error(
+                f"预算超限已拒绝：{plan.describe()}；可在 AI 设置里调高上限")
+            return
+        if not self._confirm_ai(
+                "AI 多模态灰区裁决",
+                f"灰区样本 {len(todo)} 条（附频谱 PNG）"
+                + (f"（另有 {cached} 条已命中缓存）" if cached else ""),
+                plan.describe()
+                + "\n\n将发送频谱概要图，需要模型支持图片输入"
+                  "（如 gpt-4o / gemini 等）；结论只作建议，不改判定口径。"):
+            return
+        self._start_ai(cfg, batches,
+                       self._on_ai_multimodal_done(cfg, db, meta))
+
+    def _on_ai_multimodal_done(self, cfg, db, meta: list):
+        mw = self.mw
+
+        def _done(results: list) -> None:
+            ok_n = fail_n = 0
+            for (ok, content, _usage), (item, why, key) in zip(results, meta):
+                if not ok:
+                    fail_n += 1
+                    mw.log_panel.log_error(
+                        f"AI 多模态请求失败（可能模型不支持图片输入）: {content}")
+                    continue
+                try:
+                    parsed = parse_verdict_reply(content)
+                except AIError as exc:
+                    fail_n += 1
+                    mw.log_panel.log_error(f"AI 回复无法解析: {exc}")
+                    continue
+                v = parsed.get(0)
+                if v is None and parsed:
+                    v = next(iter(parsed.values()))
+                if v is None:
+                    fail_n += 1
+                    continue
+                try:
+                    db.set_ai_cache(
+                        key, "verdict", cfg.model,
+                        {**v, "grey_reason": why, "multimodal": True})
+                    ok_n += 1
+                except sqlite3.Error as exc:
+                    fail_n += 1
+                    mw.log_panel.log_error(f"AI 结论缓存失败: {exc}")
+            mw.log_panel.log(
+                f"AI 多模态灰区裁决完成：{ok_n} 条建议已缓存，失败 {fail_n} 批；"
+                "打开「待处理队列」可看到 AI 建议列")
+        return _done
+
+    # ---- 能力六：自然语言查询（v2.3.0 E） ----
+    def _ai_query(self, cfg, db) -> None:
+        """输入查询 → 缓存检查 → 只送查询句翻译筛选条件 → 本地过滤展示"""
+        mw = self.mw
+        q, ok = QInputDialog.getText(
+            mw, "自然语言查询",
+            "输入筛选描述（例如：周杰伦的假无损，评分 80 以上）：")
+        q = str(q or "").strip()
+        if not ok or not q:
+            mw.log_panel.log("自然语言查询已取消")
+            return
+        key = query_cache_key(q)
+        hit = db.get_ai_cache(key)
+        payload = hit.get("payload") if hit else None
+        if isinstance(payload, dict) and isinstance(payload.get("filters"), dict):
+            mw.log_panel.log("自然语言查询命中缓存（查询句未变），未重新请求")
+            self._show_query_results(
+                q, payload["filters"], payload.get("explain", ""))
+            return
+
+        messages = build_query_messages(q)
+        plan = plan_messages_budget(
+            [messages], cfg.max_tokens, reply_tokens=200)
+        if not plan.within_limit:
+            mw.log_panel.log_error(
+                f"预算超限已拒绝：{plan.describe()}；可在 AI 设置里调高上限")
+            return
+        if not self._confirm_ai(
+                "AI 自然语言查询", f"查询：{q}",
+                plan.describe()
+                + "\n\n只发送查询句与字段说明，不发送逐首曲目数据；"
+                  "结果只展示，不改动任何文件。"):
+            return
+        self._start_ai(
+            cfg, [messages],
+            self._on_ai_query_done(cfg, db, q, key))
+
+    def _on_ai_query_done(self, cfg, db, query: str, key: str):
+        mw = self.mw
+
+        def _done(results: list) -> None:
+            if not results or not results[0][0]:
+                reason = results[0][1] if results else "无结果"
+                mw.log_panel.log_error(f"自然语言查询请求失败: {reason}")
+                return
+            try:
+                parsed = parse_query_reply(results[0][1])
+            except AIError as exc:
+                mw.log_panel.log_error(f"自然语言查询回复无法解析: {exc}")
+                return
+            filters = parsed["filters"]
+            explain = parsed["explain"]
+            try:
+                db.set_ai_cache(key, "query", cfg.model,
+                                {"filters": filters, "explain": explain,
+                                 "query": query})
+            except sqlite3.Error as exc:
+                mw.log_panel.log_error(f"AI 结论缓存失败: {exc}")
+            self._show_query_results(query, filters, explain)
+        return _done
+
+    def _show_query_results(self, query: str, filters: dict,
+                            explain: str = "", items: list = None) -> None:
+        mw = self.mw
+        if items is None:
+            items = list(mw._results.values())
+        hits = apply_natural_query(items, filters)
+        lines = []
+        for idx, item in enumerate(hits[:100], 1):
+            d = getattr(item, "detail", None) or {}
+            m = d.get("meta") or {}
+            name = m.get("title") or item.stem or item.filename
+            artist = m.get("artist") or "未知歌手"
+            verdict = "假无损" if getattr(item, "is_fake", False) else "真无损"
+            lines.append(
+                f"{idx}. {item.filename} | {artist} - {name}"
+                f" | 评分 {float(getattr(item, 'score', 0) or 0):.1f}"
+                f" | {verdict}")
+        box = QMessageBox(mw)
+        box.setWindowTitle("自然语言查询结果")
+        text = f"「{query}」命中 {len(hits)} 首"
+        if explain:
+            text += f"\nAI 理解：{explain}"
+        box.setText(text)
+        if lines:
+            box.setDetailedText("（前 100 条）\n" + "\n".join(lines))
+        box.exec()
+        mw.log_panel.log(
+            f"自然语言查询「{query}」命中 {len(hits)} 首（仅展示，未改动任何文件）")
 
     # ---------------- 传输清单与介质校验（批 3） ----------------
     def on_manifest(self, action: str) -> None:

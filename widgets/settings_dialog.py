@@ -57,7 +57,8 @@ class SettingsDialog(QDialog):
         # ── AI 辅助（批 2）──
         grp_ai = QGroupBox("AI 辅助（自带 API）", self)
         form_ai = QFormLayout(grp_ai)
-        self.chk_ai = QCheckBox("启用（灰区裁决 / 命名建议 / 整库顾问）", self)
+        self.chk_ai = QCheckBox(
+            "启用（灰区裁决 / 频谱图多模态 / 命名 / 整库 / 重复组 / 查询）", self)
         form_ai.addRow("", self.chk_ai)
         self.edit_ai_url = QLineEdit(self)
         self.edit_ai_url.setPlaceholderText("https://api.openai.com/v1")
@@ -86,8 +87,9 @@ class SettingsDialog(QDialog):
             "一次请求送多少条（共享同一段系统提示词，越大越省 token）")
         form_ai.addRow("每批条数", self.spin_ai_batch)
         tip_ai = QLabel(
-            "只送规则拿不准的灰区样本，每首仅一行指标；结论只作建议，"
-            "不改判定口径。", self)
+            "只送规则拿不准的灰区样本/重复组技术行/查询句，不送逐首明细；"
+            "多模态裁决额外发送频谱 PNG（需模型支持图片输入）；"
+            "结论只作建议，不改判定口径。", self)
         tip_ai.setWordWrap(True)
         form_ai.addRow(tip_ai)
         lay.addWidget(grp_ai)

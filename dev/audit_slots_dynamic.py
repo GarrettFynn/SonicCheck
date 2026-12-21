@@ -109,6 +109,10 @@ def main():
         ("窗口", lambda: w.on_ai("verdict")),
         ("窗口", lambda: w.on_ai("naming")),
         ("窗口", lambda: w.on_ai("brief")),
+        # v2.3.0 E：AI 加餐三项（同样未启用桩，不联网）
+        ("窗口", lambda: w.on_ai("verdict_image")),
+        ("窗口", lambda: w.on_ai("dupkeep")),
+        ("窗口", lambda: w.on_ai("query")),
         # 批 3：传输清单导出 / 目标介质校验（文件对话框已 mock，
         # 巡检只走「用户取消」分支，不会往用户目录写清单）
         ("窗口", lambda: w.on_manifest("export")),
