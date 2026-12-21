@@ -15,7 +15,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from core import dpapi
+from core.user_paths import active_config_dir
 
+# 兼容旧引用（实际读写走 active_config_dir()：便携模式下随 U 盘走）
 CONFIG_PATH = Path.home() / '.soniccheck' / 'ai_config.json'
 
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
@@ -43,9 +45,15 @@ class AIConfig:
         return bool(self.enabled and self.api_key and self.base_url)
 
 
+def _resolve_path(path=None) -> Path:
+    if path is not None:
+        return Path(path)
+    return active_config_dir() / 'ai_config.json'
+
+
 def load(path: Path = None) -> AIConfig:
     """读配置；文件不存在/损坏返回默认配置（未启用）"""
-    p = path or CONFIG_PATH
+    p = _resolve_path(path)
     try:
         raw = json.loads(p.read_text(encoding='utf-8'))
     except (OSError, ValueError):
@@ -72,7 +80,7 @@ def save(cfg: AIConfig, path: Path = None) -> tuple:
     API key 加密失败（DPAPI 不可用）时**不写 key 字段**，并在说明里
     讲清楚——绝不退化成明文。
     """
-    p = path or CONFIG_PATH
+    p = _resolve_path(path)
     data = asdict(cfg)
     data.pop("api_key", None)
     note = ""

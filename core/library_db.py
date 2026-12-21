@@ -357,6 +357,148 @@ class LibraryDB:
         return int(self.conn.execute(
             "SELECT COUNT(*) FROM tracks").fetchone()[0])
 
+    # ---------------- 多曲库驾驶舱（v2.3.0 C）：只读健康卡 / 跨库查歌 ----------------
+    @staticmethod
+    def _connect_readonly(db_file: Path) -> sqlite3.Connection:
+        """只读连接（不建库、不改文件）；URI 在 Windows 盘符/中文路径下可用"""
+        uri = db_file.resolve().as_uri() + "?mode=ro"
+        conn = sqlite3.connect(uri, uri=True, timeout=5)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    @classmethod
+    def read_health(cls, root) -> dict:
+        """只读健康卡：库不存在/损坏/离线都不抛异常，返回可读状态。
+
+        返回：has_db / ok / tracks / fake / pending / last_checked / error
+        """
+        out = {"has_db": False, "ok": True, "tracks": 0, "fake": 0,
+               "pending": 0, "last_checked": "", "error": ""}
+        db_file = Path(root) / DB_DIR_NAME / DB_FILE_NAME
+        if not db_file.is_file():
+            return out
+        out["has_db"] = True
+        conn = None
+        try:
+            conn = cls._connect_readonly(db_file)
+            out["tracks"] = int(conn.execute(
+                "SELECT COUNT(*) FROM tracks").fetchone()[0])
+            out["fake"] = int(conn.execute(
+                "SELECT COUNT(*) FROM tracks WHERE is_fake=1").fetchone()[0])
+            try:
+                out["pending"] = int(conn.execute(
+                    "SELECT COUNT(*) FROM marks WHERE status='pending'"
+                ).fetchone()[0])
+            except sqlite3.Error:
+                out["pending"] = 0
+            last = conn.execute(
+                "SELECT MAX(last_checked) FROM tracks").fetchone()[0]
+            out["last_checked"] = str(last or "")
+        except sqlite3.Error as exc:
+            out["ok"] = False
+            out["error"] = str(exc)
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except sqlite3.Error:
+                    pass
+        return out
+
+    @staticmethod
+    def _hit_from_row(row, root: str) -> dict:
+        rel = str(row.get("rel_path") or "")
+        return {
+            "rel_path": rel,
+            "path": to_abs(root, rel),
+            "title": str(row.get("meta_title") or ""),
+            "artist": str(row.get("meta_artist") or ""),
+            "album": str(row.get("meta_album") or ""),
+            "format": str(row.get("meta_format") or ""),
+            "is_fake": bool(row.get("is_fake")),
+            "score": float(row.get("score") or 0.0),
+            "last_checked": str(row.get("last_checked") or ""),
+        }
+
+    @classmethod
+    def _search_conn(cls, conn, root: str, query: str, limit: int = 50) -> list:
+        """在给定连接上按文件名/歌名/歌手/专辑子串查歌（SQL 仅在本模块）"""
+        q = (query or "").strip().lower()
+        if not q:
+            return []
+        limit = max(1, int(limit))
+        like = f"%{q}%"
+        try:
+            rows = conn.execute(
+                "SELECT rel_path, is_fake, score, last_checked, metrics,"
+                " COALESCE(json_extract(metrics, '$.meta.title'), '')"
+                "   AS meta_title,"
+                " COALESCE(json_extract(metrics, '$.meta.artist'), '')"
+                "   AS meta_artist,"
+                " COALESCE(json_extract(metrics, '$.meta.album'), '')"
+                "   AS meta_album,"
+                " COALESCE(json_extract(metrics, '$.meta.format'), '')"
+                "   AS meta_format"
+                " FROM tracks"
+                " WHERE lower(rel_path) LIKE ?"
+                "    OR lower(COALESCE(json_extract(metrics, '$.meta.title'), ''))"
+                "       LIKE ?"
+                "    OR lower(COALESCE(json_extract(metrics, '$.meta.artist'), ''))"
+                "       LIKE ?"
+                "    OR lower(COALESCE(json_extract(metrics, '$.meta.album'), ''))"
+                "       LIKE ?"
+                " ORDER BY rel_path LIMIT ?",
+                (like, like, like, like, limit)).fetchall()
+            return [cls._hit_from_row(dict(r), root) for r in rows]
+        except sqlite3.OperationalError:
+            # 极老/异常库没有 JSON1 函数或 metrics 含坏 JSON：退回 Python 过滤
+            rows = conn.execute(
+                "SELECT rel_path, is_fake, score, last_checked, metrics"
+                " FROM tracks ORDER BY rel_path").fetchall()
+            out = []
+            for r in rows:
+                d = dict(r)
+                try:
+                    metrics = json.loads(d.get("metrics") or "{}")
+                except (TypeError, ValueError):
+                    metrics = {}
+                if not isinstance(metrics, dict):
+                    metrics = {}
+                meta = metrics.get("meta")
+                if not isinstance(meta, dict):
+                    meta = {}
+                d["meta_title"] = meta.get("title", "")
+                d["meta_artist"] = meta.get("artist", "")
+                d["meta_album"] = meta.get("album", "")
+                d["meta_format"] = meta.get("format", "")
+                hay = " ".join(str(d.get(k) or "") for k in (
+                    "rel_path", "meta_title", "meta_artist",
+                    "meta_album")).lower()
+                if q in hay:
+                    out.append(cls._hit_from_row(d, root))
+                    if len(out) >= limit:
+                        break
+            return out
+
+    def search_tracks(self, query: str, limit: int = 50) -> list:
+        """已打开库上的查歌（当前会话用）"""
+        return self._search_conn(self.conn, self.root, query, limit)
+
+    @classmethod
+    def read_search(cls, root, query: str, limit: int = 50) -> list:
+        """只读打开指定曲库查歌；库不存在返回 []，打不开抛 sqlite3.Error"""
+        db_file = Path(root) / DB_DIR_NAME / DB_FILE_NAME
+        if not db_file.is_file():
+            return []
+        conn = cls._connect_readonly(db_file)
+        try:
+            return cls._search_conn(conn, root, query, limit)
+        finally:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+
     # ---------------- 声纹指纹缓存（批 1c） ----------------
     def get_fingerprint(self, rel_path: str):
         """返回 (fingerprint, size, mtime, version)；无缓存返回 None。

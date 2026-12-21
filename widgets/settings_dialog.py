@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox,
                              QWidget)
 
 from core.quality_marks import POS_PREFIX, POS_SUFFIX
+from core.user_paths import active_config_dir, config_location_label
 
 
 class SettingsDialog(QDialog):
@@ -70,7 +71,8 @@ class SettingsDialog(QDialog):
         self.edit_ai_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.edit_ai_key.setPlaceholderText("留空表示不修改已保存的 key")
         self.edit_ai_key.setToolTip(
-            "经 Windows DPAPI 加密后存 ~/.soniccheck/ai_config.json，不上传")
+            "经 Windows DPAPI 加密后存配置目录（默认 ~/.soniccheck/ai_config.json；"
+            "便携模式随曲库放 U 盘），不上传")
         form_ai.addRow("API Key", self.edit_ai_key)
         self.spin_ai_budget = QSpinBox(self)
         self.spin_ai_budget.setRange(1000, 5_000_000)
@@ -93,7 +95,7 @@ class SettingsDialog(QDialog):
         # ── 高级 ──
         grp_adv = QGroupBox("高级", self)
         form_adv = QFormLayout(grp_adv)
-        tip = QLabel("密钥库与临时配置目录：~/.soniccheck/（仅本机）", self)
+        tip = QLabel(f"密钥库与临时配置位置：{config_location_label()}", self)
         tip.setWordWrap(True)
         form_adv.addRow(tip)
         btn_open = QPushButton("打开配置文件夹", self)
@@ -171,8 +173,7 @@ class SettingsDialog(QDialog):
     @staticmethod
     def _open_config_dir() -> None:
         import os
-        from pathlib import Path
-        d = Path.home() / ".soniccheck"
+        d = active_config_dir()
         d.mkdir(parents=True, exist_ok=True)
         os.startfile(str(d))  # noqa: 仅 Windows 产品形态
 
