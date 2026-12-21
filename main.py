@@ -332,6 +332,23 @@ def run_cli(args) -> int:
     return 0
 
 
+def run_sentinel_cli(args) -> int:
+    """CLI 新歌哨兵：检查目录新歌 → 写入待处理队列（只读音频）"""
+    folder = Path(args.sentinel)
+    if not folder.is_dir():
+        print(f"目录不存在或不可访问: {folder}")
+        return 4
+    from core.sentinel import run_sentinel
+    try:
+        report = run_sentinel([str(folder)], str(folder),
+                              dry_run=bool(args.sentinel_dry_run))
+    except Exception as exc:
+        print(f"新歌哨兵失败: {exc}")
+        return 4
+    print(report.summary())
+    return 0
+
+
 def _install_crash_log() -> None:
     """GUI 未捕获异常落盘 ~/.soniccheck/crash.log（v2.0.1）。
 
@@ -357,7 +374,7 @@ def _install_crash_log() -> None:
 
 def main() -> int:
     # CLI 分支：出现任一 CLI 子命令即走无头模式（不 import PyQt6）
-    cli_modes = ('--scan', '--export-manifest', '--verify')
+    cli_modes = ('--scan', '--export-manifest', '--verify', '--sentinel')
     if (any(m in sys.argv for m in cli_modes)
             or '--help' in sys.argv or '-h' in sys.argv):
         # v2.0.2：先接管控制台再解析参数——argparse 的报错/帮助文本
@@ -402,12 +419,18 @@ def main() -> int:
                             help='校验目标介质目录（校验模式，需要 --manifest）')
         parser.add_argument('--manifest', metavar='路径', default='',
                             help='传输清单 JSON（--verify 用）')
+        # v2.2.0 B：新歌哨兵（只读音频，仅写状态库/待处理队列）
+        parser.add_argument('--sentinel', metavar='目录', default='',
+                            help='新歌哨兵：检查目录新增/变化音频并写入待处理队列'
+                                 '（只读音频，不改任何文件）')
+        parser.add_argument('--sentinel-dry-run', action='store_true',
+                            help='新歌哨兵只扫描输出，不写状态库/快照')
         args = parser.parse_args()
         modes = [bool(args.scan), bool(args.export_manifest),
-                 bool(args.verify)]
+                 bool(args.verify), bool(args.sentinel)]
         if sum(modes) != 1:
             print('请指定且只指定一个模式：'
-                  '--scan / --export-manifest / --verify')
+                  '--scan / --export-manifest / --verify / --sentinel')
             return 2
         if args.verify and not args.manifest:
             print('--verify 需要 --manifest <清单路径>')
@@ -420,6 +443,8 @@ def main() -> int:
                 return run_export_manifest(args)
             if args.verify:
                 return run_verify(args)
+            if args.sentinel:
+                return run_sentinel_cli(args)
             return run_cli(args)
         except KeyboardInterrupt:
             print("\n已中断")

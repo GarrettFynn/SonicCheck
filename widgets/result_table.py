@@ -228,6 +228,12 @@ class ResultTable(QWidget):
             act = menu.addAction(text)
             act.triggered.connect(
                 lambda _checked=False, k=key: self.organize_clicked.emit(k))
+        menu.addSeparator()
+        for key, text in (("sentinel", "新歌哨兵：立即检查"),
+                          ("sentinel_timer", "新歌哨兵：定时轮询开关（5 分钟）")):
+            act = menu.addAction(text)
+            act.triggered.connect(
+                lambda _checked=False, k=key: self.organize_clicked.emit(k))
         return menu
 
     def _on_double_clicked(self, proxy_index) -> None:

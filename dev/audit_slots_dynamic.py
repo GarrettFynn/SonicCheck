@@ -111,6 +111,9 @@ def main():
         ("窗口", lambda: w.on_organize("tag_write")),
         ("窗口", lambda: w.on_organize("organize")),
         ("窗口", lambda: w.on_organize("m3u8")),
+        # v2.2.0 B：新歌哨兵（立即检查 / 定时轮询开关；仅写临时目录状态库）
+        ("窗口", lambda: w.on_organize("sentinel")),
+        ("窗口", lambda: w.on_organize("sentinel_timer")),
         ("窗口", lambda: w.on_show_detail("不存在的路径")),
         ("窗口", lambda: w.on_file_started(str(d / "ok.flac"))),
         ("窗口", lambda: w.on_file_done(ok_item)),

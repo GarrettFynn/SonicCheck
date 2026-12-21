@@ -19,7 +19,7 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
-from PyQt6.QtCore import QObject, QRunnable, QThreadPool, Qt, pyqtSignal
+from PyQt6.QtCore import QObject, QRunnable, QThreadPool, Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (QCheckBox, QFileDialog, QInputDialog,
                              QMessageBox, QProgressDialog)
 
@@ -61,6 +61,7 @@ from core.organizer import (DEFAULT_TEMPLATE, build_organize_plan,
                             validate_template)
 from core.playlist import copy_matched
 from core.scanner import find_audio_files
+from core.sentinel import run_sentinel
 from core.tag_writer import (FIELD_LABELS, build_write_plan,
                              default_backup_root, execute_write_plan,
                              record_tag_writes, refresh_track_cache)
@@ -552,6 +553,10 @@ class FileOpsController(QObject):
         self._manifest_dlg = None
         self._verify_cancel = threading.Event()    # 批 3：后台校验
         self._verify_dlg = None
+        # v2.2.0 B：新歌哨兵定时轮询（默认关闭，整理菜单手动开关）
+        self._sentinel_timer = QTimer(self)
+        self._sentinel_timer.setInterval(5 * 60 * 1000)
+        self._sentinel_timer.timeout.connect(self._sentinel_tick)
 
     # ---------------- 变更记账（v2.1 批 0） ----------------
     def _begin(self, db, kind: str) -> int:
@@ -883,8 +888,56 @@ class FileOpsController(QObject):
             self._organize_move()
         elif action == "m3u8":
             self._organize_m3u8()
+        elif action == "sentinel":
+            self._sentinel_check(manual=True)
+        elif action == "sentinel_timer":
+            self._sentinel_toggle_timer()
         else:
             self.mw.log_panel.log_error(f"未知整理动作: {action}")
+
+    def _sentinel_tick(self) -> None:
+        self._sentinel_check(manual=False)
+
+    def _sentinel_toggle_timer(self) -> None:
+        mw = self.mw
+        if self._sentinel_timer.isActive():
+            self._sentinel_timer.stop()
+            mw.log_panel.log("新歌哨兵定时轮询已停止")
+            return
+        if not mw._current_folder:
+            mw.log_panel.log("请先选择曲库文件夹，再开启新歌哨兵定时轮询")
+            return
+        self._sentinel_timer.start()
+        mw.log_panel.log(
+            "新歌哨兵定时轮询已开启（每 5 分钟检查当前曲库文件夹；"
+            "只读音频，不改任何文件）")
+
+    def _sentinel_check(self, manual: bool = True) -> None:
+        """新歌哨兵：检查当前曲库的新增/变化音频，写入待处理队列"""
+        mw = self.mw
+        folder = mw._current_folder
+        if not folder:
+            if manual:
+                mw.log_panel.log("请先选择曲库文件夹")
+            return
+        db = mw._open_library()
+        if db is None:
+            if manual:
+                mw.log_panel.log("曲库状态库不可用，无法运行新歌哨兵")
+            return
+        try:
+            report = run_sentinel([folder], folder, db=db, dry_run=False)
+        except Exception as exc:
+            mw.log_panel.log_error(f"新歌哨兵失败: {exc}")
+            return
+        if manual or report.new_songs:
+            for line in report.summary().splitlines():
+                mw.log_panel.log(line)
+        if report.new_songs:
+            try:
+                mw.result_table.set_marks(enrich(db, db.list_marks()))
+            except Exception:
+                pass
 
     def _sync_result_meta(self, filepath: str, fields: dict) -> None:
         """写回标签后同步内存结果里的 meta 并刷新表格行（路径不变）"""

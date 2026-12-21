@@ -124,15 +124,21 @@ def main():
     check("整理按钮初始禁用", not rt.btn_organize.isEnabled())
     rt.set_actions_enabled(True)
     check("有结果后整理按钮启用", rt.btn_organize.isEnabled())
-    actions = rt.btn_organize.menu().actions()
-    check("菜单三项：写回标签/归整目录/导出 m3u8",
-          [a.text() for a in actions] == ['写回标签…', '归整目录…', '导出歌单 m3u8…'],
+    actions = [a for a in rt.btn_organize.menu().actions()
+               if not a.isSeparator()]
+    check("菜单五项：整理三项 + 新歌哨兵两项",
+          [a.text() for a in actions] == ['写回标签…', '归整目录…',
+                                          '导出歌单 m3u8…',
+                                          '新歌哨兵：立即检查',
+                                          '新歌哨兵：定时轮询开关（5 分钟）'],
           str([a.text() for a in actions]))
     got = []
     rt.organize_clicked.connect(got.append)
     for a in actions:
         a.trigger()
-    check("菜单信号键正确", got == ['tag_write', 'organize', 'm3u8'], str(got))
+    check("菜单信号键正确",
+          got == ['tag_write', 'organize', 'm3u8', 'sentinel', 'sentinel_timer'],
+          str(got))
 
     print(f"\n结果: {sum(1 for _, ok in PASS if ok)}/{len(PASS)} 通过")
 

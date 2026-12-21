@@ -26,6 +26,8 @@ KIND_FAKE = "fake_lossless"     # 假无损
 KIND_UPSCALE = "upscale"        # 疑似升频
 KIND_LOW_SCORE = "low_score"    # 综合评分偏低
 KIND_DUPLICATE = "duplicate"    # 重复组的非保留项
+KIND_NEW_SONG = "new_song"      # 新歌哨兵发现的新增/变化文件（v2.2.0 B）
+KIND_DRM = "drm_protected"      # 受 DRM 保护，需官方 App 播放（v2.2.0 D）
 
 SEV_HIGH = "high"
 SEV_MEDIUM = "medium"
@@ -40,6 +42,8 @@ KIND_LABELS = {
     KIND_UPSCALE: "疑似升频",
     KIND_LOW_SCORE: "评分偏低",
     KIND_DUPLICATE: "重复",
+    KIND_NEW_SONG: "新歌",
+    KIND_DRM: "DRM 保护",
 }
 SEVERITY_LABELS = {SEV_HIGH: "高", SEV_MEDIUM: "中", SEV_LOW: "低"}
 

@@ -626,11 +626,29 @@ class LibraryDB:
             "SELECT COUNT(*) FROM marks").fetchone()[0])
 
     def prune_marks(self) -> int:
-        """清掉 tracks 里已不存在的文件对应的标记（孤儿标记）"""
+        """清掉 tracks 里已不存在的文件对应的孤儿标记
+
+        例外：文件仍在磁盘上（新歌哨兵「新歌」/ DRM 标记等尚未入库或
+        不进入分析的文件）不清理，避免误删。
+        """
+        rows = self.conn.execute(
+            "SELECT m.id, m.rel_path FROM marks m WHERE m.rel_path NOT IN"
+            " (SELECT rel_path FROM tracks)").fetchall()
+        orphan_ids = []
+        for r in rows:
+            try:
+                abs_path = Path(self.root) / str(r["rel_path"])
+                if abs_path.exists():
+                    continue
+            except OSError:
+                pass
+            orphan_ids.append(int(r["id"]))
+        if not orphan_ids:
+            return 0
         with self.conn:
             cur = self.conn.execute(
-                "DELETE FROM marks WHERE rel_path NOT IN"
-                " (SELECT rel_path FROM tracks)")
+                "DELETE FROM marks WHERE id IN (%s)"
+                % ",".join("?" for _ in orphan_ids), orphan_ids)
             return int(cur.rowcount)
 
     # ---------------- AI 结论缓存（批 2） ----------------
