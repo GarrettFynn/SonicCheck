@@ -44,6 +44,65 @@ def _attach_console() -> bool:
     return True
 
 
+class _SafeStream:
+    """CLI 输出容错包装（v2.2.0 小修包）。
+
+    --windowed exe 的 CLI 模式靠 AttachConsole 写父终端；父进程/终端中途
+    消失后再写 CONOUT$ 会抛 OSError(22)。这里吞掉输出异常并把内容追加到
+    ~/.soniccheck/soniccheck_cli.log，不再让 traceback 弹 Unhandled exception。
+    """
+
+    def __init__(self, inner, fallback_path=None):
+        self._inner = inner
+        self._fallback_path = (Path(fallback_path) if fallback_path
+                               else Path.home() / ".soniccheck"
+                               / "soniccheck_cli.log")
+        self._fallback_failed = False
+
+    def _fallback(self, text: str) -> None:
+        if not text or self._fallback_failed:
+            return
+        try:
+            self._fallback_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(self._fallback_path, "a", encoding="utf-8") as f:
+                f.write(text)
+        except OSError:
+            self._fallback_failed = True
+
+    def write(self, s):
+        try:
+            if self._inner is not None:
+                return self._inner.write(s)
+        except (OSError, ValueError):
+            pass
+        self._fallback(str(s))
+        return len(s)
+
+    def flush(self):
+        try:
+            if self._inner is not None:
+                self._inner.flush()
+                return
+        except (OSError, ValueError):
+            pass
+        self._fallback("")
+
+    def __getattr__(self, name):
+        if self._inner is None:
+            raise AttributeError(name)
+        return getattr(self._inner, name)
+
+
+def _install_safe_stdio(fallback_path=None) -> None:
+    """把 CLI 的 stdout/stderr 包成容错流（幂等）"""
+    log_path = (Path(fallback_path) if fallback_path
+                else Path.home() / ".soniccheck" / "soniccheck_cli.log")
+    if not isinstance(sys.stdout, _SafeStream):
+        sys.stdout = _SafeStream(sys.stdout, log_path)
+    if not isinstance(sys.stderr, _SafeStream):
+        sys.stderr = _SafeStream(sys.stderr, log_path)
+
+
 def _range_int(lo: int, hi: int, what: str):
     """argparse type：范围校验（v2.0.2 审查修复②——此前 --threads 0
     直接 ValueError、--seconds 0 把全库误判成假无损且退出码仍为 0）"""
@@ -313,6 +372,8 @@ def main() -> int:
                 sys.stderr = sys.stdout
             except OSError:
                 pass
+        # v2.2.0 小修包：控制台中途消失时 print 不再抛 OSError 弹异常框
+        _install_safe_stdio()
 
         import argparse
         parser = argparse.ArgumentParser(
