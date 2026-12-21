@@ -25,6 +25,8 @@
 <曲库根>/.soniccheck/library.db-wal    # WAL 日志（close 时 checkpoint(TRUNCATE)）
 <曲库根>/.soniccheck/library.db.bak    # 每批开始前留一份备份
 <曲库根>/.soniccheck/library.db.corrupt-<时间戳>   # 坏库隔离留存
+<曲库根>/.soniccheck/tag_backups/batch_<id>/<相对路径>  # 写标签前的原件备份（v2.2.0 A1）
+<曲库根>/.soniccheck/sentinel_snapshot.json           # 新歌哨兵已见快照（v2.2.0 B）
 ```
 
 - **WAL + `synchronous=NORMAL`**：扫描时逐条 upsert 也要够快；崩溃最多丢最后几条
@@ -74,7 +76,7 @@
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `id` | INTEGER PK AUTOINCREMENT | 批次号（撤销与报告都以批为单位） |
-| `kind` | TEXT | `scan` / `rename` / `tag_rename` / `dedupe` / `quarantine` / `restore` / `playlist` / `unlock` / `undo` |
+| `kind` | TEXT | `scan` / `rename` / `tag_rename` / `tag_write` / `organize` / `dedupe` / `quarantine` / `restore` / `playlist` / `unlock` / `undo` |
 | `started` / `finished` | TEXT | `finished` 为空 = 未收尾（异常中断） |
 | `summary` | TEXT | 人类可读摘要（报告与批次选择器展示） |
 
@@ -85,8 +87,8 @@
 | `id` | INTEGER PK AUTOINCREMENT | |
 | `batch_id` | INTEGER | 所属批次 |
 | `ts` | TEXT | 时间戳 |
-| `action` | TEXT | `rename` / `tag_rename` / `move` / `restore` / `copy` / `unlock` / `undo` |
-| `src` / `dst` | TEXT | 绝对路径（undo 条目里 src/dst 是反向的） |
+| `action` | TEXT | `rename` / `tag_rename` / `tag_write` / `organize` / `move` / `restore` / `copy` / `unlock` / `undo` |
+| `src` / `dst` | TEXT | 绝对路径（undo 条目里 src/dst 是反向的；`tag_write` 条目 src=原文件、dst=写前备份路径） |
 | `reason` | TEXT | 人类可读原因（如「去重组（保留: x.flac）[audio]」） |
 | `ok` | INTEGER | 成功与否 |
 | `error` | TEXT | 失败原因 |
@@ -102,7 +104,9 @@
   `undone=1`；
 - 因此「撤销的撤销」自然就是**重做**（撤销 undo 批次 = 把文件再移回去）；
 - `reversible=0` 的条目（安全模式复制、歌单复制、解锁产出）如实记账但撤销计划跳过，
-  报告里标「需人工处理」。
+  报告里标「需人工处理」；
+- `tag_write` 条目的 `reason` 末尾带 `post_sha256=<hex>`，撤销前校验当前文件仍等于该
+  hash（用户之后又改动过则跳过，不覆盖新内容）；`tag_write` 写入失败时 `reversible=0`。
 
 ### `marks` —— 统一标记与决策记忆
 
@@ -110,7 +114,7 @@
 |---|---|---|
 | `id` | INTEGER PK AUTOINCREMENT | |
 | `rel_path` | TEXT | 相对路径 |
-| `kind` | TEXT | `fake_lossless` / `upscale` / `low_score` / `duplicate` |
+| `kind` | TEXT | `fake_lossless` / `upscale` / `low_score` / `duplicate` / `new_song` / `drm_protected` |
 | `severity` | TEXT | `high` / `medium` / `low` |
 | `reason` | TEXT | 判定理由 |
 | `group_key` | TEXT | 重复组标识（成员路径排序后的哈希；非重复类为空串） |
@@ -123,6 +127,9 @@
 **决策记忆**：`upsert_mark()` 的 `ON CONFLICT DO UPDATE` **只更新**
 `severity / reason / suggestion`，**绝不覆盖** `status` 与 `decided_at`
 ——用户判过「保留」的文件，重新扫描也不会再被推回队列。
+
+**孤儿清理保护（v2.2.0）**：`prune_marks()` 只删「`tracks` 中不存在**且**磁盘上也不存在」
+的 `rel_path` 标记——新歌哨兵与 DRM 标记可能对应尚未入库的文件，只要文件仍在磁盘就不误删。
 
 ### `ai_cache` —— AI 结论缓存
 
@@ -144,7 +151,8 @@
 
 ## 四、迁移规则
 
-`SCHEMA_VERSION` 当前为 **5**，演进历史：
+`SCHEMA_VERSION` 当前为 **5**（v2.2.0 未改动 schema——新增的标记 kind 与 journal action
+均为既有文本列取值），演进历史：
 
 | 版本 | 变更 |
 |---|---|
@@ -211,6 +219,9 @@ python tests/test_marks.py         # 32 项：标记、决策记忆、v1→v5 �
 python tests/test_ai_core.py       # 57 项：含 ai_cache 读写与缓存键
 python tests/test_manifest.py      # 27 项：全文件 hash、清单结构、撞名不覆盖、v4→v5 迁移
 python tests/test_verifier.py      # 20 项：缺失/多余/大小/hash 不符 + 校验只读
+python tests/test_tag_writer.py    # 31 项：标签往返/备份/失败安全/缓存刷新/journal 撤销
+python tests/test_sentinel.py      # 20 项：新歌标记入队/快照/prune 保护/dry-run/CLI
+python tests/test_drm.py           # 18 项：DRM 标记同步/清理与报告提示
 ```
 
 改表结构后**必须**补一条「旧版本库 → 新版本」的迁移用例（照 `test_marks.py`

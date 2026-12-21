@@ -6,7 +6,8 @@
 [![Python](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/)
 [![PyQt6](https://img.shields.io/badge/PyQt6-6.6+-green.svg)](https://www.riverbankcomputing.com/software/pyqt/)
 
-> **当前版本 v2.1.1**（热修）。近期版本的主线：
+> **当前版本 v2.2.0**（把整理写进文件）。近期版本的主线：
+> - **v2.2.0 整理闭环**：**标签写回**（mutagen 写 title/artist/album/track/year/封面，写前备份、写后校验、可撤销）；**目录归整**（默认 `歌手/专辑/曲目-歌名`，.lrc 跟随）；**m3u8 歌单导出**；**新歌哨兵**（只读检测下载目录新增/变化音频，入待处理队列，绝不自动改文件）；**DRM 合规识别**（只鉴定 `.m4p` / `enca`+`sinf`、标记「DRM 保护」、报告给合规获取渠道提示，不解锁）；小修包（CLI 输出容错、歌单 tag-only 候选收紧校验歌手、compare 合成样本）。
 > - **v2.1.1 缺陷清理**：清掉 v2.0.2 遗留 4 条缺陷——lrc 半改名（带 `_真无损` 等质量标记的音频改名时歌词不再掉队）、歌单「包含」匹配过松（歌手校验 + 词边界，歧义宁可不配）、解锁临时文件崩溃残留（开跑前只清自己前缀）、密钥导入取消粒度（点取消一首之内立刻停，已取密钥照常落盘）。
 > - **v2.1 给工具装上记忆**：**曲库状态库**（增量扫描 + 变更日志 + 按批次撤销）；**统一标记与待处理队列**（决策记忆，标记 ≠ 删除）；**AI 辅助**（灰区裁决 / 命名建议 / 整库顾问，自带 API、只建议不执行）；**传输清单与介质校验**（导出清单 → 拷到硬盘 → 只读校验「传没传坏」）。
 > - **v2.0** 架构升级：结果表格迁移 Model/View——**扫描进行中即可排序/筛选**，2 万行插入约 1 秒、排序底层 4ms；主窗口拆分业务控制器；推送版本 tag 自动 CI 打包；启动时静默检查新版本。
@@ -38,7 +39,7 @@
 
 ### 方式一：绿色版（推荐）
 
-从 [GitHub Releases](https://github.com/GarrettFynn/SonicCheck/releases) 下载 `SonicCheck_v2.1.1_win64.zip`，**解压即用**——ffmpeg 已内置，目标机器无需安装 Python。
+从 [GitHub Releases](https://github.com/GarrettFynn/SonicCheck/releases) 下载 `SonicCheck_v2.2.0_win64.zip`（v2.2.0 发布资产；在发布前仍可下载 v2.1.1），**解压即用**——ffmpeg 已内置，目标机器无需安装 Python。
 
 ### 方式二：源码运行
 
@@ -91,6 +92,9 @@ SonicCheck.exe --scan D:\Music --out report.html
 | **标签改名** | 标签改名 | 按 ID3/Vorbis 标签规范化为 `歌名-歌手` 或 `歌手-歌名` |
 | **同名对比 / 去重清除** | 去重清除 | 三路识别重复：标签 / 内容签名（时长+DR+相关度+截止频率）/ **声纹指纹**（勾选"启用声纹比对"，可发现改名、不同音质、live 变体，组标注相似度）。被清除项移入 `_待清除/`（可"还原清除"一键移回），确认无误后手动删除 |
 | **歌单导入** | 歌单导入 | `.md/.csv/.txt` 歌单、手动粘贴、或**网易云链接零登录解析**；匹配的文件复制到以歌单名命名的新文件夹，未匹配清单自动写入剪贴板 |
+| **整理（写回标签 / 归整目录 / 导出歌单）** | 结果表「整理 ▾」 | **写回标签…**：批量写 title/artist/album/track/year/封面（FLAC/MP3/M4A/OGG/OPUS，写前备份、写后校验、可撤销；安全模式下不改原件）；**归整目录…**：按模板（默认 `{artist}/{album}/{track2}{title}`）移动并跟随 `.lrc`，撞名跳过不覆盖；**导出歌单 m3u8…**：优先相对路径、不覆盖已有文件 |
+| **新歌哨兵** | 整理 ▾ / CLI `--sentinel` | 只读检查下载目录，识别新增/变化音频（命中缓存零 ffmpeg），入待处理队列「新歌」标记；绝不自动改文件；GUI 支持立即检查与 5 分钟定时轮询 |
+| **DRM 识别** | 扫描自动识别 | `.m4p` 或 MP4 `enca`/`drms`/`drmi`/`sinf` → 状态「DRM 保护」，不参与评分与失败计数；标记高危并在 CSV/HTML 报告给出合规获取渠道提示（**只鉴定不解锁**） |
 | **格式解锁** | 格式解锁… | 网易云 `.ncm`、QQ 音乐 `.mflac/.mgg/.qmc*` 等解锁为标准格式。源文件只读；NCM 自动提取标签与封面；QQ 新版 musicex 文件点"导入 QQ 音乐密钥"（从运行中的客户端提取登录态换密钥，本机缓存不上传），解锁后可联网补齐标签与封面。注意 QQ STag 文件密钥不在文件内无法离线解锁；请仅转换你合法获得的文件 |
 
 ### 5. 安全模式与设置
@@ -184,11 +188,15 @@ SonicCheck.exe --scan D:\Music --out report.html
 
 ```text
 用法: SonicCheck.exe --scan <目录> [--threads N] [--seconds N] [--out 路径]
+      SonicCheck.exe --sentinel <目录> [--sentinel-dry-run]
 
   --scan     要扫描的音乐文件夹（必填）
   --threads  并行线程数（默认 8，与 GUI 一致）
   --seconds  每首分析秒数（默认 30，与 GUI 一致）
   --out      输出文件：.csv 或 .html（默认 ./SonicCheck报告_时间戳.csv）
+
+  --sentinel            只读检查目录的新增/变化音频，写「新歌」待处理标记与快照
+  --sentinel-dry-run    只打印检查结果，不写库、不写快照、不创建 .soniccheck
 ```
 
 不创建任何窗口；NAS/定时任务场景可直接脚本化调用。默认参数与 GUI 严格一致，同一目录产出相同判定。
@@ -202,6 +210,7 @@ SonicCheck.exe --scan D:\Music --out report.html
 | Python 3.10+ | 运行时 | PSF License |
 | PyQt6 ≥ 6.6 | GUI 框架（Model/View 表格） | GPL v3 |
 | numpy ≥ 1.26 | FFT 与向量化数值计算 | BSD 3-Clause |
+| mutagen ≥ 1.47 | 音频标签读写（标签写回 A1） | GPL-2.0-or-later |
 | ffmpeg/ffprobe（full 9.0.2 + essentials 8.1） | 音频解码、转码、元数据、声纹指纹 | LGPL/GPL（见其发布页） |
 | PyInstaller | 打包（构建时使用） | 特殊例外条款 |
 
@@ -247,6 +256,7 @@ SonicCheck/
 - [x] M8（v1.3.0）：频谱可视化、HTML 证据报告、统一设置面板、搜索与状态记忆
 - [x] M9（v1.4.0）：声纹指纹去重、疑似升频提示、CLI 无头模式
 - [x] M10（v2.0.0）：Model/View 表格（扫描中可排序）、控制器拆分、CI 自动打包、更新检查
+- [x] M11（v2.2.0）：标签写回（mutagen）+ 目录归整 + m3u8 导出、新歌哨兵、DRM 合规识别
 
 ---
 

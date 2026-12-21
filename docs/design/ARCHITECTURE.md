@@ -55,19 +55,23 @@ threads/   core/      models/        ← 调度 / 引擎 / 数据模型
 | `main_window.py` | 三栏布局、信号接线、QSettings 状态记忆、方法转发、`APP_VERSION` |
 | `app_controllers.py` | **最厚的一层**：`ScanController`（扫描链、标记刷新）、`FileOpsController`（文件操作链、撤销、报告、待处理队列、AI） |
 
-### core/（25 个模块）
+### core/（31 个模块，不含 `__init__.py`）
 
 | 分组 | 模块 | 职责 |
 |---|---|---|
 | 判定 | `analyzer` | 假无损三规则 + 六维评分（**冻结区**）；`ENGINE_VERSION` |
-| 扫描 | `scanner` | 递归枚举，排除 `_待清除` / `*_安全输出` / `.soniccheck` |
+| 扫描 | `scanner` | 递归枚举（含 `.m4p`），排除 `_待清除` / `*_安全输出` / `.soniccheck` |
+| | `sentinel` | 新歌哨兵：只读增量检测、缓存命中判定、新歌标记与快照（v2.2.0 B） |
+| | `drm` | DRM 合规识别：`.m4p` / MP4 加密采样项，只鉴定不解锁（v2.2.0 D） |
 | 状态库 | `library_db` | SQLite 五张表 + 迁移 + 损坏自愈 |
 | | `incremental` | 缓存命中判定、quick_hash、ResultItem 往返 |
 | | `journal` | append-only 记账、按批次撤销 |
-| | `marks` | 四类标记生成、决策记忆、队列 |
+| | `marks` | 六类标记生成、决策记忆、队列 |
 | 去重 | `deduper` | 三路并查（标签 / 内容签名 / 声纹）、隔离区计划 |
 | | `fingerprint` | chromaprint 采集、分片倒排比对 |
 | 文件操作 | `renamer` | 改名计划（支持 `stem_fn`）+ 统一执行器 |
+| | `tag_writer` | 标签写回（mutagen）+ 写前备份 + 写后校验 + 恢复（v2.2.0 A1） |
+| | `organizer` | 目录归整 + m3u8 歌单导出（v2.2.0 A2） |
 | | `tag_renamer` | 标签改名、文件名净化 |
 | | `playlist` | 歌单解析与复制 |
 | | `unlock` / `qqmusic_key` | 格式解锁、QQ 密钥（DPAPI） |
@@ -79,7 +83,8 @@ threads/   core/      models/        ← 调度 / 引擎 / 数据模型
 ### models/ 与 threads/
 
 - `models/result_item.py`：`ResultItem` —— 一行的全部数据（判定 + `detail` 原始结果 +
-  缓存键字段 `from_cache` / `file_size` / `file_mtime` / `quick_hash`）。
+  缓存键字段 `from_cache` / `file_size` / `file_mtime` / `quick_hash`）；
+  状态含 `done` / `error` / `cancelled` / `drm`（`STATUS_DRM`）。
 - `threads/scan_worker.py`：单文件 `QRunnable`；**命中缓存时零 ffmpeg**。
 - `threads/scan_manager.py`：独立 `QThreadPool` 调度、协作式取消、进度结算。
 
@@ -90,7 +95,9 @@ threads/   core/      models/        ← 调度 / 引擎 / 数据模型
 ```
 选择文件夹
   → _EnumWorker（后台枚举，避免万级曲库卡 UI）
-  → _on_files_enumerated：清空旧结果、灌入 pending 行
+  → _on_files_enumerated：清空旧结果；先 inspect_drm 分区
+       DRM → ResultItem(STATUS_DRM) 直接进结果表/内存（不进 analyzer、不调 ffmpeg）
+       普通音频 → 灌入 pending 行
   → _lookup_cache：逐文件查 tracks + decide()
        命中 → 缓存行交给 ScanWorker，直接重建 ResultItem
        未命中 → ScanWorker 跑 analyze_file
@@ -106,6 +113,15 @@ _pick_scope（选范围）→ build_*_plan（生成计划，不动文件）
   → execute_*_plan（逐条执行，单条失败不中断）
   → record_ops 落 journal（+ 缓存键同步）
   → UI 同步（表格行、汇总、还原按钮可用性）
+
+# 整理闭环（v2.2.0 A）：结果表「整理 ▾」
+  ├─ 写回标签：TagWriteDialog → build_write_plan → 预览 → execute_write_plan
+  │    （备份到 .soniccheck/tag_backups/batch_<id>/ → 临时副本写入校验 → 原子替换）
+  │    → record_tag_writes（journal tag_write，reason 带 post_sha256）
+  │    → refresh_track_cache（更新 tracks 键/meta，清空 content_hash）
+  ├─ 归整目录：输入模板 → build_organize_plan → 预览 → execute_organize_plan
+  │    → journal organize（撤销走反向移动 + 缓存键同步）
+  └─ 导出 m3u8：export_m3u8 → 不覆盖已有文件
 ```
 
 ### 撤销
@@ -143,7 +159,7 @@ on_ai(action) → 读配置（未配置只提示）
 | 位置 | 存什么 | 谁管 |
 |---|---|---|
 | **QSettings**（Windows 注册表） | 窗口几何、扫描参数、质量标记文本、最近文件夹、表格列宽 | `main_window.py` |
-| **`<曲库根>/.soniccheck/library.db`** | 分析缓存、变更日志、批次、标记、AI 结论 | `core/library_db.py` |
+| **`<曲库根>/.soniccheck/library.db`** | 分析缓存、变更日志、批次、标记、AI 结论；同目录另有 `tag_backups/`（写标签备份）与 `sentinel_snapshot.json`（新歌已见快照） | `core/library_db.py`、`core/tag_writer.py`、`core/sentinel.py` |
 | **`~/.soniccheck/`** | AI 配置（key 走 DPAPI）、QQ 密钥库、崩溃日志、CLI 日志 | `core/ai_config.py` 等 |
 
 曲库状态库**随曲库走**（换盘符 / 换机器仍有效）；`~/.soniccheck/` 是本机全局。
@@ -154,6 +170,8 @@ on_ai(action) → 读配置（未配置只提示）
 |---|---|
 | 判定口径冻结（只增不改），改口径须 `ENGINE_VERSION` 递增 + 新旧全字段比对 diff=0 | DEC-001 |
 | 标记 ≠ 删除；文件只进隔离区，可还原 | DEC-005、批 1 |
+| DRM 只鉴定不解锁、只提示合规渠道；新歌哨兵只读不自动改文件 | DEC-012、DEC-017 |
+| 写标签用 mutagen：写前备份、写后校验、撤销校验 `post_sha256`；目录归整不覆盖 | DEC-017 |
 | AI 只建议不执行，不进判定不进评分 | DEC-013 |
 | journal 只追加，撤销写反向记录（撤销的撤销 = 重做） | 批 0 |
 | 缓存键绑 `ENGINE_VERSION` 与 `analyze_seconds`，参数变了必须重算 | 批 0 |
@@ -167,6 +185,9 @@ on_ai(action) → 读配置（未配置只提示）
 | 扫描 / 缓存 | [STATE_LIBRARY.md](STATE_LIBRARY.md) |
 | 表结构 | [DATA_MODEL.md](DATA_MODEL.md)（改完递增 `SCHEMA_VERSION` + 写 `_migrate`） |
 | 标记 / 队列 / 隔离区 | [MARKS.md](MARKS.md) |
+| 标签写回 / 目录归整 / m3u8 | [TAG_ORGANIZE.md](TAG_ORGANIZE.md) |
+| 新歌哨兵 | [SENTINEL.md](SENTINEL.md) |
+| DRM 合规识别 | [DRM_DETECT.md](DRM_DETECT.md) |
 | 声纹 | [FINGERPRINT_CACHE.md](FINGERPRINT_CACHE.md) |
 | AI | [AI_ASSIST.md](AI_ASSIST.md) |
 | 表格 | `widgets/result_model.py`（Model/View）+ `dev/bench_table.py` 基准 |
@@ -175,9 +196,9 @@ on_ai(action) → 读配置（未配置只提示）
 ## 九、验证方式
 
 ```bash
-python tests/run_all.py              # 14 套件，必须全绿
-python dev/audit_slots_dynamic.py    # 40 个用户入口，必须无异常
-python dev/compare_new_vs_legacy.py  # 仅在动判定口径时（需 samples/）
+python tests/run_all.py              # 23 套件，必须全绿
+python dev/audit_slots_dynamic.py    # 47 个用户入口，必须无异常
+python dev/compare_new_vs_legacy.py  # 仅在动判定口径时（缺 samples/ 时自动合成样本）
 ```
 
 改动涉及性能时：`python dev/bench_table.py`（表格）、`python dev/bench_rc4.py`（解锁）。
