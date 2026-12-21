@@ -34,6 +34,7 @@ LOCAL_FILES = {
     'widgets/progress_bar.py': {'ProgressWidget'},
     'widgets/summary_bar.py': {'SummaryBar'},
     'widgets/result_model.py': {'ResultTableModel', 'ResultProxyModel'},
+    'widgets/suggestion_review_dialog.py': {'SuggestionReviewDialog'},
 }
 
 # 实例属性 → 本地类名（MainWindow/控制器里持有的组件）

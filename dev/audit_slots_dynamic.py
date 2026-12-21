@@ -130,6 +130,13 @@ def main():
         ("窗口", lambda: w.on_progress(1, 1)),
         ("窗口", lambda: w.on_scan_finished(False)),
         ("窗口", lambda: w.on_scan_finished(True)),
+        # v2.4：便携凭据提示检查 + 驾驶舱下钻请求（临时库已建，仅只读校验）
+        ("窗口", lambda: w._check_portable_ai_key()),
+        ("控制器", lambda: w.ops._apply_cockpit_request(
+            {"kind": "open_root", "root": str(d)})),
+        ("控制器", lambda: w.ops._apply_cockpit_request(
+            {"kind": "open_track", "root": str(d),
+             "rel_path": "missing.flac"})),
         ("窗口", w._refresh_summary),
         ("窗口", w._refresh_restore_enabled),
         ("窗口", w._update_safe_label),

@@ -48,6 +48,10 @@ from core.deduper import (CLEAR_DIR_NAME, build_clear_plan,
                           build_quarantine_plan, build_restore_plan,
                           execute_move_plan, find_duplicate_groups,
                           prune_restore_map, record_restore_map)
+from core.dupkeep_decisions import (adopt_suggestion, apply_overrides,
+                                    build_review_rows, build_suggestion,
+                                    ignore_suggestion, undo_suggestion,
+                                    validate_suggestion)
 from core.ffmpeg_locator import find_ffmpeg, find_ffprobe
 from core.fingerprint import (FINGERPRINT_VERSION, fingerprint_file,
                               fingerprint_matches)
@@ -67,7 +71,7 @@ from core.manifest import (ManifestError, load_snapshot, manifest_summary,
 from core.verifier import format_report, format_summary
 from core.marks import (DEFAULT_LOW_SCORE, STATUS_IGNORED, STATUS_KEEP,
                         build_marks, decide_marks, dismiss_marks_of, enrich,
-                        pending_marks, sync_marks)
+                        group_key_of, pending_marks, sync_marks)
 from core.organizer import (DEFAULT_TEMPLATE, build_organize_plan,
                             execute_organize_plan, export_m3u8,
                             validate_template)
@@ -94,6 +98,7 @@ from widgets.marks_dialog import MarksDialog
 from widgets.organize_dialog import OrganizePreviewDialog
 from widgets.rename_dialog import RenameDialog
 from widgets.settings_dialog import SettingsDialog
+from widgets.suggestion_review_dialog import SuggestionReviewDialog
 from widgets.tag_write_dialog import TagWriteDialog, TagWritePreviewDialog
 from widgets.unlock_dialog import UnlockDialog
 
@@ -589,6 +594,12 @@ class ScanController(QObject):
         mw = self.mw
         items = list(mw._results.values())
         groups = find_duplicate_groups(items) if with_groups else None
+        if groups:
+            # v2.4：把已采用的保留项决策套回当前组再生成标记
+            try:
+                apply_overrides(db, groups)
+            except sqlite3.Error as exc:
+                mw.log_panel.log_error(f"读取保留项决策失败: {exc}")
         threshold = float(mw._settings.value(
             "settings/low_score_threshold", DEFAULT_LOW_SCORE))
         marks = build_marks(items, db.root, groups=groups,
@@ -2238,37 +2249,67 @@ class FileOpsController(QObject):
         box.setDetailedText("\n\n".join(lines))
         box.exec()
 
-    # ---- 能力四：重复组保留建议（v2.3.0 E） ----
+    # ---- 能力四：重复组保留建议（v2.3.0 E；v2.4 复核/决策闭环） ----
+    def _dupkeep_groups(self, db) -> list:
+        """从当前已完成结果重算重复组，并套用已采用保留项决策"""
+        mw = self.mw
+        items = [i for i in mw._results.values() if i.status == STATUS_DONE]
+        groups = find_duplicate_groups(items)
+        if groups:
+            apply_overrides(db, groups)
+        return groups
+
+    @staticmethod
+    def _dupkeep_group_key(db, group) -> str:
+        rels = [to_rel(db.root, getattr(i, "filepath", ""))
+                for i in (getattr(group, "items", None) or [])]
+        return group_key_of(rels)
+
     def _ai_dupkeep(self, cfg, db) -> None:
-        """重复组 → 缓存过滤 → 预算确认 → 后台请求 → 校验 keep 是成员 → 展示仅建议"""
+        """重复组 → 缓存 v2 校验/旧缓存重算 → 预算确认 → 后台请求 → 复核
+
+        只发送组名+成员技术行；建议进入复核对话框，采用前二次确认；
+        不改任何文件、不自动改动保留项。
+        """
         mw = self.mw
         items = [i for i in mw._results.values() if i.status == STATUS_DONE]
         groups = find_duplicate_groups(items)
         if not groups:
             mw.log_panel.log("没有发现重复组，无需 AI 保留建议")
             return
+        try:
+            apply_overrides(db, groups)
+        except sqlite3.Error as exc:
+            mw.log_panel.log_error(f"读取保留项决策失败: {exc}")
+            return
 
         cached_suggestions: list = []
-        todo: list = []   # [(group, cache_key, member_filenames)]
+        todo: list = []   # [(group, cache_key)]
+        stale_cache = False
         for group in groups:
             key = dupkeep_cache_key(group)
-            hit = db.get_ai_cache(key)
-            payload = hit.get("payload") if hit else None
-            if isinstance(payload, dict) and payload.get("keep"):
-                cached_suggestions.append({
-                    "label": payload.get("label") or group.label,
-                    "keep": payload["keep"],
-                    "confidence": payload.get("confidence", 0),
-                    "reason": payload.get("reason", ""),
-                })
-                continue
-            members = {str(getattr(it, "filename", "") or "")
-                       for it in (group.items or [])}
-            todo.append((group, key, members))
+            try:
+                hit = db.get_ai_cache(key)
+            except sqlite3.Error as exc:
+                mw.log_panel.log_error(f"读取 AI 建议缓存失败: {exc}")
+                return
+            if hit is not None and hit.get("kind") == "dupkeep":
+                norm, _err = validate_suggestion(hit.get("payload"),
+                                                  group, db.root)
+                if norm is not None:
+                    norm["cache_key"] = str(hit.get("key") or key)
+                    norm["model"] = str(hit.get("model")
+                                        or norm.get("model") or "")
+                    cached_suggestions.append(norm)
+                    continue
+                stale_cache = True
+            elif hit is not None:
+                stale_cache = True
+            todo.append((group, key))
         if not todo:
             mw.log_panel.log(
                 f"重复组 {len(groups)} 组全部命中缓存，无需请求（省 token）")
-            self._show_dupkeep_suggestions(cached_suggestions)
+            self._show_dupkeep_suggestions(db, cached_suggestions)
             return
 
         batch_size = max(1, int(cfg.batch_size or 1))
@@ -2289,8 +2330,11 @@ class FileOpsController(QObject):
                 + (f"（另有 {len(cached_suggestions)} 组已命中缓存）"
                    if cached_suggestions else ""),
                 plan.describe()
-                + "\n\n只送组名+成员技术行；建议只展示，不改保留项、"
-                  "不移动/删除任何文件。"):
+                + "\n\n仅发送组名+成员技术行；回复进入建议复核，采用前二次确认；"
+                  "不改任何文件、不自动改动保留项。"):
+            if stale_cache:
+                mw.log_panel.log_error(
+                    "检测到旧版/失效建议缓存，需重新运行建议")
             return
         self._start_ai(
             cfg, batches,
@@ -2301,6 +2345,10 @@ class FileOpsController(QObject):
         mw = self.mw
 
         def _done(results: list) -> None:
+            if (getattr(mw, "_library", None) is not db
+                    or getattr(mw, "_current_folder", None) != db.root):
+                mw.log_panel.log("曲库已切换，丢弃过期 AI 建议")
+                return
             suggestions = list(cached_suggestions)
             ok_n = fail_n = 0
             for (ok, content, _usage), chunk in zip(results, meta):
@@ -2317,17 +2365,15 @@ class FileOpsController(QObject):
                 for idx, v in parsed.items():
                     if not (0 <= idx < len(chunk)):
                         continue
-                    group, key, members = chunk[idx]
+                    group, key = chunk[idx]
                     keep = v["keep"]
-                    if keep not in members:
+                    payload, perr = build_suggestion(
+                        group, db.root, keep, v["confidence"], v["reason"],
+                        cache_key=key, model=cfg.model)
+                    if payload is None:
                         mw.log_panel.log_error(
-                            f"AI 保留建议无效（不是该组成员，已忽略）：{keep}")
+                            f"AI 保留建议无效（{perr}，已忽略）：{keep}")
                         continue
-                    payload = {
-                        "label": group.label, "keep": keep,
-                        "confidence": v["confidence"], "reason": v["reason"],
-                        "members": sorted(m for m in members if m),
-                    }
                     try:
                         db.set_ai_cache(key, "dupkeep", cfg.model, payload)
                         ok_n += 1
@@ -2338,31 +2384,149 @@ class FileOpsController(QObject):
             mw.log_panel.log(
                 f"AI 重复组保留建议完成：新增 {ok_n} 组、缓存命中 "
                 f"{len(cached_suggestions)} 组、失败 {fail_n} 批"
-                "（仅建议，未改动保留项）")
-            self._show_dupkeep_suggestions(suggestions)
+                "（进入建议复核，未改动任何文件）")
+            self._show_dupkeep_suggestions(db, suggestions)
         return _done
 
-    def _show_dupkeep_suggestions(self, suggestions: list) -> None:
+    def _show_dupkeep_suggestions(self, db, suggestions: list) -> None:
+        """建议复核对话框：采用/忽略/撤销后原位刷新；关闭后只读状态库刷新表。"""
         mw = self.mw
+        suggestions = [dict(s) for s in (suggestions or [])
+                       if isinstance(s, dict)]
         if not suggestions:
             mw.log_panel.log("没有可展示的重复组保留建议")
             return
-        lines = []
+        try:
+            groups = self._dupkeep_groups(db)
+            rows = build_review_rows(db, suggestions, groups, db.root)
+        except sqlite3.Error as exc:
+            mw.log_panel.log_error(f"读取保留建议状态失败: {exc}")
+            return
+        if not rows:
+            mw.log_panel.log("没有可展示的重复组保留建议")
+            return
+
+        sug_by_key = {}
         for s in suggestions:
+            gk = str(s.get("group_key") or "")
+            if gk and gk not in sug_by_key:
+                sug_by_key[gk] = s
+        counts = {"adopt": 0, "ignore": 0, "undo": 0}
+        dialog = SuggestionReviewDialog(rows, mw)
+
+        def _warn(msg: str) -> None:
+            QMessageBox.warning(mw, "AI 重复组保留建议", msg)
+
+        def _current_groups():
+            return self._dupkeep_groups(db)
+
+        def _find_group(groups_now, gk):
+            for g in groups_now or []:
+                if self._dupkeep_group_key(db, g) == gk:
+                    return g
+            return None
+
+        def _refresh() -> None:
             try:
-                conf = float(s.get("confidence", 0) or 0)
-            except (TypeError, ValueError):
-                conf = 0.0
-            lines.append(
-                f"【{s.get('label', '')}】建议保留：{s.get('keep', '')}"
-                f"（置信度 {conf:.0%}）\n    {s.get('reason', '')}")
-        box = QMessageBox(mw)
-        box.setWindowTitle("AI 重复组保留建议")
-        box.setText(
-            f"AI 保留建议（{len(suggestions)} 组，仅建议，"
-            "不自动改动保留项、不移动/删除任何文件）：")
-        box.setDetailedText("\n\n".join(lines))
-        box.exec()
+                groups_now = _current_groups()
+                rows_now = build_review_rows(db, suggestions, groups_now,
+                                             db.root)
+            except sqlite3.Error as exc:
+                mw.log_panel.log_error(f"刷新复核行失败: {exc}")
+                return
+            dialog.set_rows(rows_now)
+
+        def _on_adopt(row: dict) -> None:
+            gk = str(row.get("group_key") or "")
+            sug = sug_by_key.get(gk)
+            try:
+                groups_now = _current_groups()
+            except sqlite3.Error as exc:
+                mw.log_panel.log_error(f"读取重复组失败: {exc}")
+                return
+            group = _find_group(groups_now, gk)
+            if group is None or sug is None:
+                _warn("重复组已变化，请重新运行建议")
+                _refresh()
+                return
+            text = (
+                f"重复组「{row.get('label') or group.label}」\n"
+                f"AI 建议保留：{row.get('keep_display') or ''}\n\n"
+                "只改保留项与待处理标记，不会移动、删除或改名任何文件。\n"
+                "确定采用该建议？")
+            ans = QMessageBox.question(
+                mw, "采用 AI 保留建议", text,
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if not (ans == QMessageBox.StandardButton.Yes or ans is True
+                    or ans == 16384):
+                return
+            try:
+                ok, msg = adopt_suggestion(db, group, sug, db.root)
+            except Exception as exc:
+                ok, msg = False, f"采用失败：{exc}"
+            if ok:
+                counts["adopt"] += 1
+                mw.log_panel.log(msg)
+            else:
+                mw.log_panel.log_error(msg)
+                _warn(msg)
+            _refresh()
+
+        def _on_ignore(row: dict) -> None:
+            gk = str(row.get("group_key") or "")
+            sug = sug_by_key.get(gk)
+            try:
+                groups_now = _current_groups()
+            except sqlite3.Error as exc:
+                mw.log_panel.log_error(f"读取重复组失败: {exc}")
+                return
+            group = _find_group(groups_now, gk)
+            if group is None:
+                _warn("重复组已变化，请重新运行建议")
+                _refresh()
+                return
+            try:
+                ok, msg = ignore_suggestion(db, gk, sug)
+            except Exception as exc:
+                ok, msg = False, f"忽略失败：{exc}"
+            if ok:
+                counts["ignore"] += 1
+                mw.log_panel.log(msg)
+            else:
+                mw.log_panel.log_error(msg)
+                _warn(msg)
+            _refresh()
+
+        def _on_undo(gk: str) -> None:
+            try:
+                ok, msg = undo_suggestion(db, gk)
+            except Exception as exc:
+                ok, msg = False, f"撤销失败：{exc}"
+            if ok:
+                counts["undo"] += 1
+                mw.log_panel.log(msg)
+            else:
+                mw.log_panel.log_error(msg)
+                QMessageBox.warning(mw, "撤销失败", msg)
+            _refresh()
+
+        dialog.adopt_requested.connect(_on_adopt)
+        dialog.ignore_requested.connect(_on_ignore)
+        dialog.undo_requested.connect(_on_undo)
+        try:
+            dialog.exec()
+        finally:
+            # 关闭后从状态库重读标记刷新主表（不调 refresh_marks，
+            # 避免按当前结果重算覆盖刚恢复的 marks_snapshot）
+            try:
+                mw.result_table.set_marks(enrich(db, db.list_marks()))
+            except sqlite3.Error as exc:
+                mw.log_panel.log_error(f"刷新标记显示失败: {exc}")
+            mw.log_panel.log(
+                f"重复组建议复核结束：采用 {counts['adopt']}、"
+                f"忽略 {counts['ignore']}、撤销 {counts['undo']}"
+                "（已按状态库刷新标记显示，未改动任何文件）")
 
     # ---- 能力五：多模态灰区裁决（频谱 PNG，v2.3.0 E） ----
     def _ai_multimodal(self, cfg, db) -> None:
