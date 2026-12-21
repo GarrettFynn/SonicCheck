@@ -1,9 +1,9 @@
-# AI 辅助：灰区裁决、命名建议、整库顾问（批 2）
+# AI 辅助：灰区裁决、命名建议、整库顾问与 AI 加餐（批 2 + v2.3.0 E）
 
 > 一句话：本地规则先结案，**只有规则拿不准的灰区才送 AI**；AI 只给建议，
 > 不执行、不进判定口径。
 > 代码位置：`core/ai_advisor.py`、`core/ai_client.py`、`core/ai_budget.py`、
-> `core/ai_config.py`、`core/dpapi.py`；接线在 `app_controllers.py`、
+> `core/ai_config.py`、`core/dpapi.py`、`core/spectrum_png.py`；接线在 `app_controllers.py`、
 > `widgets/settings_dialog.py`、`widgets/result_table.py`、`widgets/marks_dialog.py`。
 
 ## 一、目标与非目标
@@ -20,7 +20,8 @@
 - **AI 只建议不执行**：结论写缓存，不改文件、不改判定、不改评分
   （定位等同 `upscale_hint`，DEC-001 冻结口径零改动）；
 - 不做「让 AI 直接整理曲库」——那既贵又不可控；
-- 不把音频内容 / 完整频谱送给模型（只送结构化指标）。
+- 不把音频内容 / PCM 送给模型：文本能力只送结构化指标；多模态灰区裁决只额外送
+  由 256 点频谱概要渲染出的 PNG 图，不送音频本体。
 
 ## 二、省 token 的三道闸
 
@@ -64,12 +65,15 @@
 | 能力 | 缓存键 | 输入变了 |
 |---|---|---|
 | 灰区裁决 | `verdict:{rel_path}:{size}:{int(mtime)}` | 文件变了 → 重新问 |
+| 多模态灰区裁决（v2.3.0 E） | 复用 `verdict:...`（payload 标 `multimodal: True`） | 文件变了 → 重新问 |
 | 命名建议 | `naming:{rel_path}:{stem}` | 文件名变了 → 重新问 |
 | 整库顾问 | `brief:{统计摘要 JSON}` | 统计变了 → 重新问 |
+| 重复组保留建议（v2.3.0 E） | `dupkeep:{组签名 blake2b-16}`（组标签+成员技术字段） | 成员或指标变了 → 重新问 |
+| 自然语言查询（v2.3.0 E） | `query:{规范化查询句 blake2b-16}` | 查询句变了 → 重新问 |
 
 **实测**：二次裁决全部命中缓存，**零请求**。
 
-## 三、三项能力
+## 三、六项能力（批 2 三项 + v2.3.0 E 三项）
 
 ### 能力一：灰区音质裁决
 
@@ -107,6 +111,46 @@
 - 呈现：`QMessageBox` + `setDetailedText`（按优先级排序的行动清单）；
 - 缓存：统计摘要未变 → 直接用缓存，不重复请求。
 
+### 能力四：多模态灰区裁决（v2.3.0 E，菜单 `verdict_image`）
+
+- 范围：`split_grey(items)` 命中灰区且 `detail.spectrum` 非空的样本（无频谱的计数并跳过）；
+- 渲染：`core/spectrum_png.py:render_spectrum_png(spectrum_bytes, cliff_freq, cutoff_60db)`——
+  纯标准库 `zlib/struct` 编码 RGB PNG（512×256），深色背景、对数频率网格 20Hz–24kHz、
+  纵轴 -100..0dB；黄线 `(255,205,40)` 为 -60dB 截止、红线 `(255,70,70)` 为断崖频率；
+  空/坏字节串也返回合法 PNG；
+- 请求：`build_multimodal_verdict_messages(item, why, png_bytes)`——system 为
+  `_VERDICT_SYSTEM + 频谱图说明`；user content 为列表：
+  指标文本行 + `{"type":"image_url","image_url":{"url":"data:image/png;base64,..."}}`；
+- 解析复用 `parse_verdict_reply`；落库写 `ai_cache(kind='verdict')`，payload 标
+  `"multimodal": True` 与 `grey_reason`（队列「AI 建议」列可见）；
+- 需要支持图片输入的模型；模型不支持时 HTTP 错误经 `AIError` 记日志降级，其他功能照常。
+
+### 能力五：重复组保留建议（v2.3.0 E，菜单 `dupkeep`）
+
+- 请求：`build_duplicate_messages(groups)`——每组「组标签 + 成员数」，每成员一行紧凑技术行
+  （文件名/格式/采样率位深/截止/断崖/DR/相关/峰值/评分/本地判定）；
+- 要求模型只输出 `{"groups":[{"id":0,"keep":"文件名","confidence":0.0-1.0,"reason":"≤60字"}]}`；
+- 解析 `parse_duplicate_reply` → `{id: {keep, confidence, reason}}`（空 keep 跳过、
+  无可解析条目抛 `AIError`）；控制器再校验 `keep` 必须 ∈ 该组成员文件名集合，
+  否则忽略且不写缓存；
+- 缓存键 `dupkeep_cache_key(group)` 基于 `duplicate_signature`（label + 成员技术字段）；
+- 呈现：`QMessageBox` + `setDetailedText`，**只展示建议**——不自动改 `keep_override`、
+  不移动/删除任何文件；用户可据此自行去「待处理队列」决定。
+
+### 能力六：自然语言查询（v2.3.0 E，菜单 `query`）
+
+- 请求：`build_query_messages(query, hint)`——**只送查询句 + 字段说明，不送逐首数据**；
+- 模型只把自然语言翻译成结构化筛选条件：
+  `keyword / title / artist / album / format / is_fake / min_score / max_score /
+  dr_min / dr_max / cutoff_min / cutoff_max / duration_min / duration_max /
+  upscale_only / missing_tags / limit`；输出 `{"filters": {...}, "explain": "..."}`；
+- 解析 `parse_query_reply` 做类型清洗与范围 clamp（score 0..100、DR 0..60、
+  cutoff 0..24000、duration 0..86400、limit 1..500），未知字段丢弃；
+- 本地过滤 `apply_natural_query(items, filters)`：仅 `STATUS_DONE`，大小写不敏感子串匹配；
+  空/未知条件回全部 done；limit 默认 100 最大 500；
+- 缓存键 `query_cache_key(query)` 绑定规范化查询句（strip、折叠空白、小写）；
+- 呈现：`QMessageBox` 显示命中数、AI 理解说明与前 100 条清单；不改任何文件。
+
 ## 四、预算护栏（先算后花）
 
 `core/ai_budget.py`：
@@ -117,9 +161,12 @@
 | `plan_batches(count, batch_size)` | 切成批次 |
 | `plan_verdict_budget(items, batch_size, limit, system_tokens=400)` | 灰区裁决预算计划 |
 | `plan_text_budget(text, limit, reply_tokens=1200)` | 单次文本任务预算计划 |
+| `estimate_messages(messages)` | 估算整组 messages prompt token；兼容 content 列表（文本部分 `estimate_tokens+4`，每张图按 `ESTIMATE_IMAGE_TOKENS`） |
+| `plan_messages_budget(batches, limit, reply_tokens=0)` | 按真实 messages（可含图片）逐批估算预算（v2.3.0 E） |
 | `BudgetPlan.describe()` | 「将调用 N 次，估算约 M token（提示 X + 回复 Y），上限 Z」 |
 
-常量（**按实测校准**，P-025）：`ESTIMATE_PER_ITEM = 90`、`ESTIMATE_REPLY_PER_ITEM = 60`。
+常量（**按实测校准**，P-025）：`ESTIMATE_PER_ITEM = 90`、`ESTIMATE_REPLY_PER_ITEM = 60`、
+`ESTIMATE_IMAGE_TOKENS = 800`（多模态图片粗估，护栏宁高勿低）。
 
 流程：**预算计划 → 弹窗确认 → 超上限直接拒绝**（可在 AI 设置里调高上限）。
 估算宁可比实际略高（少送几条），但不能高出一个量级——早先按 150~250 token/条
@@ -129,7 +176,9 @@
 
 `core/ai_config.py` + `core/dpapi.py`：
 
-- 配置文件 `~/.soniccheck/ai_config.json`（core 层保持 Qt-free，不走 QSettings）；
+- 配置文件默认 `~/.soniccheck/ai_config.json`（core 层保持 Qt-free，不走 QSettings）；
+  便携模式下动态走 `<曲库根>/.soniccheck/config/ai_config.json`
+  （`core/user_paths.active_config_dir()`，见 [MULTI_LIBRARY.md](MULTI_LIBRARY.md)）；
 - **API key 经 Windows DPAPI 加密**后存 `api_key_encrypted` 字段
   ——仅当前 Windows 用户可解，**绝不进注册表、绝不明文落盘**；
 - 加密失败（DPAPI 不可用）→ `encrypt()` 返回 `None` → `save()` **不写 key 字段**
@@ -147,11 +196,15 @@ on_ai(action)
   → action == "settings" → 打开设置面板
   → load_ai()；未 ready → 只提示，不阻塞
   → _open_library()；库不可用 → 提示「结论无处缓存」，跳过
-  → 分派 verdict / naming / brief
-        → 预筛 / 范围 / 缓存过滤 → 预算计划 → 确认弹窗 → 超限拒绝
+  → 分派 verdict / verdict_image / naming / brief / dupkeep / query
+        → 预筛 / 范围 / 缓存过滤 → 预算计划（plan_*_budget / plan_messages_budget）
+        → 确认弹窗 → 超限拒绝
         → _AIWorker（后台 QRunnable）批量调用
         → 主线程解析 → 写 ai_cache → 呈现
 ```
+
+- AI 菜单项顺序：灰区音质裁决、多模态灰区裁决（频谱图）、文件名规范化建议、整库整理顾问、
+  分隔、重复组保留建议、自然语言查询…、分隔、AI 设置…；
 
 - **网络请求绝不在主线程**（`_AIWorker`）；单批失败不影响其他批次；
 - **降级**：AI 未配置 / 网络失败 / 回复无法解析 → 只写日志，工具照常可用；
@@ -169,6 +222,11 @@ on_ai(action)
 | 预算超限 | 拒绝执行并说明估算与上限 |
 | 状态库不可用 | 跳过（结论无处缓存） |
 | 模型返回「建议名」含非法字符 | `sanitize_filename()` 净化；净化后为空则跳过该条 |
+| 多模态模型不支持图片输入 | HTTP 错误经 `AIError` 记日志提示，其他 AI 功能照常 |
+| 重复组建议的 `keep` 不在成员文件名中 | 忽略该条且不写缓存（宁可不展示也不误指） |
+| 灰区样本没有频谱数据 | 跳过并计数提示；全部没有则不发请求 |
+| 自然语言查询无法解析/空查询 | 空查询直接返回；解析失败按 `AIError` 失败，不猜 |
+| 二次请求同一重复组 / 同一查询句 | 命中 `ai_cache` 直接展示，不再请求 |
 
 ## 八、改动指引
 
@@ -177,16 +235,19 @@ on_ai(action)
 | 灰区判据 | `core/ai_advisor.is_grey` + 常量；改完看 `tests/test_ai_core.py` 第 5 节 |
 | 提示词 | 系统提示词**固定**（利于 prompt caching）；改动要同步解析函数 |
 | 新增 AI 能力 | 复用 `_AIWorker` + 预算计划 + 缓存键；**必须**「只建议不执行」 |
-| 预算常量 | 按实测校准（P-025）；改完跑 `tests/test_ai_core.py` 第 4 节 |
+| 多模态请求 | 图片走 `data:image/png;base64,...`；`estimate_messages` 必须识别 content 列表，否则预算护栏失效 |
+| 预算常量 | 按实测校准（P-025）；改完跑 `tests/test_ai_core.py` 第 4 节与 `tests/test_ai_extra.py` |
 | 换协议（非 OpenAI 兼容） | `core/ai_client.chat`；保持 `AIError` 语义不变 |
 | 新增后台入口 | 巡检里登记 + monkeypatch 掉真实副作用（P-024） |
 
 ## 九、验证方式
 
 ```bash
-python tests/test_ai_core.py     # 57 项，全程不发网络请求
-python tests/run_all.py          # 14 套件
-python dev/audit_slots_dynamic.py   # 40 入口（含 3 个 AI 入口，已屏蔽真实配置）
+python tests/test_ai_core.py       # 57 项，全程不发网络请求
+python tests/test_ai_extra.py      # 49 项：频谱 PNG/保留建议/自然语言查询/多模态消息/预算（v2.3.0 E）
+python tests/test_ai_extra_ui.py   # 23 项：菜单与控制器接线（桩 _start_ai，无网络）
+python tests/run_all.py            # 27 套件
+python dev/audit_slots_dynamic.py  # 51 入口（含 6 个 AI 入口，已屏蔽真实配置）
 ```
 
 端到端（需 mock `app_controllers.chat`）：构造含明确样本与灰区样本的
@@ -196,5 +257,7 @@ python dev/audit_slots_dynamic.py   # 40 入口（含 3 个 AI 入口，已屏�
 ## 十、相关决策
 
 - DEC-013（AI 首批三项能力、只建议不执行、实施顺序）
+- DEC-017（C + E 排 v2.3.0）
+- DEC-018（v2.3.0 E 三项落地：重复组保留建议 / 自然语言查询 / 多模态灰区裁决）
 - DEC-001（判定口径冻结 → AI 结论不得进入判定与评分）
 - DEC-004 / DEC-005（命名建议走统一改名链、隔离区可还原）

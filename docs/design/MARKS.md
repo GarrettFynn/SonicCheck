@@ -169,8 +169,8 @@
 python tests/test_marks.py    # 32 项：生成口径、组标识、决策记忆、清理、迁移、隔离区计划
 python tests/test_sentinel.py # 20 项：新歌标记入队 / prune 保护 / dry-run / CLI
 python tests/test_drm.py      # 18 项：DRM 标记同步 / 清理 / 报告提示
-python tests/run_all.py       # 23 套件
-python dev/audit_slots_dynamic.py   # 47 入口（含 on_marks 入口）
+python tests/run_all.py       # 27 套件
+python dev/audit_slots_dynamic.py   # 51 入口（含 on_marks 入口）
 ```
 
 端到端（需 ffmpeg）：扫描 → 队列处置（保留 / 忽略 / 隔离区）→ 撤销回原位，

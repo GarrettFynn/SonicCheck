@@ -17,7 +17,8 @@
 | 重复与音质标记 | 六类标记（假无损 / 升频 / 低分 / 重复 / 新歌 / DRM 保护）统一进「待处理队列」，人工决定落库（决策记忆），标记 ≠ 删除 |
 | 声纹去重 | chromaprint 指纹（落库复用）+ 后台比对 + 分片降内存 |
 | 曲库管理 | 改名、标签改名、**标签写回（mutagen，写前备份可撤销）**、**目录归整**、**m3u8 歌单导出**、去重清除（隔离区可还原）、歌单导入、格式解锁、**新歌哨兵** |
-| AI 辅助 | 灰区音质裁决 / 文件名规范化 / 整库顾问（**只建议不执行**，自带 API） |
+| AI 辅助 | 灰区音质裁决 / 多模态频谱图裁决 / 文件名规范化 / 整库顾问 / 重复组保留建议 / 自然语言查询（**只建议不执行**，自带 API） |
+| 多曲库 / 便携 | 「曲库驾驶舱」多盘健康卡 + 跨库查歌；便携模式把设置 / AI 配置 / 多曲库注册表放进 `<曲库>/.soniccheck/config/`，随盘走 |
 | 合规识别 | DRM 检测（`.m4p` / MP4 `enca`+`sinf`）只鉴定 + 标记 + 合规渠道提示，不解锁 |
 | 导出 | CSV、HTML 证据报告、批次变更报告、m3u8 歌单 |
 
@@ -51,7 +52,7 @@ python dev/audit_slots_dynamic.py
 
 来自根 `AGENTS.md`，违反即回退：
 
-1. **提交前 `python tests/run_all.py` 全绿**（当前 23 个套件）。
+1. **提交前 `python tests/run_all.py` 全绿**（当前 27 个套件）。
 2. **触碰 `core/analyzer.py` 判定口径**（假无损三规则 / 六维评分公式）必须附
    `dev/compare_new_vs_legacy.py` 全字段比对 **diff=0**。口径冻结，只增不改
    （DEC-001）。改口径还要递增 `core/analyzer.py` 的 `ENGINE_VERSION`
@@ -80,10 +81,10 @@ main_window.py         主窗口：布局、信号接线、状态记忆、转发
 app_controllers.py     业务控制器（最厚的一层）：
                        ScanController   扫描链 + 标记刷新
                        FileOpsController 文件操作链 + 撤销/报告 + 待处理队列 + AI
-core/                  31 个模块，Qt-free
+core/                  35 个模块，Qt-free
   analyzer.py            判定引擎（口径冻结区）+ ENGINE_VERSION
   scanner.py             递归枚举（含 .m4p；排除 _待清除 / _安全输出 / .soniccheck）
-  library_db.py          SQLite 状态库：tracks/journal/batches/marks/ai_cache
+  library_db.py          SQLite 状态库：tracks/journal/batches/marks/ai_cache（含只读健康/查歌）
   incremental.py         增量判定（size+mtime → quick_hash 二次确认）
   journal.py             append-only 记账 + 按批次撤销
   marks.py               六类标记生成 + 决策记忆
@@ -94,9 +95,13 @@ core/                  31 个模块，Qt-free
   organizer.py           目录归整 + m3u8 歌单导出
   sentinel.py            新歌哨兵（只读增量检测 + 快照 + 新歌标记）
   drm.py                 DRM 合规识别（只鉴定不解锁）
-  ai_advisor.py          灰区预筛 + 三项能力的请求/解析
+  user_paths.py          配置目录 / 便携模式（指针、复制配置、失效回退）
+  library_registry.py    多曲库注册表 libraries.json
+  cockpit.py             多曲库健康卡聚合 + 跨库查歌
+  ai_advisor.py          灰区预筛 + 六项能力的请求/解析
+  spectrum_png.py        频谱概要 PNG 渲染（纯标准库，多模态裁决用）
   ai_client.py           OpenAI 兼容客户端（标准库 urllib）
-  ai_budget.py           token 估算 + 预算护栏
+  ai_budget.py           token 估算（含图片）+ 预算护栏
   ai_config.py / dpapi.py 配置与凭据加密
   change_report.py       批次变更报告（MD/CSV/HTML）
   其余：playlist / unlock / qqmusic_key / tag_renamer / html_report /
@@ -105,10 +110,10 @@ core/                  31 个模块，Qt-free
 models/result_item.py  ResultItem（分析结果 + 缓存键字段；含 STATUS_DRM）
 threads/               scan_worker.py（QRunnable，命中缓存零 ffmpeg）
                        scan_manager.py（QThreadPool 调度 + 协作式取消）
-widgets/               19 个组件（+ __init__.py）：result_table / result_model（Model/View）、
-                       tag_write_dialog、organize_dialog、marks_dialog、settings_dialog、
-                       rename_dialog、compare_dialog 等
-tests/                 23 套件（test_*.py，自动发现）
+widgets/               20 个组件（+ __init__.py）：result_table / result_model（Model/View）、
+                       cockpit_dialog、tag_write_dialog、organize_dialog、marks_dialog、
+                       settings_dialog、rename_dialog、compare_dialog 等
+tests/                 27 套件（test_*.py，自动发现）
 dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现，供口径比对）
 ```
 
@@ -120,27 +125,29 @@ dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现�
    └─ 普通音频 → ScanController._lookup_cache 查 tracks
         ├─ 命中 → ScanWorker 用缓存行重建 ResultItem（零 ffmpeg）
         └─ 未命中 → analyze_file → on_file_done → 写回 tracks
-扫描结束 → refresh_marks（文件级标记，O(n)）→ 标记列
+扫描结束 → refresh_marks（文件级标记，O(n)）→ 登记多曲库注册表
 整理 ▾ → 写回标签 / 归整目录 / 导出 m3u8 / 新歌哨兵（立即检查或 5 分钟轮询）
+顶栏「曲库驾驶舱」→ 多盘健康卡 / 跨库查歌 / 便携模式开关
 打开「待处理队列」→ 顺带算重复组 → 人工处置 → 决定落库 / 移入隔离区（journal）
 ```
 
 ## 五、当前状态（2026-12-21）
 
+- **本地已完成、待发版**：**v2.3.0**（「多库驾驶舱 + AI 加餐」，批 6）——C 多曲库/介质驾驶舱 +
+  便携模式、E AI 加餐（重复组保留建议 / 自然语言查询 / 多模态灰区裁决）；`APP_VERSION` = `2.3.0`；
+  本地 main 最新代码提交 `74a464a` + 收尾文档提交；**未推送、未打 tag、未发版**（等用户批准）；
+  发布说明草稿见 [release/release_notes_v2.3.0.md](../release/release_notes_v2.3.0.md)
 - **已发布**：**v2.2.0**（2026-12-21「把整理写进文件」，批 5）——A 标签写回（mutagen）+
-  目录归整 + m3u8、B 新歌哨兵、D DRM 合规识别、小修包（CLI stdout 容错 / 歌单口径 B /
-  compare 合成样本）；`APP_VERSION` = `2.2.0`；GitHub Release 已 Publish（id `490961484`，
-  资产 `SonicCheck_v2.2.0_win64.zip`，177,358,664 bytes，SHA256 `0993da71…7d47b2`）；
-  origin / github 的 main 与 tag `v2.2.0` 已同步，Gitee 按拍板暂缓
-  （发布说明见 [release/release_notes_v2.2.0.md](../release/release_notes_v2.2.0.md)）
+  目录归整 + m3u8、B 新歌哨兵、D DRM 合规识别、小修包；GitHub Release 已 Publish（id `490961484`，
+  资产 `SonicCheck_v2.2.0_win64.zip`，177,358,664 bytes）；Gitee 按拍板暂缓
 - **上一版**：**v2.1.1**（2026-12-21 热修）——清掉 v2.0.2 遗留 4 条缺陷，含 v2.1.0
   全部内容（批 0~3）；GitHub Release 已 Publish
-- **已归档任务书**：批 5 → [tasks/archive/TASK_批5_v2.2整理闭环.md](../tasks/archive/TASK_批5_v2.2整理闭环.md)；
+- **已归档任务书**：批 6 → [tasks/archive/TASK_批6_v2.3多库与AI加餐.md](../tasks/archive/TASK_批6_v2.3多库与AI加餐.md)；
+  批 5 → [tasks/archive/TASK_批5_v2.2整理闭环.md](../tasks/archive/TASK_批5_v2.2整理闭环.md)；
   批 4 → [tasks/archive/TASK_批4_缺陷清理.md](../tasks/archive/TASK_批4_缺陷清理.md)；
   批 3 → [tasks/archive/TASK_批3_传输闭环.md](../tasks/archive/TASK_批3_传输闭环.md)
-- **下一个方向**：v2.3.0 候选（C 多曲库/介质驾驶舱 + 便携模式、E AI 加餐）等用户拍板，
-  见 [tasks/ROADMAP_v2.1.md](../tasks/ROADMAP_v2.1.md) §四；DEC-012（DRM 检测）已随
-  DEC-017 在 v2.2.0 落地
+- **下一个动作**：v2.3.0 发版需用户批准（push / tag / 打包 / GitHub Release，另走发版流程）；
+  Gitee 端继续暂缓
 
 ## 六、接手第一天的建议动作
 
@@ -149,8 +156,8 @@ dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现�
 3. 跑一遍 `python tests/run_all.py` 与 `python dev/audit_slots_dynamic.py`，
    确认基线全绿（不绿说明环境有问题，先别改代码）；
 4. 读 [project-memory/dev/pitfalls.md](../project-memory/dev/pitfalls.md)
-   ——25 条踩过的坑，能省你半天；
-5. 从 [tasks/ROADMAP_v2.1.md](../tasks/ROADMAP_v2.1.md) §四 / 待拍板方向挑下一个任务，
+   ——踩过的坑（P-001~P-028），能省你半天；
+5. 从 [tasks/ROADMAP_v2.1.md](../tasks/ROADMAP_v2.1.md) 查已完成批次与待批准事项，
    按任务书的「分步实施」与「验收标准」做。
 
 ## 七、常见坑速查

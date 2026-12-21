@@ -128,6 +128,6 @@ find_audio_files(root)（含 .m4p）
 ```bash
 & 'C:/Program Files/Python311/python.exe' tests/test_drm.py      # 18 项
 & 'C:/Program Files/Python311/python.exe' tests/test_v22_ui.py   # 22 项（含 DRM 扫描接线）
-& 'C:/Program Files/Python311/python.exe' tests/run_all.py       # 23 套件全绿
+& 'C:/Program Files/Python311/python.exe' tests/run_all.py       # 27 套件全绿
 & 'C:/Program Files/Python311/python.exe' dev/audit_slots_dynamic.py
 ```

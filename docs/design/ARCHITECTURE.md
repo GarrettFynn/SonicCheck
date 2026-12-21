@@ -55,7 +55,7 @@ threads/   core/      models/        ← 调度 / 引擎 / 数据模型
 | `main_window.py` | 三栏布局、信号接线、QSettings 状态记忆、方法转发、`APP_VERSION` |
 | `app_controllers.py` | **最厚的一层**：`ScanController`（扫描链、标记刷新）、`FileOpsController`（文件操作链、撤销、报告、待处理队列、AI） |
 
-### core/（31 个模块，不含 `__init__.py`）
+### core/（35 个模块，不含 `__init__.py`）
 
 | 分组 | 模块 | 职责 |
 |---|---|---|
@@ -63,10 +63,13 @@ threads/   core/      models/        ← 调度 / 引擎 / 数据模型
 | 扫描 | `scanner` | 递归枚举（含 `.m4p`），排除 `_待清除` / `*_安全输出` / `.soniccheck` |
 | | `sentinel` | 新歌哨兵：只读增量检测、缓存命中判定、新歌标记与快照（v2.2.0 B） |
 | | `drm` | DRM 合规识别：`.m4p` / MP4 加密采样项，只鉴定不解锁（v2.2.0 D） |
-| 状态库 | `library_db` | SQLite 五张表 + 迁移 + 损坏自愈 |
+| 状态库 | `library_db` | SQLite 五张表 + 迁移 + 损坏自愈；只读健康卡与跨库查歌（v2.3.0 C） |
 | | `incremental` | 缓存命中判定、quick_hash、ResultItem 往返 |
 | | `journal` | append-only 记账、按批次撤销 |
 | | `marks` | 六类标记生成、决策记忆、队列 |
+| 多曲库 / 便携（v2.3.0 C） | `user_paths` | 配置目录解析、`SONICCHECK_CONFIG_DIR` 隔离、便携模式启用/关闭与指针 |
+| | `library_registry` | `libraries.json` 多曲库注册表（原子写、坏 JSON 当空表） |
+| | `cockpit` | 健康卡聚合、跨库查歌（只读、离线/损坏不抛错） |
 | 去重 | `deduper` | 三路并查（标签 / 内容签名 / 声纹）、隔离区计划 |
 | | `fingerprint` | chromaprint 采集、分片倒排比对 |
 | 文件操作 | `renamer` | 改名计划（支持 `stem_fn`）+ 统一执行器 |
@@ -75,8 +78,9 @@ threads/   core/      models/        ← 调度 / 引擎 / 数据模型
 | | `tag_renamer` | 标签改名、文件名净化 |
 | | `playlist` | 歌单解析与复制 |
 | | `unlock` / `qqmusic_key` | 格式解锁、QQ 密钥（DPAPI） |
-| AI | `ai_advisor` | 灰区预筛、指标行、三项能力的请求/解析 |
-| | `ai_client` / `ai_budget` / `ai_config` / `dpapi` | 客户端、预算护栏、配置、凭据加密 |
+| AI | `ai_advisor` | 灰区预筛、指标行、六项能力的请求/解析（v2.3.0 E 新增三项） |
+| | `spectrum_png` | 频谱概要 PNG 渲染（纯标准库 zlib/struct，多模态裁决用，v2.3.0 E） |
+| | `ai_client` / `ai_budget` / `ai_config` / `dpapi` | 客户端、预算护栏（含图片 token）、配置、凭据加密 |
 | 导出 | `csv_exporter` / `html_report` / `change_report` | CSV、HTML 证据报告、批次变更报告 |
 | 杂项 | `quality_marks` / `ffmpeg_locator` / `fsutil` / `update_check` | 质量标记文本、ffmpeg 定位、歌词伴随、更新检查 |
 
@@ -103,7 +107,7 @@ threads/   core/      models/        ← 调度 / 引擎 / 数据模型
        未命中 → ScanWorker 跑 analyze_file
   → on_file_done（主线程）：新结果 upsert_track
   → on_scan_finished：end_batch + refresh_marks（文件级标记，O(n)）
-```
+       + register_library（有状态库时自动登记多曲库注册表，失败静默；v2.3.0 C）
 
 ### 文件操作（改名 / 去重 / 隔离区）
 
@@ -132,13 +136,25 @@ last_undoable_batch → build_undo_plan（倒序，冲突跳过）
   → 补回 .restore_map.json（若撤销的是「还原清除」）
 ```
 
-### AI
+### 多曲库 / 驾驶舱（v2.3.0 C）
+
+```
+扫描完成（有状态库）→ register_library → libraries.json（active_config_dir）
+顶栏「曲库驾驶舱」→ CockpitDialog（纯视图）
+  ├─ 刷新 → collect_cockpit → 各库只读 read_health → 健康卡表
+  ├─ 登记当前 / 移除所选 / 打开所选 → library_registry / touch_library / set_folder
+  ├─ 跨库查歌 → query_across_libraries → LibraryDB.read_search（只读 URI）
+  └─ 便携模式开关 → MainWindow.apply_portable_mode → enable/disable_portable
+       + QSettings 在注册表 ↔ <曲库>/.soniccheck/config/settings.ini 间迁移
+```
+
+### AI（v2.3.0 E 扩展）
 
 ```
 on_ai(action) → 读配置（未配置只提示）
-  → 灰区预筛 / 范围选择 → 缓存过滤 → 预算计划
+  → 灰区预筛 / 范围选择 / 重复组分组 / 查询输入 → 缓存过滤 → 预算计划
   → 预览确认（超上限拒绝）→ _AIWorker 后台批量
-  → 主线程解析 → 写 ai_cache → 展示（队列 AI 列 / 对话框 / 改名计划）
+  → 主线程解析 → 写 ai_cache → 展示（队列 AI 列 / 对话框 / 改名计划 / 查询清单）
 ```
 
 ## 五、线程模型
@@ -158,11 +174,12 @@ on_ai(action) → 读配置（未配置只提示）
 
 | 位置 | 存什么 | 谁管 |
 |---|---|---|
-| **QSettings**（Windows 注册表） | 窗口几何、扫描参数、质量标记文本、最近文件夹、表格列宽 | `main_window.py` |
-| **`<曲库根>/.soniccheck/library.db`** | 分析缓存、变更日志、批次、标记、AI 结论；同目录另有 `tag_backups/`（写标签备份）与 `sentinel_snapshot.json`（新歌已见快照） | `core/library_db.py`、`core/tag_writer.py`、`core/sentinel.py` |
-| **`~/.soniccheck/`** | AI 配置（key 走 DPAPI）、QQ 密钥库、崩溃日志、CLI 日志 | `core/ai_config.py` 等 |
+| **QSettings**（Windows 注册表；便携模式为 `<曲库>/.soniccheck/config/settings.ini`） | 窗口几何、扫描参数、质量标记文本、最近文件夹、表格列宽 | `main_window.py` |
+| **`<曲库根>/.soniccheck/library.db`** | 分析缓存、变更日志、批次、标记、AI 结论；同目录另有 `tag_backups/`（写标签备份）、`sentinel_snapshot.json`（新歌已见快照）、便携模式下的 `config/`（v2.3.0 C） | `core/library_db.py`、`core/tag_writer.py`、`core/sentinel.py`、`core/user_paths.py` |
+| **`~/.soniccheck/`** | AI 配置（key 走 DPAPI）、QQ 密钥库、崩溃日志、CLI 日志、多曲库注册表 `libraries.json`、便携指针 `portable_root.txt`（便携模式下 AI 配置/注册表迁到 `<曲库>/.../config/`） | `core/ai_config.py`、`core/library_registry.py`、`core/user_paths.py` 等 |
 
-曲库状态库**随曲库走**（换盘符 / 换机器仍有效）；`~/.soniccheck/` 是本机全局。
+曲库状态库与便携配置**随曲库走**（换盘符 / 换机器仍有效）；`~/.soniccheck/` 是本机全局。
+`SONICCHECK_CONFIG_DIR` 可整体替换本机配置目录（测试/巡检隔离）。
 
 ## 七、关键决策与约束
 
@@ -173,6 +190,7 @@ on_ai(action) → 读配置（未配置只提示）
 | DRM 只鉴定不解锁、只提示合规渠道；新歌哨兵只读不自动改文件 | DEC-012、DEC-017 |
 | 写标签用 mutagen：写前备份、写后校验、撤销校验 `post_sha256`；目录归整不覆盖 | DEC-017 |
 | AI 只建议不执行，不进判定不进评分 | DEC-013 |
+| 多曲库只读统计、不合并状态库；便携模式只写配置目录与指针，不动音频 | DEC-018、[MULTI_LIBRARY.md](MULTI_LIBRARY.md) |
 | journal 只追加，撤销写反向记录（撤销的撤销 = 重做） | 批 0 |
 | 缓存键绑 `ENGINE_VERSION` 与 `analyze_seconds`，参数变了必须重算 | 批 0 |
 | 路径一律存相对曲库根（tracks）/ 绝对（journal）；跨层传路径统一 `resolve()` | 批 0、P-021 |
@@ -188,6 +206,7 @@ on_ai(action) → 读配置（未配置只提示）
 | 标签写回 / 目录归整 / m3u8 | [TAG_ORGANIZE.md](TAG_ORGANIZE.md) |
 | 新歌哨兵 | [SENTINEL.md](SENTINEL.md) |
 | DRM 合规识别 | [DRM_DETECT.md](DRM_DETECT.md) |
+| 多曲库 / 驾驶舱 / 便携模式 | [MULTI_LIBRARY.md](MULTI_LIBRARY.md) |
 | 声纹 | [FINGERPRINT_CACHE.md](FINGERPRINT_CACHE.md) |
 | AI | [AI_ASSIST.md](AI_ASSIST.md) |
 | 表格 | `widgets/result_model.py`（Model/View）+ `dev/bench_table.py` 基准 |
@@ -196,8 +215,8 @@ on_ai(action) → 读配置（未配置只提示）
 ## 九、验证方式
 
 ```bash
-python tests/run_all.py              # 23 套件，必须全绿
-python dev/audit_slots_dynamic.py    # 47 个用户入口，必须无异常
+python tests/run_all.py              # 27 套件，必须全绿
+python dev/audit_slots_dynamic.py    # 51 个用户入口，必须无异常
 python dev/compare_new_vs_legacy.py  # 仅在动判定口径时（缺 samples/ 时自动合成样本）
 ```
 

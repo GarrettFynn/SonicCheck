@@ -16,15 +16,15 @@
 | 1 | [启动指令.md](启动指令.md) | 粘贴给模型的第一条消息 | —（是给模型的） |
 | 2 | [M3.1_工作指导.md](M3.1_工作指导.md) | 怎么工作：红线、工作循环、何时停下来问 | ✅ |
 | 3 | [项目开发指导.md](项目开发指导.md) | 本项目怎么开发：环境、分层、验证、排查 | ✅ |
-| 4 | [任务书_批5.md](任务书_批5.md) | 批 5 任务简报（**已完成并随 v2.2.0 发布**；权威任务书已归档 `../tasks/archive/`） | 参考 |
+| 4 | [任务书_批6.md](任务书_批6.md) | 批 6 任务简报（**本地已完成，待发版**；权威任务书已归档 `../tasks/archive/`） | 参考 |
 | 5 | `../guide/ONBOARDING.md` | 项目全景与门禁（更完整版） | 推荐 |
-| 6 | `../design/*.md` | 改代码前按需查的设计书（新增 `TAG_ORGANIZE.md` / `SENTINEL.md` / `DRM_DETECT.md`） | 按需 |
+| 6 | `../design/*.md` | 改代码前按需查的设计书（新增 `MULTI_LIBRARY.md`、`TAG_ORGANIZE.md` / `SENTINEL.md` / `DRM_DETECT.md`） | 按需 |
 
 ## 三、⚠️ 记忆文档不在 main 上（必须随交接单独提供）
 
 `docs/INDEX.md` 与 `docs/project-memory/` 被 `.git/info/exclude` 排除，
 **不在任何远端 main 分支上**（按 DEC-009 走 internal 非公开通道）。
-而交接包与启动指令要求必读 `docs/project-memory/dev/pitfalls.md`（25 条坑）
+而交接包与启动指令要求必读 `docs/project-memory/dev/pitfalls.md`（P-001~P-028）
 与 `product/decisions.md`（决策依据）。
 
 **交接时必须额外提供**（直接拷贝目录，不走 git）：
@@ -37,16 +37,18 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 若只 clone main，新模型会**读不到这些文件**——启动指令里已写明「找不到就
 停下来问」，不要让它瞎猜。
 
-> 另注：`internal` 分支上的记忆文档**已同步到 2026-12-21**（含 DEC-013~017、P-017~P-027
-> 与当日会话），但仍以**本地工作区**版本为准。
+> 另注：`internal` 分支上的记忆文档**已同步到 2026-12-21（含批 5 / v2.2.0 发版）**；
+> 批 6（v2.3.0）本地收尾的会话 14 / DEC-018 / P-028 已写入本地工作区，待下次 internal 同步。
+> 若两处不一致，以**本地工作区**版本为准。
 
 ## 四、与主文档体系的关系
 
 - 本目录是**交接专用**，不重复维护内容：需要细节时一律指向 `docs/` 权威文档；
-- 任务书的权威源是 `../tasks/archive/TASK_批5_v2.2整理闭环.md`（批 5 已完成并随 v2.2.0 发布），
-  本目录只放简报；批 4 → `../tasks/archive/TASK_批4_缺陷清理.md`；
+- 任务书的权威源是 `../tasks/archive/TASK_批6_v2.3多库与AI加餐.md`（批 6 本地已完成、待发版），
+  本目录只放简报；批 5 → `../tasks/archive/TASK_批5_v2.2整理闭环.md`；
+  批 4 → `../tasks/archive/TASK_批4_缺陷清理.md`；
   批 3 → `../tasks/archive/TASK_批3_传输闭环.md`；
-- 设计书描述**当前代码事实**（截至 2026-12-21，v2.2.0 已发布）；
+- 设计书描述**当前代码事实**（截至 2026-12-21，批 6 本地收尾，`APP_VERSION=2.3.0`，待发版）；
   代码变了以源码为准，文档可能滞后——**发现不一致时以代码为准，并顺手修文档**。
 
 ## 四、交接时的项目状态
@@ -54,12 +56,11 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | 项 | 状态 |
 |---|---|
 | 已发布版本 | **v2.2.0**（2026-12-21 GitHub Release 已 Publish，资产 `SonicCheck_v2.2.0_win64.zip`，177,358,664 bytes） |
-| 本地主线版本 | **v2.2.0**（`main_window.py` 的 `APP_VERSION` = `2.2.0`，已发布） |
-| 本版内容 | 批 5「把整理写进文件」：标签写回（mutagen）+ 目录归整 + m3u8、新歌哨兵、DRM 合规识别、小修包 |
-| 推送状态 | origin / github 的 main 与 tag `v2.2.0` 已同步（`5d2d7e6`）；gitee 按拍板暂缓 |
+| 本地主线版本 | **v2.3.0**（`main_window.py` 的 `APP_VERSION` = `2.3.0`，**本地完成待发版**；最新代码提交 `74a464a` + 收尾文档提交） |
+| 本版内容 | 批 6「多库驾驶舱 + AI 加餐」：C 多曲库健康卡 / 跨库查歌 / 便携模式；E 重复组保留建议 / 自然语言查询 / 多模态灰区裁决 |
+| 推送状态 | origin / github 的 main 与 tag `v2.2.0` 已同步；**批 6 未推送、未打 tag、未发版**；gitee 按拍板暂缓 |
 | GitHub Release（v2.2.0） | ✅ 已发布（id `490961484`，2026-12-21T09:29:05Z；资产 SHA256 `0993da71…7d47b2` 与本地一致；`v2.2.0-ci` 草稿独立保留） |
-| Gitee 发行版 | **暂缓**（v2.1.0 未补发、v2.1.1 暂缓、v2.2.0 本轮只处理 GitHub 端） |
-| 下一个任务 | 无在办批次——候选 v2.3.0（C 多曲库/便携 + E AI 加餐）等用户拍板 |
-| 待拍板 | v2.3.0 范围（C 多曲库/便携 + E AI 加餐） |
+| Gitee 发行版 | **暂缓**（v2.1.0 未补发、v2.1.1 / v2.2.0 / v2.3.0 本轮暂缓） |
+| 下一个任务 | v2.3.0 发版流程待用户批准（push / tag / 打包 / GitHub Release）；Gitee 待后续拍板 |
 
 代码事实以 `git log` 与源码为准。

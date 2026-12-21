@@ -158,5 +158,5 @@
 & 'C:/Program Files/Python311/python.exe' tests/test_organizer.py    # 33 项
 & 'C:/Program Files/Python311/python.exe' tests/test_journal_undo.py # 20 项
 & 'C:/Program Files/Python311/python.exe' tests/test_v22_ui.py       # 22 项（含整理 UI/DRM）
-& 'C:/Program Files/Python311/python.exe' tests/run_all.py           # 23 套件全绿
+& 'C:/Program Files/Python311/python.exe' tests/run_all.py           # 27 套件全绿
 ```

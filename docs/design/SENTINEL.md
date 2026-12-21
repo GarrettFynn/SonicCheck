@@ -123,6 +123,6 @@ CLI 入口在 `main.py` 的 `cli_modes` 中登记，与 `--scan` / 其他模式�
 ```bash
 & 'C:/Program Files/Python311/python.exe' tests/test_sentinel.py    # 20 项
 & 'C:/Program Files/Python311/python.exe' tests/test_marks.py       # 32 项（含 prune 保护）
-& 'C:/Program Files/Python311/python.exe' tests/run_all.py          # 23 套件全绿
+& 'C:/Program Files/Python311/python.exe' tests/run_all.py          # 27 套件全绿
 & 'C:/Program Files/Python311/python.exe' dev/audit_slots_dynamic.py
 ```

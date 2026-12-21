@@ -27,7 +27,20 @@
 <曲库根>/.soniccheck/library.db.corrupt-<时间戳>   # 坏库隔离留存
 <曲库根>/.soniccheck/tag_backups/batch_<id>/<相对路径>  # 写标签前的原件备份（v2.2.0 A1）
 <曲库根>/.soniccheck/sentinel_snapshot.json           # 新歌哨兵已见快照（v2.2.0 B）
+<曲库根>/.soniccheck/config/                          # 便携模式配置（v2.3.0 C）
+├── portable.json                                  # 便携 marker（version/root）
+├── settings.ini                                   # QSettings（IniFormat）
+├── ai_config.json                                 # AI 配置（key 仍走 DPAPI）
+└── libraries.json                                 # 多曲库注册表（独立 JSON，不进 library.db）
+
+~/.soniccheck/ai_config.json                         # 本机 AI 配置（非便携时生效）
+~/.soniccheck/libraries.json                         # 本机多曲库注册表（非便携时生效）
+~/.soniccheck/portable_root.txt                      # 便携指针（本机唯一残留；拔盘失效自动退回）
+~/.soniccheck/settings.ini                           # 便携时的 QSettings 目标（非便携走注册表）
 ```
+
+> 多曲库注册表与便携配置目录见 [MULTI_LIBRARY.md](MULTI_LIBRARY.md)；它们是独立 JSON/INI 文件，
+> **不改状态库 schema**（`SCHEMA_VERSION` 仍为 5）。
 
 - **WAL + `synchronous=NORMAL`**：扫描时逐条 upsert 也要够快；崩溃最多丢最后几条
   缓存记录（可重算），不影响判定口径。
@@ -136,7 +149,7 @@
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `key` | TEXT PK | 绑定输入版本（见下） |
-| `kind` | TEXT | `verdict` / `naming` / `brief` |
+| `kind` | TEXT | `verdict` / `naming` / `brief` / `dupkeep` / `query`（v2.3.0 E 复用文本列，不改 schema） |
 | `model` | TEXT | 产出该结论的模型（换模型可据此判断是否重问） |
 | `payload` | TEXT | JSON 结论 |
 | `created` | TEXT | |
@@ -146,13 +159,16 @@
 | 能力 | 键 | 输入变了会怎样 |
 |---|---|---|
 | 灰区裁决 | `verdict:{rel_path}:{size}:{int(mtime)}` | 文件变了 → 键变 → 重新问 |
+| 多模态灰区裁决 | 复用 `verdict:...`（payload 标 `multimodal: True`、`grey_reason`） | 文件变了 → 重新问 |
 | 命名建议 | `naming:{rel_path}:{stem}` | 文件名变了 → 重新问 |
 | 整库顾问 | `brief:{统计摘要 JSON}` | 统计变了 → 重新问 |
+| 重复组保留建议（v2.3.0 E） | `dupkeep:{组签名 blake2b-16}` | 组标签或成员技术字段变了 → 重新问 |
+| 自然语言查询（v2.3.0 E） | `query:{规范化查询句 blake2b-16}` | 查询句变了 → 重新问 |
 
 ## 四、迁移规则
 
-`SCHEMA_VERSION` 当前为 **5**（v2.2.0 未改动 schema——新增的标记 kind 与 journal action
-均为既有文本列取值），演进历史：
+`SCHEMA_VERSION` 当前为 **5**（v2.2.0 与 v2.3.0 均未改动 schema——新增的标记 kind、
+journal action、`ai_cache.kind` 均为既有文本列取值；多曲库注册表/便携配置为独立 JSON/INI），演进历史：
 
 | 版本 | 变更 |
 |---|---|
@@ -188,6 +204,8 @@
 | 需求 | 方法 |
 |---|---|
 | 查缓存 | `get_track(rel)` / `count_tracks()` / `list_tracks()` |
+| 多库只读健康卡（v2.3.0 C） | `LibraryDB.read_health(root)`（只读 URI 连接，不建库、不改文件） |
+| 跨库查歌（v2.3.0 C） | `LibraryDB.search_tracks(query, limit)` / `LibraryDB.read_search(root, query, limit)` |
 | 写缓存 | `upsert_track(...)`；仅刷新时间 `touch_track(rel, mtime)` |
 | 改名后同步缓存键 | `rename_track(old_rel, new_rel)`（由 `journal.sync_track_key` 调用） |
 | 指纹 | `get_fingerprint(rel)` / `set_fingerprint(rel, fp, size, mtime, version)` |
@@ -222,6 +240,8 @@ python tests/test_verifier.py      # 20 项：缺失/多余/大小/hash 不符 +
 python tests/test_tag_writer.py    # 31 项：标签往返/备份/失败安全/缓存刷新/journal 撤销
 python tests/test_sentinel.py      # 20 项：新歌标记入队/快照/prune 保护/dry-run/CLI
 python tests/test_drm.py           # 18 项：DRM 标记同步/清理与报告提示
+python tests/test_library_cockpit.py # 37 项：便携目录/注册表/只读健康卡/跨库查歌（v2.3.0 C）
+python tests/test_ai_extra.py      # 49 项：频谱 PNG/保留建议/查询/多模态消息与预算（v2.3.0 E）
 ```
 
 改表结构后**必须**补一条「旧版本库 → 新版本」的迁移用例（照 `test_marks.py`
