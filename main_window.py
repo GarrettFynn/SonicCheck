@@ -30,6 +30,8 @@ from core.renamer import (KIND_AUDIO, build_rename_plan, execute_copy_plan,
 from core.scanner import find_audio_files
 from core.tag_renamer import (FMT_ARTIST_TITLE, FMT_TITLE_ARTIST,
                               build_tag_rename_plan)
+from core.user_paths import (disable_portable, enable_portable,
+                             portable_config_dir, portable_root)
 from models.result_item import (STATUS_ANALYZING, STATUS_DONE, ResultItem)
 from app_controllers import FileOpsController, ScanController
 from threads.scan_manager import ScanManager
@@ -68,6 +70,16 @@ class MainWindow(QMainWindow):
     # ——QTimer 不能在无事件循环的 Python 线程里用（原实现提示永不出现）
     update_hint_ready = pyqtSignal(str)
 
+    @staticmethod
+    def _initial_settings() -> QSettings:
+        """启动时按便携模式选择 QSettings 位置（v2.3.0 C2）"""
+        root = portable_root()
+        if root:
+            return QSettings(
+                str(portable_config_dir(root) / "settings.ini"),
+                QSettings.Format.IniFormat)
+        return QSettings()
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle(f"{DISPLAY_NAME} {APP_NAME} v{APP_VERSION}")
@@ -75,7 +87,7 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(MIN_W, MIN_H)
         self.setAcceptDrops(True)  # P0：整窗接受文件夹拖拽
 
-        self._settings = QSettings()
+        self._settings = self._initial_settings()
         self._current_folder = ""
         self._results = {}  # filepath -> ResultItem（M3 导出/重命名的数据源）
         self._library = None  # 曲库状态库句柄（v2.1 批 0，按文件夹懒开）
@@ -186,6 +198,9 @@ class MainWindow(QMainWindow):
         version = QLabel(f"v{APP_VERSION}", header)
         version.setObjectName("VersionLabel")
 
+        self.btn_cockpit = QPushButton("曲库驾驶舱", header)
+        self.btn_cockpit.setToolTip(
+            "多曲库健康卡、跨库查歌与便携模式（v2.3.0）")
         self.btn_settings = QPushButton("设置", header)
         self.btn_settings.setToolTip("扫描参数、质量标记等统一设置")
 
@@ -193,6 +208,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(title)
         lay.addWidget(version)
         lay.addStretch(1)
+        lay.addWidget(self.btn_cockpit)
         lay.addWidget(self.btn_settings)
         return header
 
@@ -225,6 +241,7 @@ class MainWindow(QMainWindow):
         self.result_table.manifest_clicked.connect(self.on_manifest)
         # v2.2.0：整理菜单（写回标签 / 归整目录 / 导出歌单 m3u8）
         self.result_table.organize_clicked.connect(self.on_organize)
+        self.btn_cockpit.clicked.connect(self.on_cockpit)
         self.btn_settings.clicked.connect(self.on_settings)
         # V13-2：左栏扫描参数改动即时持久化（设置面板与左栏双向同步）
         self.left_panel.spin_threads.valueChanged.connect(
@@ -381,6 +398,32 @@ class MainWindow(QMainWindow):
     # ---------------- 质量标记 / 使用指南 / 安全模式 ----------------
     def on_settings(self) -> None:
         return self.ops.on_settings()
+
+    def on_cockpit(self) -> None:
+        return self.ops.on_cockpit()
+
+    def apply_portable_mode(self, root: str, enabled: bool) -> bool:
+        """切换便携模式并把当前 QSettings 值迁到新位置（v2.3.0 C2）"""
+        if enabled:
+            ok, note = enable_portable(root)
+            if not ok:
+                self.log_panel.log_error(note)
+                return False
+            target = QSettings(
+                str(portable_config_dir(root) / "settings.ini"),
+                QSettings.Format.IniFormat)
+        else:
+            ok, note = disable_portable()
+            if not ok:
+                self.log_panel.log_error(note)
+                return False
+            target = QSettings()
+        for key in self._settings.allKeys():
+            target.setValue(key, self._settings.value(key))
+        target.sync()
+        self._settings = target
+        self.log_panel.log(note)
+        return True
 
     def on_guide(self) -> None:
         return self.ops.on_guide()

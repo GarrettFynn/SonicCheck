@@ -34,6 +34,7 @@ from core.ai_config import (DEFAULT_BASE_URL, DEFAULT_MODEL,
                             load as load_ai, save as save_ai)
 from core.analyzer import ENGINE_VERSION
 from core.change_report import BATCH_KIND_LABELS, export_batch_report
+from core.cockpit import collect_cockpit, query_across_libraries
 from core.csv_exporter import default_csv_name, export_csv
 from core.drm import channel_hint, inspect_drm
 from core.deduper import (CLEAR_DIR_NAME, build_clear_plan,
@@ -51,6 +52,8 @@ from core.journal import (ACTION_COPY, ACTION_MOVE, ACTION_ORGANIZE,
                           execute_undo, record_one, record_ops)
 from core.fsutil import unique_path
 from core.library_db import to_rel
+from core.library_registry import (register_library, touch_library,
+                                   unregister_library)
 from core.manifest import (ManifestError, load_snapshot, manifest_summary,
                          read_manifest, write_manifest, write_manifest_csv)
 from core.verifier import format_report, format_summary
@@ -71,10 +74,12 @@ from core.renamer import (KIND_AUDIO, build_rename_plan, execute_copy_plan,
                           execute_plan)
 from core.tag_renamer import (FMT_ARTIST_TITLE, FMT_TITLE_ARTIST,
                               build_tag_rename_plan)
+from core.user_paths import portable_root
 from models.result_item import (STATUS_ANALYZING, STATUS_DONE, STATUS_DRM,
                                 ResultItem)
 from threads.scan_manager import ScanManager
 from widgets.compare_dialog import MODE_COMPARE, MODE_DEDUPE, CompareDialog
+from widgets.cockpit_dialog import CockpitDialog
 from widgets.detail_dialog import DetailDialog
 from widgets.marks_dialog import MarksDialog
 from widgets.organize_dialog import OrganizePreviewDialog
@@ -545,6 +550,13 @@ class ScanController(QObject):
             elif done_items:
                 mw.log_panel.log(f"曲库状态库：{len(done_items)} 首已入库")
 
+        # v2.3.0 C：扫描过（库已打开）就自动登记进多盘注册表，失败静默
+        if db is not None and mw._current_folder:
+            try:
+                register_library(mw._current_folder)
+            except Exception:
+                pass
+
         # 批 1：扫描后刷新文件级标记（假无损/疑似升频/低分，O(n)）。
         # 重复组不在这里算——那要 O(n²) 签名比对，留到用户主动打开
         # 「待处理队列」时按需计算，不拖慢每次扫描。
@@ -774,6 +786,104 @@ class FileOpsController(QObject):
             mw.log_panel.log(
                 f"AI 设置已保存：{state}，模型 {ai_cfg.model}，"
                 f"预算上限 {ai_cfg.max_tokens} token，每批 {ai_cfg.batch_size} 条")
+
+    # ---------------- 介质驾驶舱（v2.3.0 C） ----------------
+    def on_cockpit(self) -> None:
+        """打开多曲库驾驶舱：健康卡 + 跨库查歌 + 便携模式开关"""
+        mw = self.mw
+        dlg = CockpitDialog(mw)
+        cur = mw._current_folder or ""
+
+        def rows_now():
+            return collect_cockpit(
+                extra_roots=[cur] if cur else [], current_root=cur)
+
+        def refresh_rows():
+            dlg.update_state(rows=rows_now(), portable_root=portable_root(),
+                             current_root=cur)
+
+        refresh_rows()
+
+        def on_register():
+            if not cur:
+                QMessageBox.information(
+                    mw, "登记曲库", "请先在主窗口选择曲库文件夹")
+                return
+            ok, note = register_library(cur)
+            if ok:
+                mw.log_panel.log(note)
+            else:
+                mw.log_panel.log_error(f"登记曲库失败：{note}")
+            refresh_rows()
+
+        def on_remove(root):
+            if not root:
+                return
+            ans = QMessageBox.question(
+                mw, "移除曲库",
+                f"从驾驶舱移除登记？\n{root}\n\n"
+                "仅移除登记，不会删除任何音频或状态库文件。",
+                QMessageBox.StandardButton.Yes
+                | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if ans != QMessageBox.StandardButton.Yes:
+                return
+            if unregister_library(root):
+                mw.log_panel.log(f"已从驾驶舱移除登记：{root}")
+            refresh_rows()
+
+        def on_open(root):
+            if not root:
+                return
+            if not Path(root).is_dir():
+                QMessageBox.warning(
+                    mw, "打开曲库", f"曲库目录不存在或不可访问：\n{root}")
+                refresh_rows()
+                return
+            touch_library(root)
+            dlg.accept()
+            mw.set_folder(root)
+
+        def on_portable(checked):
+            if checked:
+                if not cur:
+                    QMessageBox.warning(
+                        mw, "便携模式",
+                        "请先在主窗口选择曲库文件夹，再开启便携模式")
+                    dlg.update_state(portable_root=portable_root(),
+                                     current_root=cur)
+                    return
+                ok = mw.apply_portable_mode(cur, True)
+            else:
+                ok = mw.apply_portable_mode(portable_root() or cur, False)
+            if not ok:
+                QMessageBox.warning(
+                    mw, "便携模式", "便携模式切换失败，详见日志")
+            refresh_rows()
+
+        def on_search(query):
+            q = (query or "").strip()
+            if not q:
+                dlg.set_search_results({})
+                return
+            try:
+                res = query_across_libraries(
+                    q, extra_roots=[cur] if cur else [])
+            except Exception as exc:
+                mw.log_panel.log_error(f"跨库查歌失败：{exc}")
+                dlg.set_search_results({})
+                return
+            dlg.set_search_results(res)
+            mw.log_panel.log(
+                f"跨库查歌「{q}」：命中 {len(res.get('results', []))} 首")
+
+        dlg.refresh_requested.connect(refresh_rows)
+        dlg.register_requested.connect(on_register)
+        dlg.remove_requested.connect(on_remove)
+        dlg.open_requested.connect(on_open)
+        dlg.portable_toggled.connect(on_portable)
+        dlg.search_requested.connect(on_search)
+        dlg.exec()
 
     def on_guide(self) -> None:
         from widgets.guide_dialog import GuideDialog

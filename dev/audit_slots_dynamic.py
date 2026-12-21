@@ -24,6 +24,10 @@ from PyQt6.QtCore import QSettings  # noqa: E402
 QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope,
                   str(Path(tempfile.mkdtemp(prefix="audit_slots_"))))
 QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+# v2.3.0 C：隔离便携配置目录，不读/写真实 ~/.soniccheck
+os.environ.setdefault(
+    "SONICCHECK_CONFIG_DIR",
+    str(Path(tempfile.mkdtemp(prefix="audit_slots_cfg_"))))
 
 from PyQt6.QtWidgets import (QApplication, QDialog, QFileDialog,  # noqa: E402
                              QInputDialog, QMessageBox)
@@ -80,6 +84,8 @@ def main():
         ("窗口", w.on_start_scan),
         ("窗口", w.on_stop_scan),
         ("窗口", w.on_settings),
+        # v2.3.0 C：介质驾驶舱（对话框取消语义，只读健康卡，不写真实配置）
+        ("窗口", w.on_cockpit),
         ("窗口", w.on_guide),
         ("窗口", w.on_unlock),
         ("窗口", w.on_export_csv),

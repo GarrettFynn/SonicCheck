@@ -1,0 +1,282 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""介质驾驶舱对话框（v2.3.0 C2）
+
+多曲库健康卡 + 跨库查歌 + 便携模式开关。只读展示；打开/移除/登记/刷新/
+查歌/便携切换全部通过信号交回控制器，对话框自身不碰文件系统。
+"""
+
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtWidgets import (QCheckBox, QDialog, QGroupBox, QHBoxLayout,
+                             QHeaderView, QLabel, QLineEdit, QPushButton,
+                             QTableWidget, QTableWidgetItem, QVBoxLayout)
+
+HEALTH_HEADERS = ["名称", "路径", "状态", "曲目", "假无损", "待处理", "上次校验"]
+SEARCH_HEADERS = ["曲库", "歌名", "歌手", "专辑", "格式", "判定", "路径"]
+
+
+class CockpitDialog(QDialog):
+    """介质驾驶舱：健康卡表 / 跨库查歌 / 便携开关（纯视图）"""
+
+    open_requested = pyqtSignal(str)       # 打开所选曲库
+    remove_requested = pyqtSignal(str)     # 移除所选登记
+    refresh_requested = pyqtSignal()       # 刷新健康卡
+    register_requested = pyqtSignal()      # 登记当前曲库
+    portable_toggled = pyqtSignal(bool)    # 便携模式开关
+    search_requested = pyqtSignal(str)     # 跨库查歌关键词
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("介质驾驶舱 — 多曲库 / 跨库查歌 / 便携模式")
+        self.resize(980, 640)
+        self._portable_root = ""
+        self._current_root = ""
+        self._build_ui()
+
+    # ---------------- UI ----------------
+    def _build_ui(self) -> None:
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 12, 12, 12)
+        lay.setSpacing(8)
+
+        self.summary_label = QLabel("曲库健康卡", self)
+        lay.addWidget(self.summary_label)
+
+        self.table = QTableWidget(0, len(HEALTH_HEADERS), self)
+        self.table.setHorizontalHeaderLabels(HEALTH_HEADERS)
+        self.table.setSelectionBehavior(
+            QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(
+            QTableWidget.SelectionMode.SingleSelection)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.verticalHeader().setVisible(False)
+        hdr = self.table.horizontalHeader()
+        hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        for col in (0, 2, 3, 4, 5, 6):
+            hdr.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
+        lay.addWidget(self.table, 3)
+
+        btns = QHBoxLayout()
+        self.btn_open = QPushButton("打开所选", self)
+        self.btn_open.setToolTip("切换主窗口到所选曲库文件夹")
+        self.btn_register = QPushButton("登记当前曲库", self)
+        self.btn_register.setToolTip("把主窗口当前文件夹登记进多盘注册表")
+        self.btn_remove = QPushButton("移除所选", self)
+        self.btn_remove.setToolTip("仅移除登记，不删除音频或状态库文件")
+        self.btn_refresh = QPushButton("刷新", self)
+        for b in (self.btn_open, self.btn_register, self.btn_remove,
+                  self.btn_refresh):
+            btns.addWidget(b)
+        btns.addStretch(1)
+        self.chk_portable = QCheckBox("便携模式（配置随当前曲库走）", self)
+        self.chk_portable.setToolTip(
+            "开启后把设置 / AI 配置 / 多曲库注册表放到当前曲库的 "
+            ".soniccheck/config/，本机只留指针；U 盘拔出自动退回本机配置")
+        btns.addWidget(self.chk_portable)
+        self.btn_close = QPushButton("关闭", self)
+        btns.addWidget(self.btn_close)
+        lay.addLayout(btns)
+
+        box = QGroupBox("跨库查歌（按歌名 / 歌手 / 专辑 / 文件名）", self)
+        slay = QVBoxLayout(box)
+        row = QHBoxLayout()
+        self.edit_search = QLineEdit(box)
+        self.edit_search.setPlaceholderText("输入关键词，回车或点「查歌」")
+        self.btn_search = QPushButton("查歌", box)
+        row.addWidget(self.edit_search, 1)
+        row.addWidget(self.btn_search)
+        slay.addLayout(row)
+
+        self.search_summary = QLabel("", box)
+        self.search_summary.setWordWrap(True)
+        slay.addWidget(self.search_summary)
+
+        self.search_table = QTableWidget(0, len(SEARCH_HEADERS), box)
+        self.search_table.setHorizontalHeaderLabels(SEARCH_HEADERS)
+        self.search_table.setEditTriggers(
+            QTableWidget.EditTrigger.NoEditTriggers)
+        self.search_table.setSelectionBehavior(
+            QTableWidget.SelectionBehavior.SelectRows)
+        self.search_table.verticalHeader().setVisible(False)
+        shdr = self.search_table.horizontalHeader()
+        shdr.setSectionResizeMode(6, QHeaderView.ResizeMode.Stretch)
+        for col in (0, 1, 2, 3, 4, 5):
+            shdr.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
+        slay.addWidget(self.search_table)
+        lay.addWidget(box, 2)
+
+        # 信号：按钮/输入 → 对外信号
+        self.btn_open.clicked.connect(self._emit_open)
+        self.btn_remove.clicked.connect(self._emit_remove)
+        self.btn_refresh.clicked.connect(self.refresh_requested.emit)
+        self.btn_register.clicked.connect(self.register_requested.emit)
+        self.chk_portable.toggled.connect(self.portable_toggled.emit)
+        self.btn_search.clicked.connect(self._emit_search)
+        self.edit_search.returnPressed.connect(self._emit_search)
+        self.btn_close.clicked.connect(self.reject)
+
+    # ---------------- 外部状态更新 ----------------
+    def set_rows(self, rows) -> None:
+        """填充健康卡表（rows 来自 core.cockpit.collect_cockpit）"""
+        prev = self.selected_root()
+        rows = list(rows or [])
+        self.table.setRowCount(0)
+        for r in rows:
+            row = self.table.rowCount()
+            self.table.insertRow(row)
+            name = str(r.get("name") or "")
+            if r.get("current"):
+                name = f"{name}（当前）" if name else "当前曲库"
+            if not r.get("registered", True):
+                name = f"{name}（未登记）" if name else "未登记曲库"
+            vals = [
+                name,
+                str(r.get("root") or ""),
+                str(r.get("status") or ""),
+                str(int(r.get("tracks") or 0)),
+                str(int(r.get("fake") or 0)),
+                str(int(r.get("pending") or 0)),
+                str(r.get("last_checked") or "—"),
+            ]
+            for col, text in enumerate(vals):
+                item = QTableWidgetItem(text)
+                if col == 0:
+                    item.setData(Qt.ItemDataRole.UserRole,
+                                 str(r.get("root") or ""))
+                if col == 2:
+                    err = str(r.get("error") or "")
+                    item.setToolTip(err or str(r.get("root") or ""))
+                if col == 1:
+                    item.setToolTip(str(r.get("root") or ""))
+                self.table.setItem(row, col, item)
+        online = sum(1 for r in rows if r.get("status") == "在线")
+        total_tracks = sum(int(r.get("tracks") or 0) for r in rows)
+        self.summary_label.setText(
+            f"曲库健康卡：共 {len(rows)} 个曲库（在线 {online} 个，"
+            f"曲目合计 {total_tracks} 首）")
+        if prev:
+            for i in range(self.table.rowCount()):
+                it = self.table.item(i, 0)
+                if it is not None and it.data(Qt.ItemDataRole.UserRole) == prev:
+                    self.table.selectRow(i)
+                    return
+        if rows:
+            self.table.selectRow(0)
+
+    def update_state(self, rows=None, portable_root: str = "",
+                     current_root: str = "") -> None:
+        """同步表格 / 便携开关 / 当前曲库（不改发信号，避免回环）"""
+        if rows is not None:
+            self.set_rows(rows)
+        self._portable_root = str(portable_root or "")
+        self._current_root = str(current_root or "")
+        checked = bool(self._portable_root)
+        self.chk_portable.blockSignals(True)
+        self.chk_portable.setChecked(checked)
+        self.chk_portable.blockSignals(False)
+        if checked:
+            tip = (f"便携模式已开启：{self._portable_root} 的 "
+                   ".soniccheck/config/")
+        elif self._current_root:
+            tip = (f"当前曲库：{self._current_root}\n开启后配置随该曲库"
+                   "放在 U 盘 / 移动硬盘")
+        else:
+            tip = "请先在主窗口选择曲库文件夹，再开启便携模式"
+        self.chk_portable.setToolTip(tip)
+
+    def set_search_results(self, result) -> None:
+        """展示跨库查歌结果（dict 来自 core.cockpit.query_across_libraries）"""
+        self.search_table.setRowCount(0)
+        if not result:
+            self.search_summary.setText("")
+            return
+        if isinstance(result, dict):
+            hits = list(result.get("results") or [])
+            query = str(result.get("query") or "")
+            searched = list(result.get("searched") or [])
+            offline = list(result.get("offline") or [])
+            errors = list(result.get("errors") or [])
+            parts = [f"「{query}」命中 {len(hits)} 首"]
+            if searched or offline or errors:
+                parts.append(f"已搜索 {len(searched)} 个库")
+            if offline:
+                parts.append(f"{len(offline)} 个离线")
+            if errors:
+                parts.append(f"{len(errors)} 个读取失败")
+            summary = "（" + "，".join(parts) + "）" if len(parts) > 1 \
+                else parts[0]
+        else:
+            hits = list(result)
+            summary = f"命中 {len(hits)} 首"
+            offline, errors = [], []
+        self.search_summary.setText(summary)
+        tips = []
+        if isinstance(result, dict):
+            for o in offline:
+                tips.append(f"离线：{o.get('name', '')}（{o.get('root', '')}）")
+            for e in errors:
+                tips.append(f"读取失败：{e.get('name', '')}："
+                            f"{e.get('error', '')}")
+        self.search_summary.setToolTip("\n".join(tips))
+        for h in hits:
+            row = self.search_table.rowCount()
+            self.search_table.insertRow(row)
+            verdict = "假无损" if h.get("is_fake") else "真无损"
+            vals = [
+                str(h.get("library") or ""),
+                str(h.get("title") or ""),
+                str(h.get("artist") or ""),
+                str(h.get("album") or ""),
+                str(h.get("format") or ""),
+                verdict,
+                str(h.get("rel_path") or h.get("path") or ""),
+            ]
+            for col, text in enumerate(vals):
+                item = QTableWidgetItem(text)
+                if col == 0:
+                    item.setData(Qt.ItemDataRole.UserRole,
+                                 str(h.get("library_root") or ""))
+                    item.setToolTip(str(h.get("library_root") or ""))
+                if col == 6:
+                    item.setToolTip(str(h.get("path") or ""))
+                self.search_table.setItem(row, col, item)
+
+    # ---------------- 查询接口 ----------------
+    def selected_root(self) -> str:
+        row = self.table.currentRow()
+        if row < 0:
+            return ""
+        it = self.table.item(row, 0)
+        if it is None:
+            return ""
+        return str(it.data(Qt.ItemDataRole.UserRole) or "")
+
+    def selected_row(self) -> dict:
+        """当前选中曲库的展示信息（便于测试与调试）"""
+        row = self.table.currentRow()
+        if row < 0:
+            return {}
+        return {
+            "root": self.selected_root(),
+            "status": (self.table.item(row, 2).text()
+                       if self.table.item(row, 2) else ""),
+            "tracks": (self.table.item(row, 3).text()
+                       if self.table.item(row, 3) else ""),
+        }
+
+    def _emit_open(self) -> None:
+        root = self.selected_root()
+        if root:
+            self.open_requested.emit(root)
+
+    def _emit_remove(self) -> None:
+        root = self.selected_root()
+        if root:
+            self.remove_requested.emit(root)
+
+    def _emit_search(self) -> None:
+        q = self.edit_search.text().strip()
+        if q:
+            self.search_requested.emit(q)
+        else:
+            self.set_search_results({})
