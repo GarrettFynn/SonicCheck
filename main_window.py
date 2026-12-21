@@ -2,18 +2,21 @@
 # -*- coding: utf-8 -*-
 """主窗口：三栏布局（左栏 + 右侧主面板 + 底部日志）、整窗拖拽、状态记忆"""
 
+import json
 import sys
 import threading
 from datetime import datetime
 from pathlib import Path
 
-from PyQt6.QtCore import QSettings, Qt, pyqtSignal
+from PyQt6.QtCore import QSettings, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QCloseEvent, QDragEnterEvent, QDropEvent, QIcon
 from PyQt6.QtWidgets import (QCheckBox, QDialog, QFileDialog, QFrame,
                              QHBoxLayout, QInputDialog,
                              QLabel, QMainWindow, QMessageBox, QProgressDialog,
                              QPushButton, QVBoxLayout, QWidget)
 
+from core.ai_config import (key_fingerprint, key_status,
+                            load as load_ai)
 from core.analyzer import AudioAnalyzer
 from core.csv_exporter import default_csv_name, export_csv
 from core.deduper import (CLEAR_DIR_NAME, build_clear_plan,
@@ -30,8 +33,9 @@ from core.renamer import (KIND_AUDIO, build_rename_plan, execute_copy_plan,
 from core.scanner import find_audio_files
 from core.tag_renamer import (FMT_ARTIST_TITLE, FMT_TITLE_ARTIST,
                               build_tag_rename_plan)
-from core.user_paths import (disable_portable, enable_portable,
-                             portable_config_dir, portable_root)
+from core.user_paths import (base_config_dir, disable_portable,
+                             enable_portable, portable_config_dir,
+                             portable_root)
 from models.result_item import (STATUS_ANALYZING, STATUS_DONE, ResultItem)
 from app_controllers import FileOpsController, ScanController
 from threads.scan_manager import ScanManager
@@ -107,8 +111,9 @@ class MainWindow(QMainWindow):
         # V20-4：启动 3 秒后后台检查新版本（可关，静默失败）
         self.update_hint_ready.connect(self._show_update_hint)
         if self._settings.value("settings/check_updates", True, type=bool):
-            from PyQt6.QtCore import QTimer
             QTimer.singleShot(3000, self._check_updates_bg)
+        # v2.4-1：便携换机 AI 凭据失效 → 非阻塞一次性提示（不弹窗）
+        QTimer.singleShot(0, self._check_portable_ai_key)
         # 首次启动自动打开使用指南（非模态，可边读边用）
         if not self._settings.value("guide_seen", False, type=bool):
             self._settings.setValue("guide_seen", True)
@@ -155,6 +160,8 @@ class MainWindow(QMainWindow):
         root.setSpacing(0)
 
         root.addWidget(self._build_header())
+        self.portable_key_bar = self._build_portable_key_bar()
+        root.addWidget(self.portable_key_bar)
 
         body = QHBoxLayout()
         body.setContentsMargins(0, 0, 0, 0)
@@ -211,6 +218,95 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.btn_cockpit)
         lay.addWidget(self.btn_settings)
         return header
+
+    def _build_portable_key_bar(self) -> QFrame:
+        """v2.4-1：便携换机后 AI 凭据解不开时的非阻塞提示条（默认隐藏）"""
+        bar = QFrame(self)
+        bar.setObjectName("PortableKeyBar")
+        lay = QHBoxLayout(bar)
+        lay.setContentsMargins(14, 6, 14, 6)
+        lay.setSpacing(8)
+        self.lbl_portable_key = QLabel(
+            "便携配置已加载，但本机无法解密其中的 AI 凭据，请重新填写 API Key",
+            bar)
+        self.btn_portable_key_fix = QPushButton("去填写", bar)
+        self.btn_portable_key_dismiss = QPushButton("暂不", bar)
+        lay.addWidget(self.lbl_portable_key, 1)
+        lay.addWidget(self.btn_portable_key_fix)
+        lay.addWidget(self.btn_portable_key_dismiss)
+        self.btn_portable_key_fix.clicked.connect(self._on_portable_key_fix)
+        self.btn_portable_key_dismiss.clicked.connect(
+            self._on_portable_key_dismiss)
+        bar.hide()
+        return bar
+
+    def _portable_notice_file(self) -> Path:
+        """本机提示去重状态（不随便携目录走）"""
+        return base_config_dir() / "portable_key_notice.json"
+
+    def _check_portable_ai_key(self) -> bool:
+        """满足全部条件且本机未提示过该指纹时显示提示条并记指纹。
+
+        条件：便携有效 + key dpapi 解不开 + AI 已启用 + 指纹非空未记过。
+        返回本次是否显示了提示条。日志绝不打印 key / 密文。
+        """
+        bar = getattr(self, "portable_key_bar", None)
+        if bar is None:
+            return False
+        if not portable_root():
+            return False
+        try:
+            if key_status() != "undecryptable":
+                return False
+            if not load_ai().enabled:
+                return False
+            fp = key_fingerprint()
+        except Exception:
+            return False
+        if not fp:
+            return False
+        path = self._portable_notice_file()
+        fps: list = []
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict) and isinstance(raw.get("fingerprints"),
+                                                     list):
+                fps = [str(x) for x in raw["fingerprints"] if x]
+        except (OSError, ValueError):
+            fps = []
+        if fp in fps:
+            return False
+        fps.append(fp)
+        fps = fps[-20:]
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(
+                json.dumps({"fingerprints": fps}, ensure_ascii=False, indent=1),
+                encoding="utf-8")
+        except OSError:
+            pass
+        bar.show()
+        self.log_panel.log(
+            "便携配置已加载，但本机无法解密其中的 AI 凭据，"
+            "请到「设置 → AI」重新填写 API Key")
+        return True
+
+    def _on_portable_key_dismiss(self) -> None:
+        """暂不：只隐藏当前提示条，不重置指纹（同配置本机不再自动提示）"""
+        bar = getattr(self, "portable_key_bar", None)
+        if bar is not None:
+            bar.hide()
+
+    def _on_portable_key_fix(self) -> None:
+        """去填写：打开设置；返回后 key 已可解密则隐藏提示条"""
+        self.on_settings()
+        try:
+            ok = key_status() == "ok"
+        except Exception:
+            ok = False
+        bar = getattr(self, "portable_key_bar", None)
+        if ok and bar is not None:
+            bar.hide()
 
     def _connect_signals(self) -> None:
         lp = self.left_panel

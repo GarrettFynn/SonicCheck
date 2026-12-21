@@ -221,9 +221,14 @@ def main():
             captured.clear()
             confirmed.clear()
             shown.clear()
+            asked = []
             QInputDialog.getText = staticmethod(
-                lambda *a, **k: ("周杰伦的真无损，评分80以上", True))
+                lambda *a, **k: (asked.append(a)
+                                 or ("周杰伦的真无损，评分80以上", True)))
             w.on_ai("query")
+            check("查询输入提示声明作用范围",
+                  asked and "作用范围：当前扫描结果，仅已分析成功的曲目"
+                  in asked[0][2], str(asked))
             check("发起 1 次查询翻译请求", len(captured) == 1)
             _cfg, batches, done_q = captured[0]
             sent = json.dumps(batches, ensure_ascii=False)
@@ -231,18 +236,21 @@ def main():
                   "周杰伦的真无损" in sent and "filters" in sent
                   and "a.flac" not in sent and "七里香" not in sent
                   and "d.flac" not in sent, sent[:200])
-            check("查询确认文案声明不送逐首数据",
+            check("查询确认文案声明作用范围且不送逐首数据",
                   any("AI 自然语言查询" == t for t, _x, _i in confirmed)
-                  and "不发送逐首曲目数据" in confirmed[0][2])
+                  and "不发送逐首曲目数据" in confirmed[0][2]
+                  and "作用范围：当前扫描结果（仅已分析成功的曲目）"
+                  in confirmed[0][2], str(confirmed))
             done_q([(True, json.dumps({
                 "filters": {"artist": "周杰伦", "is_fake": False,
                             "min_score": 80},
                 "explain": "周杰伦 80 分以上真无损"},
                 ensure_ascii=False), {})])
-            check("展示命中数 2 首与前 100 条清单（仅真无损）",
+            check("展示作用范围内命中 2 首与前 100 条清单（仅真无损）",
                   len(shown) == 1
                   and shown[0]["title"] == "自然语言查询结果"
-                  and "命中 2 首" in shown[0]["text"]
+                  and "「周杰伦的真无损，评分80以上」在当前扫描结果命中 2 首"
+                       "（仅已分析成功的曲目）" in shown[0]["text"]
                   and "a.flac" in shown[0]["detail"]
                   and "c.flac" in shown[0]["detail"]
                   and "b.mp3" not in shown[0]["detail"], str(shown))
@@ -257,7 +265,16 @@ def main():
             w.on_ai("query")
             check("同查询句命中缓存不再请求，仍本地过滤展示",
                   captured == [] and len(shown) == 1
-                  and "命中 2 首" in shown[0]["text"])
+                  and "在当前扫描结果命中 2 首" in shown[0]["text"])
+            shown.clear()
+            w.ops._show_query_results(
+                "没有这首歌", {"artist": "不存在的歌手"})
+            check("0 命中文案含当前扫描结果与重试提示",
+                  len(shown) == 1
+                  and "在当前扫描结果命中 0 首（仅已分析成功的曲目）"
+                  in shown[0]["text"]
+                  and "当前没有命中；可先扫描更多曲库，再试。"
+                  in shown[0]["text"], str(shown))
 
             print("5. 多模态灰区裁决：PNG data URL / 缓存 verdict+multimodal")
             db.clear_ai_cache()

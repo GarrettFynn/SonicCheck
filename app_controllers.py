@@ -2376,7 +2376,8 @@ class FileOpsController(QObject):
         mw = self.mw
         q, ok = QInputDialog.getText(
             mw, "自然语言查询",
-            "输入筛选描述（例如：周杰伦的假无损，评分 80 以上）：")
+            "输入筛选描述（作用范围：当前扫描结果，仅已分析成功的曲目；"
+            "例如：周杰伦的假无损，评分 80 以上）：")
         q = str(q or "").strip()
         if not ok or not q:
             mw.log_panel.log("自然语言查询已取消")
@@ -2400,7 +2401,8 @@ class FileOpsController(QObject):
         if not self._confirm_ai(
                 "AI 自然语言查询", f"查询：{q}",
                 plan.describe()
-                + "\n\n只发送查询句与字段说明，不发送逐首曲目数据；"
+                + "\n\n作用范围：当前扫描结果（仅已分析成功的曲目）；"
+                  "只发送查询句与字段说明，不发送逐首曲目数据；"
                   "结果只展示，不改动任何文件。"):
             return
         self._start_ai(
@@ -2450,7 +2452,10 @@ class FileOpsController(QObject):
                 f" | {verdict}")
         box = QMessageBox(mw)
         box.setWindowTitle("自然语言查询结果")
-        text = f"「{query}」命中 {len(hits)} 首"
+        text = (f"「{query}」在当前扫描结果命中 {len(hits)} 首"
+                "（仅已分析成功的曲目）")
+        if not hits:
+            text += "\n当前没有命中；可先扫描更多曲库，再试。"
         if explain:
             text += f"\nAI 理解：{explain}"
         box.setText(text)
@@ -2458,7 +2463,8 @@ class FileOpsController(QObject):
             box.setDetailedText("（前 100 条）\n" + "\n".join(lines))
         box.exec()
         mw.log_panel.log(
-            f"自然语言查询「{query}」命中 {len(hits)} 首（仅展示，未改动任何文件）")
+            f"自然语言查询「{query}」在当前扫描结果命中 {len(hits)} 首"
+            "（仅已分析成功的曲目；仅展示，未改动任何文件）")
 
     # ---------------- 传输清单与介质校验（批 3） ----------------
     def on_manifest(self, action: str) -> None:

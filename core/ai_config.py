@@ -10,12 +10,13 @@ API key 经 DPAPI 加密后落盘，**绝不明文**——加密失败时宁可�
 硅基流动 / 本地 Ollama 都吃这一套，用户自带 API 的诉求用一套协议覆盖。
 """
 
+import hashlib
 import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from core import dpapi
-from core.user_paths import active_config_dir
+from core.user_paths import active_config_dir, portable_root
 
 # 兼容旧引用（实际读写走 active_config_dir()：便携模式下随 U 盘走）
 CONFIG_PATH = Path.home() / '.soniccheck' / 'ai_config.json'
@@ -72,6 +73,64 @@ def load(path: Path = None) -> AIConfig:
     cfg.enabled = bool(raw.get("enabled"))
     cfg.api_key = dpapi.decrypt(str(raw.get(_KEY_FIELD, "")))
     return cfg
+
+
+def key_status(cfg_or_path=None) -> str:
+    """诊断 AI 凭据可用性（v2.4-1，供便携换机提示用）。
+
+    返回："ok" / "missing" / "undecryptable" / "no_portable"。
+    只看原始 JSON 里的 api_key_encrypted，不读明文 key、不写日志。
+    """
+    if isinstance(cfg_or_path, AIConfig):
+        return "ok" if cfg_or_path.api_key else "missing"
+    if cfg_or_path is None:
+        if not portable_root():
+            return "no_portable"
+        p = active_config_dir() / 'ai_config.json'
+    elif isinstance(cfg_or_path, (str, Path)):
+        p = Path(cfg_or_path)
+    else:
+        return "missing"
+    try:
+        raw = json.loads(p.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return "missing"
+    if not isinstance(raw, dict):
+        return "missing"
+    enc = raw.get(_KEY_FIELD)
+    if not isinstance(enc, str) or not enc:
+        return "missing"
+    if enc.startswith("dpapi:"):
+        try:
+            plain = dpapi.decrypt(enc)
+        except Exception:
+            return "undecryptable"
+        return "ok" if plain else "undecryptable"
+    # 非 dpapi: 前缀的非空字符串按旧明文可用（不误报）
+    return "ok"
+
+
+def key_fingerprint(path: Path = None) -> str:
+    """当前便携配置里密文 key 的短指纹（只用于本机提示去重，不展示）。
+
+    返回 16 位十六进制；无密文/读不到返回空串。
+    """
+    if path is None:
+        p = active_config_dir() / 'ai_config.json'
+    else:
+        p = Path(path)
+    try:
+        raw = json.loads(p.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(raw, dict):
+        return ""
+    enc = raw.get(_KEY_FIELD)
+    if not isinstance(enc, str) or not enc:
+        return ""
+    h = hashlib.blake2b(
+        (portable_root() + "\n" + enc).encode("utf-8"), digest_size=8)
+    return h.hexdigest()
 
 
 def save(cfg: AIConfig, path: Path = None) -> tuple:

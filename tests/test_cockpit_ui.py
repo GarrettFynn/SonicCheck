@@ -8,6 +8,7 @@
 运行: python tests/test_cockpit_ui.py
 """
 
+import json
 import os
 import sys
 import tempfile
@@ -106,12 +107,42 @@ def main():
           dlg.table.item(0, 0).text())
     check("空上次校验显示破折号",
           dlg.table.item(2, 6).text() == "—")
-    check("摘要统计在线/曲目合计",
+    check("摘要统计在线/可统计/曲目合计",
           "3 个曲库" in dlg.summary_label.text()
           and "在线 2 个" in dlg.summary_label.text()
+          and "可统计 2 个" in dlg.summary_label.text()
           and "曲目合计 8 首" in dlg.summary_label.text(),
           dlg.summary_label.text())
+    check("未扫描行三列计数为破折号且不计入合计",
+          all(dlg.table.item(2, c).text() == "—" for c in (3, 4, 5)))
     check("默认选中首行", dlg.selected_root() == str(lib1))
+    check("selected_row 在线行返回曲目数",
+          dlg.selected_row()["status"] == "在线"
+          and dlg.selected_row()["tracks"] == "5", str(dlg.selected_row()))
+
+    # v2.4-1：离线/读取失败行显示 —，摘要可统计 0；空列表摘要
+    bad_rows = [dict(rows[2]), {
+        "root": str(tmp / "离线库"), "name": "离线库", "registered": True,
+        "current": False, "online": False, "has_db": True, "ok": False,
+        "tracks": 99, "fake": 9, "pending": 9,
+        "last_checked": "", "status": "离线", "error": "盘符不存在"}]
+    dlg.set_rows(bad_rows)
+    check("离线/未扫描行三列 — 且不计入合计",
+          all(dlg.table.item(i, c).text() == "—"
+              for i in (0, 1) for c in (3, 4, 5))
+          and "曲目合计 0 首" in dlg.summary_label.text()
+          and "可统计 0 个" in dlg.summary_label.text()
+          and dlg.table.item(1, 6).text() == "—",
+          dlg.summary_label.text())
+    dlg.table.selectRow(1)
+    check("selected_row 非在线 tracks 返回 —",
+          dlg.selected_row()["tracks"] == "—")
+    dlg.set_rows([])
+    check("空列表摘要诚实",
+          dlg.summary_label.text()
+          == "曲库健康卡：共 0 个曲库（在线 0 个，可统计 0 个；曲目合计 0 首）",
+          dlg.summary_label.text())
+    dlg.set_rows(rows)
 
     got.clear()
     dlg.update_state(portable_root=str(lib1), current_root=str(lib1))
@@ -276,6 +307,130 @@ def main():
     check("驾驶舱打开所选切换主窗口文件夹",
           bool(seen.get("selected"))
           and seen.get("folder") == seen.get("selected"), str(seen))
+
+    print("6. v2.4-1 key_status 四态与便携换机一次性提示")
+    from core import ai_config
+    from core.user_paths import base_config_dir, enable_portable
+    orig_decrypt = ai_config.dpapi.decrypt
+    try:
+        disable_portable()
+        check("key_status: 非便携 → no_portable",
+              ai_config.key_status() == "no_portable")
+        miss = tmp / "no_such_ai.json"
+        check("key_status: 不存在文件 → missing",
+              ai_config.key_status(miss) == "missing"
+              and ai_config.key_status(tmp) == "missing")
+        plain = tmp / "ai_plain.json"
+        plain.write_text(json.dumps({"api_key_encrypted": "sk-old-plain"}),
+                         encoding="utf-8")
+        check("key_status: 旧明文非空 → ok",
+              ai_config.key_status(str(plain)) == "ok")
+        empty_f = tmp / "ai_empty.json"
+        empty_f.write_text(json.dumps({"api_key_encrypted": ""}),
+                           encoding="utf-8")
+        check("key_status: 密文空 → missing",
+              ai_config.key_status(empty_f) == "missing")
+        enc_f = tmp / "ai_enc.json"
+        enc_f.write_text(json.dumps(
+            {"api_key_encrypted": "dpapi:FAKE-CIPHER-XYZ"}),
+            encoding="utf-8")
+        ai_config.dpapi.decrypt = lambda s: ""
+        check("key_status: dpapi 解密为空 → undecryptable",
+              ai_config.key_status(enc_f) == "undecryptable")
+        ai_config.dpapi.decrypt = lambda s: "sk-real"
+        check("key_status: dpapi 解密非空 → ok",
+              ai_config.key_status(enc_f) == "ok")
+        fp_plain = ai_config.key_fingerprint(plain)
+        check("key_fingerprint: 16 位十六进制且不含密文",
+              len(fp_plain) == 16 and all(c in "0123456789abcdef"
+                                           for c in fp_plain)
+              and "sk-old" not in fp_plain, fp_plain)
+        check("key_fingerprint: 无密文/缺失 → 空",
+              ai_config.key_fingerprint(empty_f) == ""
+              and ai_config.key_fingerprint(miss) == "")
+
+        # MainWindow 提示条：便携 + 启用 + dpapi 解不开 → 本机只提示一次
+        enable_portable(str(lib1))
+        pcfg = portable_config_dir(lib1) / "ai_config.json"
+        pcfg.write_text(json.dumps({
+            "enabled": True, "base_url": "https://example.invalid/v1",
+            "model": "m", "api_key_encrypted": "dpapi:FAKE-CIPHER-XYZ"}),
+            encoding="utf-8")
+        ai_config.dpapi.decrypt = lambda s: ""
+        notice = base_config_dir() / "portable_key_notice.json"
+        if notice.exists():
+            notice.unlink()
+        fp = ai_config.key_fingerprint()
+        check("便携场景 key_fingerprint 非空", len(fp) == 16)
+        w5 = MW.MainWindow()
+        try:
+            w5.portable_key_bar.hide()
+            check("首次调用显示提示条并返回 True",
+                  w5._check_portable_ai_key() is True
+                  and not w5.portable_key_bar.isHidden())
+            saved = json.loads(notice.read_text(encoding="utf-8"))
+            check("本机状态文件记录指纹（保留最近 20）",
+                  fp in saved.get("fingerprints", [])
+                  and len(saved["fingerprints"]) <= 20, str(saved))
+            w5._on_portable_key_dismiss()
+            check("暂不：只隐藏提示条不重置指纹",
+                  w5.portable_key_bar.isHidden()
+                  and fp in json.loads(
+                      notice.read_text(encoding="utf-8"))["fingerprints"])
+            check("同配置本机二次调用不再显示",
+                  w5._check_portable_ai_key() is False
+                  and w5.portable_key_bar.isHidden())
+            notice.unlink(missing_ok=True)
+            w5.portable_key_bar.hide()
+            check("换机（本机状态为空）会再提示一次",
+                  w5._check_portable_ai_key() is True
+                  and not w5.portable_key_bar.isHidden())
+            # AI 未启用不提示
+            pcfg.write_text(json.dumps({
+                "enabled": False,
+                "api_key_encrypted": "dpapi:FAKE-CIPHER-XYZ"}),
+                encoding="utf-8")
+            notice.unlink(missing_ok=True)
+            w5.portable_key_bar.hide()
+            check("AI 未启用不显示",
+                  w5._check_portable_ai_key() is False
+                  and w5.portable_key_bar.isHidden())
+            # 去填写：调用 on_settings；key_status 变 ok 后隐藏
+            pcfg.write_text(json.dumps({
+                "enabled": True,
+                "api_key_encrypted": "dpapi:FAKE-CIPHER-XYZ"}),
+                encoding="utf-8")
+            notice.unlink(missing_ok=True)
+            w5.portable_key_bar.hide()
+            check("恢复启用后再次显示", w5._check_portable_ai_key() is True)
+            called = []
+            w5.on_settings = lambda: called.append(1)
+            orig_ks = MW.key_status
+            MW.key_status = lambda *a, **k: "ok"
+            try:
+                w5.btn_portable_key_fix.click()
+            finally:
+                MW.key_status = orig_ks
+            check("去填写调用 on_settings，返回 ok 后隐藏",
+                  called == [1] and w5.portable_key_bar.isHidden())
+            log_txt = w5.log_panel.view.toPlainText()
+            check("提示日志到位且不含 key/密文",
+                  "便携配置已加载" in log_txt
+                  and "设置 → AI" in log_txt
+                  and "FAKE-CIPHER" not in log_txt
+                  and "sk-old" not in log_txt, log_txt[-200:])
+            # 非便携不提示
+            disable_portable()
+            notice.unlink(missing_ok=True)
+            w5.portable_key_bar.hide()
+            check("非便携不显示",
+                  w5._check_portable_ai_key() is False
+                  and w5.portable_key_bar.isHidden())
+        finally:
+            w5.close()
+            disable_portable()
+    finally:
+        ai_config.dpapi.decrypt = orig_decrypt
 
     os.environ.pop("SONICCHECK_CONFIG_DIR", None)
     print(f"\n结果: {sum(1 for _, ok in PASS if ok)}/{len(PASS)} 通过")

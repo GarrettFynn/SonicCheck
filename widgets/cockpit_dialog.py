@@ -116,6 +116,12 @@ class CockpitDialog(QDialog):
         self.btn_close.clicked.connect(self.reject)
 
     # ---------------- 外部状态更新 ----------------
+    @staticmethod
+    def _is_countable(r: dict) -> bool:
+        """健康卡是否可统计：在线 + 有库 + 读取成功（缺一即显示 —）"""
+        return (r.get("status") == "在线" and bool(r.get("has_db"))
+                and bool(r.get("ok")))
+
     def set_rows(self, rows) -> None:
         """填充健康卡表（rows 来自 core.cockpit.collect_cockpit）"""
         prev = self.selected_root()
@@ -129,13 +135,17 @@ class CockpitDialog(QDialog):
                 name = f"{name}（当前）" if name else "当前曲库"
             if not r.get("registered", True):
                 name = f"{name}（未登记）" if name else "未登记曲库"
+            countable = self._is_countable(r)
+            if countable:
+                counts = [str(int(r.get(k) or 0))
+                          for k in ("tracks", "fake", "pending")]
+            else:
+                counts = ["—", "—", "—"]
             vals = [
                 name,
                 str(r.get("root") or ""),
                 str(r.get("status") or ""),
-                str(int(r.get("tracks") or 0)),
-                str(int(r.get("fake") or 0)),
-                str(int(r.get("pending") or 0)),
+                *counts,
                 str(r.get("last_checked") or "—"),
             ]
             for col, text in enumerate(vals):
@@ -150,10 +160,12 @@ class CockpitDialog(QDialog):
                     item.setToolTip(str(r.get("root") or ""))
                 self.table.setItem(row, col, item)
         online = sum(1 for r in rows if r.get("status") == "在线")
-        total_tracks = sum(int(r.get("tracks") or 0) for r in rows)
+        countable_n = sum(1 for r in rows if self._is_countable(r))
+        total_tracks = sum(int(r.get("tracks") or 0)
+                           for r in rows if self._is_countable(r))
         self.summary_label.setText(
             f"曲库健康卡：共 {len(rows)} 个曲库（在线 {online} 个，"
-            f"曲目合计 {total_tracks} 首）")
+            f"可统计 {countable_n} 个；曲目合计 {total_tracks} 首）")
         if prev:
             for i in range(self.table.rowCount()):
                 it = self.table.item(i, 0)
@@ -256,12 +268,16 @@ class CockpitDialog(QDialog):
         row = self.table.currentRow()
         if row < 0:
             return {}
+        status = (self.table.item(row, 2).text()
+                  if self.table.item(row, 2) else "")
+        tracks = (self.table.item(row, 3).text()
+                  if self.table.item(row, 3) else "")
+        if status != "在线":
+            tracks = "—"
         return {
             "root": self.selected_root(),
-            "status": (self.table.item(row, 2).text()
-                       if self.table.item(row, 2) else ""),
-            "tracks": (self.table.item(row, 3).text()
-                       if self.table.item(row, 3) else ""),
+            "status": status,
+            "tracks": tracks,
         }
 
     def _emit_open(self) -> None:
