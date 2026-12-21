@@ -1,0 +1,162 @@
+<title>SonicCheck v2.3.0 交付评审与 v2.4.0 建议方案</title>
+
+<callout emoji="📌" background-color="light-blue" border-color="blue">
+  <p><b>结论：</b>v2.3.0 达到可发版状态，发版动作待你批准；不建议为体验项阻塞发版。v2.4.0 建议只做「把发现接到决定」：驾驶舱下钻、AI 建议可采纳（用户确认、可撤销）、诚实空值与换机引导，不改判定口径与状态库 schema。</p>
+</callout>
+
+<p><b>评审对象：</b>SonicCheck v2.3.0「多库驾驶舱 + AI 加餐」（批 6，本地 main @ 3516921）。<br/><b>日期：</b>2026-12-21。<br/><b>依据：</b>本地代码、设计书、发布说明草稿与测试收据；尚无真实用户行为数据。配套界面方案见 <a href="https://my.feishu.cn/docx/BaIKd9FKyoZPZvxmoiVcGHZ7nVd">《曲库驾驶舱 · 界面设计方案》</a>。</p>
+
+<h1>需要你拍板的 3 件事</h1>
+
+<ol>
+  <li seq="auto"><b>是否现在发 v2.3.0：</b>push main、打 tag <code>v2.3.0</code>、本地打包与冒烟、发布 GitHub Release；Gitee 按既有拍板继续暂缓。</li>
+  <li seq="auto"><b>是否采纳 v2.4.0 的 Now 范围：</b>驾驶舱下钻、AI 建议采用/忽略 + 撤销、诚实空值与换机引导。</li>
+  <li seq="auto"><b>是否允许「AI 建议可采纳」：</b>仅在用户逐条点击并在确认框确认后写入本库状态库，可撤销；AI 自身仍不执行文件动作。</li>
+</ol>
+
+<p>若暂不回复，本文按「保持现状：不发版、不进入实现」处理。</p>
+
+<h1>现状基线：v2.3.0 交付了什么</h1>
+
+<p>以下是本地代码、设计书与测试收据支持的事实，不代表已经发布。</p>
+
+<table>
+  <thead>
+    <tr><th background-color="light-gray">模块</th><th background-color="light-gray">已实现事实</th><th background-color="light-gray">边界与不变量</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><b>多曲库驾驶舱</b></td><td>已登记曲库健康卡 7 列（名称 / 路径 / 状态 / 曲目 / 假无损 / 待处理 / 上次校验）；状态含在线、未扫描、读取失败、离线；只读统计，不创建 library.db、不改状态库；扫描成功且存在状态库时自动登记。</td><td>独立模态对话框 980×640；「打开所选」只切到曲库根目录；多库不合并状态库。</td></tr>
+    <tr><td><b>便携模式</b></td><td>QSettings、AI 配置、libraries.json 放入 <code>&lt;曲库根&gt;/.soniccheck/config/</code>；本机只留指针；U 盘拔出或指针失效自动退回本机配置。</td><td>不加密 U 盘配置；API key 仍为 DPAPI 密文，换机器需重新填写。</td></tr>
+    <tr><td><b>跨库查歌</b></td><td>按歌名 / 歌手 / 专辑 / 文件名查询在线曲库；离线与读取失败分别标注；结果表 7 列（曲库 / 歌名 / 歌手 / 专辑 / 格式 / 判定 / 路径）。</td><td>只读；当前结果表没有「打开所在曲库/定位曲目」动作。</td></tr>
+    <tr><td><b>AI 六项能力</b></td><td>verdict、verdict_image、naming、brief、dupkeep、query；预算先算后花、后台请求、失败降级、结果缓存；多模态以频谱 PNG + 指标行送模型。</td><td>只建议不执行；query 只发送查询句，本地过滤当前扫描结果中的 STATUS_DONE 并展示前 100 条；多模态需模型支持图片输入。</td></tr>
+    <tr><td><b>判定与数据</b></td><td>analyzer 自 f7f3f3a 起零改动；ENGINE_VERSION=1；SCHEMA_VERSION=5；tests/run_all.py 27 套件全绿；dev/audit_slots_dynamic.py 51 个入口无异常。</td><td>判定口径与 schema 未变；一个曲库一个 library.db；源文件只读、输出不覆盖。</td></tr>
+  </tbody>
+</table>
+
+<h1>v2.3.0 评审：按严重程度</h1>
+
+<h2>阻塞（发版动作，不是产品缺陷）</h2>
+
+<p><b>v2.3.0 尚未发布。</b>本地 main 最新提交为 <code>3516921</code>，尚未 push、未打 tag、未打包、未创建 Release；发布说明仍为草稿，资产大小与 SHA256 待打包后填写。发版需按既有纪律执行：草稿 Release 先行、tag 永不复用、CI 资产独立命名 <code>v2.3.0-ci</code>；Gitee 继续暂缓。GitHub 上的空草稿 <code>490957132</code> 仍需你在网页端删除。</p>
+
+<p><b>影响：</b>当前不能对外宣称 v2.3.0 已发布。<b>验收：</b>tag <code>v2.3.0</code>、zip 资产、Release 说明与 SHA256 一致，主流程冒烟通过。</p>
+
+<h2>重要（降低价值或造成误读，不阻塞发版）</h2>
+
+<table>
+  <thead>
+    <tr><th background-color="light-gray">编号</th><th background-color="light-gray">问题与证据</th><th background-color="light-gray">影响</th><th background-color="light-gray">建议与验收</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><b>I-1</b></td>
+      <td><b>驾驶舱「发现→处理」断链。</b>健康卡只有打开所选曲库（切到曲库根），待处理列没有下钻；跨库查歌结果表没有激活信号；<code>on_open</code> 只执行 <code>set_folder</code> 后关闭对话框。</td>
+      <td>看到「待处理 146 首」后还要自己回主窗口找队列；查歌只回答「在哪」，不能落到「打开哪首」。</td>
+      <td><b>v2.4.0 Now-1 驾驶舱下钻。</b>验收：选中在线库 → 进入该库待处理队列 ≤2 步；激活查歌结果 → 打开所在库并定位曲目；离线库给出说明、不切换。保留只读统计与现有对话框。</td>
+    </tr>
+    <tr>
+      <td><b>I-2</b></td>
+      <td><b>AI 建议没有「去留」入口。</b><code>dupkeep</code> 用 QMessageBox 展示文本结果，只校验保留项必须属于该组，不写回保留决定；真正的保留/忽略只在待处理队列里手工完成。</td>
+      <td>每条建议要用户自己翻回队列找对应组；采纳与忽略没有回执，AI 能力停在「看一眼」。</td>
+      <td><b>v2.4.0 Now-2 建议采用/忽略 + 撤销。</b>采用前二次确认；只写本库状态库；忽略不改变保留状态；撤销可恢复；不移动/删除文件。验收覆盖确认、写入、撤销三条路径，无确认零写入。</td>
+    </tr>
+    <tr>
+      <td><b>I-3</b></td>
+      <td><b>离线 / 未扫描显示 0。</b><code>CockpitDialog.set_rows</code> 对曲目、假无损、待处理直接 <code>int(r.get(...) or 0)</code>；<code>core/cockpit.py</code> 对离线库返回 0 与空字符串。</td>
+      <td>用户可能把「读不到」误读成「0 首假无损 / 已清干净」，与状态列的离线含义冲突。</td>
+      <td><b>v2.4.0 Now-3 诚实空值。</b>非在线库三列显示「—」，曲目合计只统计在线或有数据的库。验收：离线/未扫描显示「—」，在线数值与合计逻辑不变，补 UI 回归测试。</td>
+    </tr>
+    <tr>
+      <td><b>I-4</b></td>
+      <td><b>便携模式换机预期落差。</b>发布说明已列明：U 盘配置不加密，API key 为 DPAPI 密文，换机器需重填；当前工具提示只说明「U 盘拔出自动退回本机配置」。</td>
+      <td>用户换机首次打开以为配置齐全，直到调用 AI 才发现要重填 key。</td>
+      <td><b>v2.4.0 Now-3 换机引导。</b>检测到便携配置已加载但需要重填 key 时，在界面提示并给「去填写」直达 AI 设置；不记录、不打印 key。验收：新机器模拟出现提示且可直达设置；发布说明同步。</td>
+    </tr>
+    <tr>
+      <td><b>I-5</b></td>
+      <td><b>自然语言查询范围易误解。</b>发布说明注明查询只在当前扫描结果的 STATUS_DONE 中过滤；入口与结果文案没有强调范围。</td>
+      <td>用户可能以为是「跨库全库搜索」，对未扫描、读取失败的曲库产生错误预期。</td>
+      <td><b>随 Now-3 文案修正。</b>在入口或结果摘要标明「当前扫描结果」；不改变查询行为。验收：界面文案与发布说明一致。</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><b>判断：</b>I-1 与 I-2 是 v2.4.0 的主要价值来源；I-3 是数据诚实问题，建议在 v2.3.0 发版前顺手小修，或在发版后立即补丁；I-4 / I-5 可与 Now-3 合并处理。以上对用户影响均属基于代码与流程的推断，尚无真实使用数据验证。</p>
+
+<h1>v2.4.0 建议：范围与优先级</h1>
+
+<p><b>排序问题：</b>单人维护、资源有限；目标是让 v2.3.0 已具备的多库发现能力真正进入用户动作，而不是再加一项 AI 能力。<b>硬约束：</b>不改 <code>core/analyzer.py</code> 判定口径与评分公式，ENGINE_VERSION=1、SCHEMA_VERSION=5；AI 只建议、不执行文件动作；源文件只读、输出不覆盖；不合并多库状态库；不新增第三方运行依赖；保留现有驾驶舱对话框与待处理队列入口。</p>
+
+<html5-block path="@work-loop-v2.4.html"></html5-block>
+
+<h2>Now · v2.4.0 建议范围</h2>
+
+<table>
+  <thead>
+    <tr><th background-color="light-gray">事项</th><th background-color="light-gray">为什么现在 / 做什么</th><th background-color="light-gray">依赖与边界</th><th background-color="light-gray">结果信号与退出条件</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><b>Now-1<br/>驾驶舱下钻</b></td>
+      <td>v2.3.0 已完成只读聚合与查歌，下一步动作仍靠用户自己找。让在线库的待处理数与查歌结果可直接打开对应曲库，并定位待处理队列或目标曲目。</td>
+      <td>复用现有 <code>on_open</code> 切库与待处理队列路径；需要结果表定位接口；不新增扫描/判定动作，不改状态库结构。</td>
+      <td>信号：从发现到队列/曲目 ≤2 步；离线库不误切换。退出：3 个真实曲库样本走通，全量门禁绿，UI 测试覆盖离线/读取失败分支。</td>
+    </tr>
+    <tr>
+      <td><b>Now-2<br/>建议采用/忽略 + 撤销</b></td>
+      <td>dupkeep 只弹文本，采纳无回执。把重复组保留建议改为可逐组操作：采用前二次确认，写入本库状态库的决策记录；忽略不改变保留状态；支持撤销。</td>
+      <td>复用 MarksDialog / 标记决定 / journal 现有语义；沿用 schema=5，不新增表；AI 自身仍不执行；只覆盖重复组保留建议，其他 AI 能力继续只展示。</td>
+      <td>信号：采纳、忽略、撤销均可查；从建议到决定不再需要手工找组。退出：三条路径测试绿；无确认零写入；不产生文件移动或删除。</td>
+    </tr>
+    <tr>
+      <td><b>Now-3<br/>诚实空值、换机引导与文案</b></td>
+      <td>处理 I-3 / I-4 / I-5：离线与未扫描显示「—」；便携换机首开提示重填 API key 并直达设置；自然语言查询标注「当前扫描结果」。</td>
+      <td>仅 UI 展示与引导，无 schema 变更；不改 AI 发送内容；可与 Now-1 同批或先行小修。</td>
+      <td>退出：离线三列显示「—」且不计入合计；换机提示出现且可直达设置；查询文案与行为一致；补发布说明。</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>明确不进入 v2.4.0</h2>
+
+<ul>
+  <li><b>跨库自然语言查询：</b>需要新的跨库查询契约与成本评估，放入 Next。</li>
+  <li><b>操作回执 / 撤销审计扩展到全部 AI 能力：</b>依赖 Now-2 的记录模型，先验证单条采纳是否被使用，放入 Next。</li>
+  <li><b>跨库重复候选、便携配置加密：</b>复杂度与安全取舍较高，只在 Later 登记方向，不作承诺。</li>
+  <li><b>一键批量采纳所有 AI 建议：</b>先验证单条采纳的信任与撤销，不进入 Now。</li>
+  <li><b>判定口径 / 评分模型调整、自动整理或自动删除：</b>违反不变量与 DEC-013，不做。</li>
+  <li><b>Gitee 发行版：</b>按既有拍板继续暂缓。</li>
+</ul>
+
+<h2>Outcome-driven Roadmap</h2>
+
+<table>
+  <thead>
+    <tr><th background-color="light-gray">字段</th><th background-color="light-gray">Now · v2.4.0 建议</th><th background-color="light-gray">Next</th><th background-color="light-gray">Later</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><b>目标结果</b></td><td>从多库发现到具体动作 ≤2 步；每条 AI 建议都有明确去留。</td><td>跨库整理更省心：自然语言可跨在线库查询，操作有回执可撤销。</td><td>更深的跨库能力：跨库重复候选、便携凭据加密。</td></tr>
+    <tr><td><b>当前问题</b></td><td>驾驶舱只到曲库根；AI 建议只展示；离线显示 0、换机需重填 key 未提示。</td><td>自然语言查询仅当前扫描结果；操作回执不完整。</td><td>跨库去重与便携加密尚未验证，存在误报与安全取舍。</td></tr>
+    <tr><td><b>关键行动</b></td><td>Now-1 下钻；Now-2 建议采用/忽略 + 撤销；Now-3 诚实空值、换机引导与文案。</td><td>跨库自然语言查询；操作回执与撤销审计。</td><td>跨库重复候选；便携配置加密（例如口令派生密钥）。</td></tr>
+    <tr><td><b>依赖与容量</b></td><td>复用现有 cockpit / MarksDialog / journal；单人维护，不承诺日期或人力百分比。</td><td>依赖 Now 的采纳记录可用于评估，且需你另行拍板。</td><td>依赖安全评估与更多验证；未进入排期。</td></tr>
+    <tr><td><b>结果信号</b></td><td>从发现到动作 ≤2 步；建议去留可查；离线/换机误读减少（待验证，先建基线）。</td><td>跨库查询命中与回执可审计；用户无需切窗拼信息。</td><td>先定义验证问题，不预设指标。</td></tr>
+    <tr><td><b>退出条件</b></td><td>3 个真实曲库样本走通；全量门禁绿；ENGINE_VERSION=1 与 SCHEMA_VERSION=5 未变；采用前必确认。</td><td>单独评审后进入排期，未满足则保持探索。</td><td>未进入评估前不设退出条件。</td></tr>
+    <tr><td><b>重排触发器</b></td><td>若状态库写入/撤销方案有争议 → 暂停 Now-2，仅做 Now-1 与 Now-3；若采纳率低 → 复盘是否退回只展示。</td><td>若 Now 采纳/忽略记录不足以评估 → 延后并补采集。</td><td>新安全需求或真实用户反馈出现时再评估。</td></tr>
+  </tbody>
+</table>
+
+<h1>发版准入与下一步</h1>
+
+<ol>
+  <li seq="auto"><b>v2.3.0 发版（待批准）：</b>复跑 <code>python tests/run_all.py</code> 全绿 → 打包 <code>SonicCheck_v2.3.0_win64.zip</code> → 启动冒烟 → push main 与 tag <code>v2.3.0</code> → 草稿 Release 上传资产 → 核对并回填大小与 SHA256 → 发布；CI 资产独立命名 <code>v2.3.0-ci</code>。</li>
+  <li seq="auto"><b>发版后清理：</b>删除 GitHub 空草稿 <code>490957132</code>（需你网页端操作）；Gitee 继续暂缓。</li>
+  <li seq="auto"><b>若采纳 Now 范围：</b>先把上述决定登记进决策记忆与任务书，再开批；先做 Now-3 小修或与 Now-1 同批；整个批次不触碰 <code>core/analyzer.py</code>。</li>
+</ol>
+
+<h1>来源与未验证</h1>
+
+<ul>
+  <li><b>已读取：</b>本地 v2.3.0 的 <code>docs/release/release_notes_v2.3.0.md</code>、<code>docs/design/MULTI_LIBRARY.md</code>、<code>docs/design/AI_ASSIST.md</code>、<code>docs/design/ARCHITECTURE.md</code>、<code>docs/design/DATA_MODEL.md</code>、<code>docs/tasks/ROADMAP_v2.1.md</code>、<code>widgets/cockpit_dialog.py</code>、<code>app_controllers.py</code> 与本地提交至 <code>3516921</code> 的状态。</li>
+  <li><b>未验证：</b>没有真实用户行为数据、采纳率或步骤耗时基线，也没有做 3 个真实曲库样本走查；文中「减少操作、提高信任」是待验证假设，不是已证实收益。</li>
+  <li><b>发布状态：</b>v2.3.0 仅在本地提交，未推送、未打 tag、未打包、未发布。</li>
+</ul>

@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="use-iframe" content="true">
+<meta name="html-box-height-mode" content="auto">
+<meta name="description" content="SonicCheck v2.3.0 工作闭环评审与 v2.4.0 建议范围：驾驶舱下钻、AI 建议可采纳、诚实空值与换机引导。">
+<title>SonicCheck：把发现接到决定（v2.3.0 评审 → v2.4.0 建议）</title>
+<style>
+  :root{
+    --paper:#F5F2EA; --panel:#FFFEFB; --ink:#16211F; --muted:#4E5F5B;
+    --line:#CFCBC0; --rail:#C8C3B7; --teal:#0A655D; --teal-bg:#E1F2EE;
+    --amber:#7A5200; --amber-bg:#FBF1DC; --coral:#A33A2F; --coral-bg:#F8E5E1;
+    --gray-bg:#ECE9E1;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--paper);color:var(--ink);
+    font-family:system-ui,"Microsoft YaHei","PingFang SC","Segoe UI",sans-serif;
+    -webkit-font-smoothing:antialiased}
+  .wrap{width:100%;max-width:980px;margin:0 auto;padding:28px 24px 22px}
+  .eyebrow{font-size:12px;letter-spacing:.16em;font-weight:700;color:var(--teal)}
+  h1{font-size:clamp(26px,4vw,38px);line-height:1.22;margin:8px 0 8px;letter-spacing:-.01em}
+  .sub{font-size:15px;line-height:1.65;color:var(--muted);margin:0;max-width:66ch}
+  .legend{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+  .pill{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:5px 11px;
+    font-size:12px;font-weight:700;line-height:1.4;border:1px solid transparent;white-space:nowrap}
+  .pill.now{color:var(--teal);background:var(--teal-bg);border-color:#B7DDD5}
+  .pill.prop{color:var(--amber);background:var(--amber-bg);border-color:#E8CF9A}
+  .pill.keep{color:var(--muted);background:var(--gray-bg);border-color:#D8D3C8}
+  .pill .dot{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block}
+
+  .section-label{display:flex;align-items:center;gap:10px;margin:24px 0 12px;
+    font-size:12px;font-weight:700;letter-spacing:.12em;color:var(--muted);text-transform:uppercase}
+  .section-label:after{content:"";height:1px;flex:1;background:var(--line)}
+
+  .loop{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 18px 10px}
+  .step{display:grid;grid-template-columns:46px 1fr;gap:14px;padding:16px 0;position:relative}
+  .step + .step{border-top:1px solid #E4E0D6}
+  .step:before{content:"";position:absolute;left:22px;top:58px;bottom:-14px;width:2px;background:var(--rail)}
+  .step:last-child:before{display:none}
+  .num{width:44px;height:44px;border-radius:50%;background:var(--teal);color:#fff;display:flex;
+    align-items:center;justify-content:center;font-size:15px;font-weight:800;letter-spacing:.02em;
+    position:relative;z-index:1;flex:none}
+  .step.keep-step .num{background:#53635F}
+  .step-body{min-width:0}
+  .step-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:6px}
+  .step-title{font-size:19px;font-weight:800;line-height:1.35}
+  .state{font-size:14.5px;line-height:1.65;color:var(--ink);margin:0}
+  .state b{font-weight:700}
+  .bridge{margin-top:10px;border-left:3px solid #D6A23D;background:var(--amber-bg);
+    border-radius:0 5px 5px 0;padding:9px 12px;font-size:14px;line-height:1.62;color:#513A08}
+  .bridge .tag{display:inline-block;font-weight:800;color:var(--amber);margin-right:6px}
+  .keep-line{margin-top:9px;border-left:3px solid #A9B5B0;background:#F0F3F0;
+    border-radius:0 5px 5px 0;padding:8px 12px;font-size:14px;line-height:1.6;color:#3F4F4A}
+  .keep-line b{color:#263F39}
+
+  .loopback{display:flex;align-items:flex-start;gap:10px;margin-top:14px;padding:11px 14px;
+    border-radius:6px;background:var(--teal-bg);color:#074D47;font-size:14px;line-height:1.6}
+  .loopback .icon{font-size:18px;line-height:1.3;font-weight:700}
+
+  .mini-fix{margin-top:14px;background:var(--panel);border:1px solid var(--line);
+    border-radius:8px;padding:13px 16px;display:grid;grid-template-columns:auto 1fr;gap:12px;align-items:start}
+  .mini-fix .badge{font-size:12px;font-weight:800;color:var(--amber);background:var(--amber-bg);
+    border:1px solid #E8CF9A;border-radius:4px;padding:4px 8px;white-space:nowrap}
+  .mini-fix p{margin:0;font-size:14px;line-height:1.65;color:var(--ink)}
+  .mini-fix p span{color:var(--muted)}
+
+  .lanes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+  .lane{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 15px 15px;
+    display:flex;flex-direction:column;gap:8px}
+  .lane.now{border-top:4px solid var(--teal)}
+  .lane.next{border-top:4px solid #C9962B}
+  .lane.later{border-top:4px solid #8F9A96}
+  .lane-tag{font-size:11.5px;font-weight:800;letter-spacing:.12em}
+  .lane.now .lane-tag{color:var(--teal)}
+  .lane.next .lane-tag{color:var(--amber)}
+  .lane.later .lane-tag{color:#4E5F5B}
+  .lane h2{font-size:18px;line-height:1.35;margin:0}
+  .lane dl{margin:0;display:grid;gap:6px}
+  .lane dt{font-size:11.5px;font-weight:800;color:var(--muted);letter-spacing:.05em;margin-top:4px}
+  .lane dd{margin:0;font-size:14px;line-height:1.62;color:var(--ink)}
+  .lane dd b{font-weight:700}
+  .gate{margin-top:2px;padding-top:9px;border-top:1px dashed var(--line);
+    font-size:13px;line-height:1.6;color:var(--muted)}
+  .gate b{color:var(--ink)}
+
+  .guard{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px}
+  .guard span{font-size:12.5px;line-height:1.5;color:#3B4B47;background:var(--gray-bg);
+    border:1px solid #D8D3C8;border-radius:5px;padding:6px 10px}
+  .foot{margin-top:14px;font-size:12px;line-height:1.6;color:var(--muted);
+    display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  @media (max-width:760px){
+    .wrap{padding:22px 16px 18px}
+    .lanes{grid-template-columns:1fr}
+    .step{grid-template-columns:40px 1fr;gap:11px}
+    .num{width:38px;height:38px;font-size:14px}
+    .step:before{left:19px;top:50px}
+    .mini-fix{grid-template-columns:1fr;gap:8px}
+  }
+  @media (max-width:420px){
+    .step{grid-template-columns:34px 1fr;gap:9px}
+    .num{width:32px;height:32px;font-size:13px}
+    .step:before{left:16px;top:44px}
+  }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="eyebrow">SONICCHECK · v2.3.0 评审 → v2.4.0 建议</div>
+  <h1>把「发现」接到「决定」</h1>
+  <p class="sub">v2.3.0 的能力已经齐了；下一版先补三处断点，不动判定口径与状态库 schema。下图上半是当前工作闭环，下半是建议范围——均为产品提议，待你拍板。</p>
+  <div class="legend" aria-label="图例">
+    <span class="pill now"><i class="dot"></i>v2.3.0 现状</span>
+    <span class="pill prop"><i class="dot"></i>v2.4.0 补链提议</span>
+    <span class="pill keep"><i class="dot"></i>保持不变</span>
+  </div>
+
+  <div class="section-label">当前工作闭环 · 断点在哪</div>
+  <section class="loop" aria-label="从发现到记忆的五步工作闭环">
+    <div class="step">
+      <div class="num">01</div>
+      <div class="step-body">
+        <div class="step-head"><span class="step-title">发现</span><span class="pill now">v2.3.0 已有</span></div>
+        <p class="state">驾驶舱汇总已登记曲库的健康与待处理，只读不写库；跨库查歌覆盖在线库，离线和读取失败分别标注。</p>
+        <div class="bridge"><span class="tag">补链 ①</span>让数字和查歌结果能下钻：打开对应曲库，并直接定位到待处理队列或目标曲目。</div>
+      </div>
+    </div>
+    <div class="step keep-step">
+      <div class="num">02</div>
+      <div class="step-body">
+        <div class="step-head"><span class="step-title">判断</span><span class="pill keep">冻结，不改</span></div>
+        <p class="state">假无损三规则与六维评分保持原样；AI 只在灰区补充证据，多模态只送频谱 PNG 与指标行。</p>
+        <div class="keep-line"><b>不变量：</b>analyzer 不改，ENGINE_VERSION = 1，评分公式与 schema = 5 不动。</div>
+      </div>
+    </div>
+    <div class="step">
+      <div class="num">03</div>
+      <div class="step-body">
+        <div class="step-head"><span class="step-title">决定</span><span class="pill now">v2.3.0 只展示</span></div>
+        <p class="state">重复组保留建议只弹文本结果；控制器校验保留项必须属于该组，但不写回保留决定，也不改文件。</p>
+        <div class="bridge"><span class="tag">补链 ②</span>给每条建议加「采用 / 忽略」，采用前确认；只写入本库决策记忆，AI 不直接执行任何文件动作。</div>
+      </div>
+    </div>
+    <div class="step">
+      <div class="num">04</div>
+      <div class="step-body">
+        <div class="step-head"><span class="step-title">动作</span><span class="pill now">v2.3.0 到曲库根</span></div>
+        <p class="state">驾驶舱「打开所选」只切换到该曲库目录；队列和曲目仍要用户自己在主窗口里再找一遍。</p>
+        <div class="bridge"><span class="tag">补链 ① 续</span>让「打开」带着目标进去：从待处理数、查歌结果或建议行直接落到对应曲目或队列项。</div>
+      </div>
+    </div>
+    <div class="step">
+      <div class="num">05</div>
+      <div class="step-body">
+        <div class="step-head"><span class="step-title">记忆</span><span class="pill now">v2.3.0 手工决定</span></div>
+        <p class="state">状态库已有保留决定与标记；AI 建议的采纳、忽略没有回执，也和后续撤销脱节。</p>
+        <div class="bridge"><span class="tag">补链 ② 续</span>记录每条建议的去留并支持撤销；只写本库状态库，不改音频文件、不覆盖已有输出。</div>
+      </div>
+    </div>
+  </section>
+
+  <div class="loopback"><span class="icon" aria-hidden="true">↺</span><span><b>下次开工回到 01：</b>只读聚合把新的在线状态和待处理数量重新摊开，形成「发现 → 判断 → 决定 → 动作 → 记忆」的闭环。</span></div>
+
+  <div class="mini-fix">
+    <span class="badge">Now-3 · 小修</span>
+    <p>离线 / 未扫描的曲库，曲目、假无损、待处理显示「—」而不是 0；便携模式换机首次打开时，明确提示需要重填 API key 并直达设置。<span>低风险、可回退，不改状态库。</span></p>
+  </div>
+
+  <div class="section-label">v2.4.0 建议范围 · 待拍板</div>
+  <section class="lanes" aria-label="v2.4.0 建议路线：Now / Next / Later">
+    <article class="lane now">
+      <div class="lane-tag">NOW · v2.4.0 建议</div>
+      <h2>从发现到动作 ≤ 2 步</h2>
+      <dl>
+        <dt>目标结果</dt>
+        <dd>用户从多库发现到具体动作不超过两步；每条 AI 建议都有明确去留。</dd>
+        <dt>包含</dt>
+        <dd>① 驾驶舱下钻　② 建议采用 / 忽略 + 撤销　③ 诚实空值与换机引导</dd>
+        <dt>退出条件</dt>
+        <dd>3 个真实曲库样本走通闭环；全量门禁绿；ENGINE_VERSION = 1、SCHEMA_VERSION = 5 未变；采用前必确认。</dd>
+      </dl>
+      <div class="gate"><b>先做：</b>这是唯一直接改善「发现→处理」主路径的一组改动。</div>
+    </article>
+    <article class="lane next">
+      <div class="lane-tag">NEXT · 进入条件满足后</div>
+      <h2>跨库整理更省心</h2>
+      <dl>
+        <dt>目标结果</dt>
+        <dd>自然语言能跨在线曲库查询；每次采纳 / 忽略都有可回看、可撤销的回执。</dd>
+        <dt>候选</dt>
+        <dd>跨库自然语言查询（仍不发送逐首曲目数据）；操作回执与撤销审计。</dd>
+        <dt>进入条件</dt>
+        <dd>Now 的采纳记录足以评估；需要你拍板后再进入。</dd>
+      </dl>
+      <div class="gate"><b>不预设排期：</b>先看 Now 的实际使用价值再决定。</div>
+    </article>
+    <article class="lane later">
+      <div class="lane-tag">LATER · 探索，不承诺</div>
+      <h2>更深的跨库能力</h2>
+      <dl>
+        <dt>方向</dt>
+        <dd>跨库重复候选；便携配置加密（例如口令派生密钥保护 AI 凭据）。</dd>
+        <dt>为什么后置</dt>
+        <dd>涉及更高复杂度与安全取舍，不能顺手塞进 v2.4.0。</dd>
+        <dt>边界</dt>
+        <dd>仍是「AI 只建议、用户决定」，不做自动移动或删除。</dd>
+      </dl>
+      <div class="gate"><b>仅登记方向：</b>不是版本承诺。</div>
+    </article>
+  </section>
+
+  <div class="guard" aria-label="四个不变量">
+    <span>判定口径冻结 · ENGINE_VERSION = 1</span>
+    <span>状态库 schema = 5 · 不合并多库状态</span>
+    <span>AI 只建议，不执行文件动作</span>
+    <span>源文件只读，输出不覆盖</span>
+  </div>
+  <div class="foot">
+    <span>现状来自本地 v2.3.0 代码、设计书与测试收据；用户行为影响为待验证推断。</span>
+    <span>SONICCHECK · 产品评审附图 · 2026-12-21</span>
+  </div>
+</main>
+</body>
+</html>
