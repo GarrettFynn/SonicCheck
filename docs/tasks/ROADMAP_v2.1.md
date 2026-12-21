@@ -1,7 +1,7 @@
 # v2.1 路线图
 
 > 状态：批 0 / 1 / 2 / 3 / 4 / 5 已完成；v2.1.0 与 v2.1.1（热修）已发布（GitHub Release；
-> Gitee 发行版按用户拍板暂缓）；**v2.2.0（批 5）本地完成、待发版**。
+> Gitee 发行版按用户拍板暂缓）；**v2.2.0（批 5）已发布**（2026-12-21，GitHub Release；Gitee 暂缓）。
 > 最后更新：2026-12-21。
 
 ## 一、v2.1 的主题
@@ -22,10 +22,10 @@
 | 批 2b | AI 助手接线（UI） | ✅ 已提交 | `33c062b` | [AI_ASSIST](../design/AI_ASSIST.md) |
 | 批 3 | 传输清单导出 + 目标介质校验 | ✅ 已发布 v2.1.0 | `2b7c7bd` `154099a` `44b5563` `8ebb1ac` | [TRANSFER](../design/TRANSFER.md) |
 | 批 4 | v2.0.2 遗留缺陷清理（4 条） | ✅ 已发布 v2.1.1 | `06f9443` `a514fdd` `5fb948a` `e7a4edf` `e6e3054` | [archive/TASK_批4_缺陷清理](archive/TASK_批4_缺陷清理.md) |
-| 批 5 | v2.2.0 把整理写进文件：A 标签写回/归整/m3u8 + B 新歌哨兵 + D DRM 合规识别 + 小修包 | ✅ 本地完成，**待发版**（未 push / tag / Release） | `fecf402` `253455b` `3a2c3d5` `9427de6` `0a7bb2c` `a969497` `85a7110` `bd2816a` + 收尾提交 | [TAG_ORGANIZE](../design/TAG_ORGANIZE.md) / [SENTINEL](../design/SENTINEL.md) / [DRM_DETECT](../design/DRM_DETECT.md) |
+| 批 5 | v2.2.0 把整理写进文件：A 标签写回/归整/m3u8 + B 新歌哨兵 + D DRM 合规识别 + 小修包 | ✅ 已发布 v2.2.0（2026-12-21，GitHub Release） | `fecf402` `253455b` `3a2c3d5` `9427de6` `0a7bb2c` `a969497` `85a7110` `bd2816a` + 收尾提交 | [TAG_ORGANIZE](../design/TAG_ORGANIZE.md) / [SENTINEL](../design/SENTINEL.md) / [DRM_DETECT](../design/DRM_DETECT.md) |
 | 发版 | v2.1 打包发布 | ✅ v2.1.0 已发布 | — | [TASK_发版_v2.1](TASK_发版_v2.1.md) |
 | 发版 | v2.1.1 热修打包发布 | ✅ 已发布（2026-12-21，GitHub Release；Gitee 暂缓） | — | [TASK_发版_v2.1](TASK_发版_v2.1.md) |
-| 发版 | v2.2.0 打包发布 | ⏳ 待用户批准后另走发版流程 | — | [release_notes_v2.2.0](../release/release_notes_v2.2.0.md) |
+| 发版 | v2.2.0 打包发布 | ✅ 已发布（2026-12-21，GitHub Release id 490961484；tag `v2.2.0`；Gitee 暂缓） | — | [release_notes_v2.2.0](../release/release_notes_v2.2.0.md) |
 
 ## 三、待办
 
@@ -41,11 +41,11 @@
       有意跳过，随 v2.1.1 一起发）→ [TASK_发版_v2.1.md](TASK_发版_v2.1.md)
 - [x] **发版 v2.1.1**（热修已发布，2026-12-21，GitHub Release 已 Publish；
       Gitee 发行版按用户拍板**暂缓**——本轮「gitee 那一端先不管」）
-- [x] **internal 分支** merge main 跟进（DEC-009 分支模型）——已同步至 `a209a63`
+- [x] **internal 分支** merge main 跟进（DEC-009 分支模型）——已同步至 2026-12-21（含 v2.2.0 发版记忆）
 - [x] **批 5（v2.2.0）**：A 标签写回/目录归整/m3u8 + B 新歌哨兵 + D DRM 合规识别 + 小修包
-      → 已完成（本地 main，待发版），任务书归档
+      → 已发布 v2.2.0（2026-12-21），任务书归档
       [archive/TASK_批5_v2.2整理闭环.md](archive/TASK_批5_v2.2整理闭环.md)
-- [ ] **发版 v2.2.0**：push / tag / zip / GitHub Release（等用户批准；Gitee 本轮暂缓）
+- [x] **发版 v2.2.0**：push / tag / zip / GitHub Release 已完成（2026-12-21；Gitee 本轮暂缓）
 
 ### 已挂账的候选（未排期，需拍板）
 

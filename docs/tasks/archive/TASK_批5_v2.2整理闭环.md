@@ -1,6 +1,6 @@
 # 任务书：批 5（v2.2.0）—— 把整理写进文件（A + B + D + 小修包）
 
-> 状态：**已完成（2026-12-21，本地 main；v2.2.0 待发版：未 push / 未打 tag / 未发 Release）**｜预计规模：L（A 4~6 天 + B 2~3 天 + D 1~2 天 + 小修包 1 天）
+> 状态：**已完成并随 v2.2.0 发布（2026-12-21，GitHub Release）**｜预计规模：L（A 4~6 天 + B 2~3 天 + D 1~2 天 + 小修包 1 天）
 > 依赖：v2.1.1 已发布（2026-12-21）；DEC-001 冻结口径不变
 > 前置拍板：用户 2026-12-21 确认 v2.2.0 范围 A+B+D+小修包；歌单口径选 B（收紧进 unmatched）；标签写回选 **mutagen**（见 DEC-017）
 > 完成后产出：**v2.2.0**（C 多曲库/便携 + E AI 加餐排 v2.3.0，不在本批）
@@ -117,7 +117,7 @@ v2.1 给工具装上了记忆与传输闭环，但「整理」只走到文件名
   `docs/design/DRM_DETECT.md`（D）；更新 `ARCHITECTURE.md` / `DATA_MODEL.md` /
   `MARKS.md` / `docs/INDEX.md` / `ONBOARDING.md` / handoff 包；
 - 版本号：`main_window.py APP_VERSION` → `2.2.0`、README 当前版本段、
-  `docs/release/release_notes_v2.2.0.md` 草稿（发版另走发版流程，不在本批推送）；
+  `docs/release/release_notes_v2.2.0.md`（已定稿并随 v2.2.0 发布）；
 - `dev/audit_slots_dynamic.py` 新增入口全部登记（P-024 安全桩：文件对话框/网络/
   外部配置全部 mock），`tests/test_slot_refs.py` LOCAL_FILES 同步；
 - 记忆回写：DEC-017、`tasks/current.md`、`sessions/2026-12-21.md`（或当日文件）。

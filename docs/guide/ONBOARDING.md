@@ -127,13 +127,14 @@ dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现�
 
 ## 五、当前状态（2026-12-21）
 
-- **已发布**：**v2.1.1**（2026-12-21 热修）——清掉 v2.0.2 遗留 4 条缺陷，
-  含 v2.1.0 全部内容（批 0~3）；GitHub Release 已 Publish，origin / github 两端 main
-  与 tag 已同步（Gitee 按拍板暂缓）
-- **本地主线已完成 v2.2.0（批 5「把整理写进文件」，待发版）**：A 标签写回（mutagen）+
+- **已发布**：**v2.2.0**（2026-12-21「把整理写进文件」，批 5）——A 标签写回（mutagen）+
   目录归整 + m3u8、B 新歌哨兵、D DRM 合规识别、小修包（CLI stdout 容错 / 歌单口径 B /
-  compare 合成样本）；`APP_VERSION` = `2.2.0`；**未推送、未打 tag、未发 Release**
-  （等用户批准另走发版流程）；发布说明草稿见 [release/release_notes_v2.2.0.md](../release/release_notes_v2.2.0.md)
+  compare 合成样本）；`APP_VERSION` = `2.2.0`；GitHub Release 已 Publish（id `490961484`，
+  资产 `SonicCheck_v2.2.0_win64.zip`，177,358,664 bytes，SHA256 `0993da71…7d47b2`）；
+  origin / github 的 main 与 tag `v2.2.0` 已同步，Gitee 按拍板暂缓
+  （发布说明见 [release/release_notes_v2.2.0.md](../release/release_notes_v2.2.0.md)）
+- **上一版**：**v2.1.1**（2026-12-21 热修）——清掉 v2.0.2 遗留 4 条缺陷，含 v2.1.0
+  全部内容（批 0~3）；GitHub Release 已 Publish
 - **已归档任务书**：批 5 → [tasks/archive/TASK_批5_v2.2整理闭环.md](../tasks/archive/TASK_批5_v2.2整理闭环.md)；
   批 4 → [tasks/archive/TASK_批4_缺陷清理.md](../tasks/archive/TASK_批4_缺陷清理.md)；
   批 3 → [tasks/archive/TASK_批3_传输闭环.md](../tasks/archive/TASK_批3_传输闭环.md)
