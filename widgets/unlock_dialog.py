@@ -21,8 +21,8 @@ from PyQt6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox,
 from core.qqmusic_key import EkeyStore, ensure_ekeys
 from core.unlock import (ENCRYPTED_EXTS, UnlockCancelled,
                          detect_encrypted_type, find_encrypted_files,
-                         reset_tag_breaker, tag_breaker_tripped,
-                         unlock_file)
+                         reset_tag_breaker, sweep_unlock_temp_dir,
+                         tag_breaker_tripped, unlock_file)
 from widgets.qqmusic_guide_dialog import QQMusicGuideDialog
 
 _FMT_TAG = {'ncm': 'NCM', 'qmc': 'QMC'}
@@ -437,6 +437,11 @@ class UnlockDialog(QDialog):
         out_dir = self._out_dir()
         if not out_dir:
             return
+        # 批 4 D1：开跑前清掉上次崩溃残留的解锁临时文件（只按 unlock_ 前缀）
+        removed = sweep_unlock_temp_dir(out_dir)
+        if removed:
+            logger.info("已清理 %d 个历史临时文件（%s）", removed, out_dir)
+            self.status_label.setText(f"已清理 {removed} 个历史临时文件")
         target = {0: 'auto', 1: 'flac', 2: 'wav'}[
             self.combo_fmt.currentIndex()]
         self._running = True

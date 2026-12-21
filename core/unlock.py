@@ -986,6 +986,36 @@ def _release_dst(dst) -> None:
             _RESERVED_DST.discard(str(dst).lower())
 
 
+# 解锁临时文件前缀：mkstemp 生成 unlock_*.bin（_write_output 会换名成
+# unlock_*.flac/.mp3 等中间件）、unlock_meta_*.txt、unlock_cover_*.jpg。
+# 进程被杀时来不及走 finally 清理，只能下次开跑前按前缀扫掉。
+UNLOCK_TEMP_PREFIX = 'unlock_'   # 同时覆盖 unlock_meta_ / unlock_cover_
+
+
+def sweep_unlock_temp_dir(directory) -> int:
+    """清理输出目录里崩溃残留的解锁临时文件，返回清理数量。
+
+    只删解锁自己 mkstemp 出的固定前缀文件（unlock_*），绝不碰用户的
+    其它文件；形状对齐 AudioAnalyzer.sweep_temp_dir()（返回计数，调用方
+    打印「已清理 N 个历史临时文件」）；任何 OSError 静默吞掉。
+    """
+    removed = 0
+    try:
+        d = Path(directory)
+        if not d.is_dir():
+            return 0
+        for f in d.iterdir():
+            try:
+                if f.is_file() and f.name.startswith(UNLOCK_TEMP_PREFIX):
+                    f.unlink()
+                    removed += 1
+            except OSError:
+                pass
+    except OSError:
+        pass
+    return removed
+
+
 def _mux_timeout_for(path: str) -> int:
     """按输入文件大小缩放转码超时：基础 120s，超出部分按 2MB/s 保守速率追加
     （300MB hi-res → ~150s；1GB → ~512s），慢盘/大文件不再误杀"""

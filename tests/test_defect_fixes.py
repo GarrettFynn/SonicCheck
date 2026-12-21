@@ -7,8 +7,10 @@
 1. D2 companion_lrc：剥质量标记配歌词 / 精确同名优先 / 反向场景
 2. D2 调用方护栏：renamer / tag_renamer / deduper / playlist 四条链
 3. D3 match_entries：歌手校验 / 词边界 token / 歧义入 unmatched / 具体度优先
+4. D1 sweep_unlock_temp_dir：只删 unlock_ 前缀临时文件 + 开跑前触发
 """
 
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -16,6 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core import deduper, fsutil, playlist, renamer, tag_renamer
+from core import unlock as U
 from models.result_item import STATUS_DONE, ResultItem
 
 PASS = []
@@ -290,10 +293,77 @@ def test_d3_playlist_match():
     check('英文多词歌名命中', len(mr.matched) == 1)
 
 
+# ══════════════════════════════════════════════════════════════════
+# D1：解锁临时文件崩溃残留
+# ══════════════════════════════════════════════════════════════════
+
+def test_d1_sweep_unlock_temp():
+    print("4. D1 sweep_unlock_temp_dir：只删自己的临时前缀")
+    d = Path(tempfile.mkdtemp(prefix='d1_sweep_'))
+    (d / 'unlock_abc123.bin').write_bytes(b'x')
+    (d / 'unlock_meta_abc.txt').write_text('m', encoding='utf-8')
+    (d / 'unlock_cover_abc.jpg').write_bytes(b'j')
+    (d / 'unlock_abc123.flac').write_bytes(b'f')  # 已换成正确扩展名的中间件
+    user1 = d / '我的歌.flac'
+    user1.write_bytes(b'u')
+    user2 = d / '歌名.lrc'
+    user2.write_text('l', encoding='utf-8')
+    user3 = d / 'unlock'  # 没有下划线，不是临时文件
+    user3.write_bytes(b'n')
+
+    n = U.sweep_unlock_temp_dir(str(d))
+    check('清理计数为 4', n == 4, str(n))
+    left = sorted(p.name for p in d.iterdir())
+    check('只剩用户文件',
+          left == sorted(['我的歌.flac', '歌名.lrc', 'unlock']), str(left))
+    check('重复清理返回 0', U.sweep_unlock_temp_dir(str(d)) == 0)
+    check('目录不存在也不抛',
+          U.sweep_unlock_temp_dir(str(d / '不存在的目录')) == 0)
+
+
+def test_d1_dialog_start_sweeps():
+    """开跑前（UnlockDialog._on_start）清一次输出目录里的历史残留"""
+    print("4b. D1 解锁对话框开跑前触发清理")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PyQt6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+
+    from core import qqmusic_key as _Q
+    orig_store = _Q.STORE_PATH
+    _Q.STORE_PATH = Path(tempfile.mkdtemp(prefix='d1_store_')) / 'ekeys.json'
+    try:
+        from widgets.unlock_dialog import UnlockDialog
+        d = Path(tempfile.mkdtemp(prefix='d1_dialog_'))
+        (d / 'unlock_x.bin').write_bytes(b'x')
+        (d / '我的歌.flac').write_bytes(b'k')
+        dlg = UnlockDialog(default_out=str(d))
+
+        class _FakePool:
+            def __init__(self):
+                self.started = []
+
+            def start(self, worker):
+                self.started.append(worker)
+
+        fake_pool = _FakePool()
+        dlg._pool = fake_pool
+        dlg._files = [str(d / '不存在.mflac')]
+        dlg._on_start()
+        app.processEvents()
+        check('开跑前删掉 unlock_x.bin', not (d / 'unlock_x.bin').exists())
+        check('用户文件未被碰', (d / '我的歌.flac').is_file())
+        check('worker 已交给线程池', len(fake_pool.started) == 1)
+        dlg._running = False  # 测试桩没真跑 worker，收个尾
+    finally:
+        _Q.STORE_PATH = orig_store
+
+
 def main():
     test_d2_companion_lrc()
     test_d2_callers()
     test_d3_playlist_match()
+    test_d1_sweep_unlock_temp()
+    test_d1_dialog_start_sweeps()
 
     failed = [n for n, ok in PASS if not ok]
     print(f"\n结果: {len(PASS) - len(failed)}/{len(PASS)} 通过")
