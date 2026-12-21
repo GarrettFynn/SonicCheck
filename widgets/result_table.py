@@ -44,6 +44,7 @@ class ResultTable(QWidget):
     marks_clicked = pyqtSignal()          # 批 1：待处理队列
     ai_clicked = pyqtSignal(str)          # 批 2：AI 动作（verdict/naming/brief/settings）
     manifest_clicked = pyqtSignal(str)    # 批 3：传输清单（export/verify）
+    organize_clicked = pyqtSignal(str)    # v2.2.0：整理（tag_write/organize/m3u8）
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -133,6 +134,14 @@ class ResultTable(QWidget):
             "，或校验目标介质（只读，不改任何文件）")
         self.btn_manifest.setMenu(self._build_manifest_menu())
         bar2.addWidget(self.btn_manifest)
+        # v2.2.0：整理闭环（写回标签 / 按模板归整目录 / 导出 m3u8）
+        self.btn_organize = QPushButton("整理 ▾", self)
+        self.btn_organize.setToolTip(
+            "写回标签（歌名/歌手/专辑/音轨/年份/封面）、按模板归整目录、"
+            "导出歌单 m3u8")
+        self.btn_organize.setMenu(self._build_organize_menu())
+        self.btn_organize.setEnabled(False)  # 有扫描结果后启用
+        bar2.addWidget(self.btn_organize)
         bar2.addStretch(1)
         bar2.addWidget(QLabel("双击行查看详情", self))
         lay.addLayout(bar2)
@@ -207,6 +216,18 @@ class ResultTable(QWidget):
             # 默认参数捕获 key，避免闭包全部指向最后一项
             act.triggered.connect(
                 lambda _checked=False, k=key: self.manifest_clicked.emit(k))
+        return menu
+
+    def _build_organize_menu(self):
+        """整理下拉菜单（v2.2.0 A：写回标签 / 归整目录 / 歌单 m3u8）"""
+        from PyQt6.QtWidgets import QMenu
+        menu = QMenu(self)
+        for key, text in (("tag_write", "写回标签…"),
+                          ("organize", "归整目录…"),
+                          ("m3u8", "导出歌单 m3u8…")):
+            act = menu.addAction(text)
+            act.triggered.connect(
+                lambda _checked=False, k=key: self.organize_clicked.emit(k))
         return menu
 
     def _on_double_clicked(self, proxy_index) -> None:
@@ -335,6 +356,7 @@ class ResultTable(QWidget):
         self.btn_dedupe.setEnabled(enabled)
         self.btn_tag_rename.setEnabled(enabled)
         self.btn_playlist.setEnabled(enabled)
+        self.btn_organize.setEnabled(enabled)
 
     def set_restore_enabled(self, enabled: bool) -> None:
         """还原按钮单独控制：当前文件夹存在可还原的清除记录时才可用"""

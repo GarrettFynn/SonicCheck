@@ -107,6 +107,10 @@ def main():
         # 巡检只走「用户取消」分支，不会往用户目录写清单）
         ("窗口", lambda: w.on_manifest("export")),
         ("窗口", lambda: w.on_manifest("verify")),
+        # v2.2.0：整理菜单（写回标签 / 归整目录 / 导出歌单 m3u8；取消语义）
+        ("窗口", lambda: w.on_organize("tag_write")),
+        ("窗口", lambda: w.on_organize("organize")),
+        ("窗口", lambda: w.on_organize("m3u8")),
         ("窗口", lambda: w.on_show_detail("不存在的路径")),
         ("窗口", lambda: w.on_file_started(str(d / "ok.flac"))),
         ("窗口", lambda: w.on_file_done(ok_item)),

@@ -223,6 +223,8 @@ class MainWindow(QMainWindow):
         self.result_table.ai_clicked.connect(self.on_ai)
         # 批 3：传输清单（导出 / 校验）
         self.result_table.manifest_clicked.connect(self.on_manifest)
+        # v2.2.0：整理菜单（写回标签 / 归整目录 / 导出歌单 m3u8）
+        self.result_table.organize_clicked.connect(self.on_organize)
         self.btn_settings.clicked.connect(self.on_settings)
         # V13-2：左栏扫描参数改动即时持久化（设置面板与左栏双向同步）
         self.left_panel.spin_threads.valueChanged.connect(
@@ -549,3 +551,6 @@ class MainWindow(QMainWindow):
 
     def on_manifest(self, action: str) -> None:
         return self.ops.on_manifest(action)
+
+    def on_organize(self, action: str) -> None:
+        return self.ops.on_organize(action)

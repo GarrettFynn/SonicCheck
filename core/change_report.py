@@ -28,6 +28,8 @@ BATCH_KIND_LABELS = {
     "restore": "还原清除",
     "playlist": "歌单导入",
     "unlock": "格式解锁",
+    "tag_write": "写回标签",
+    "organize": "目录归整",
     "undo": "撤销",
 }
 

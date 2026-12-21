@@ -44,10 +44,10 @@ from core.fingerprint import (FINGERPRINT_VERSION, fingerprint_file,
                               fingerprint_matches)
 from core.html_report import export_html_report
 from core.incremental import DECISION_REUSE, cache_kwargs, decide
-from core.journal import (ACTION_COPY, ACTION_MOVE, ACTION_RENAME,
-                          ACTION_RESTORE, ACTION_TAG_RENAME, ACTION_UNLOCK,
-                          build_undo_plan, execute_undo, record_one,
-                          record_ops)
+from core.journal import (ACTION_COPY, ACTION_MOVE, ACTION_ORGANIZE,
+                          ACTION_RENAME, ACTION_RESTORE, ACTION_TAG_RENAME,
+                          ACTION_TAG_WRITE, ACTION_UNLOCK, build_undo_plan,
+                          execute_undo, record_one, record_ops)
 from core.fsutil import unique_path
 from core.library_db import to_rel
 from core.manifest import (ManifestError, load_snapshot, manifest_summary,
@@ -56,8 +56,14 @@ from core.verifier import format_report, format_summary
 from core.marks import (DEFAULT_LOW_SCORE, STATUS_IGNORED, STATUS_KEEP,
                         build_marks, decide_marks, dismiss_marks_of, enrich,
                         pending_marks, sync_marks)
+from core.organizer import (DEFAULT_TEMPLATE, build_organize_plan,
+                            execute_organize_plan, export_m3u8,
+                            validate_template)
 from core.playlist import copy_matched
 from core.scanner import find_audio_files
+from core.tag_writer import (FIELD_LABELS, build_write_plan,
+                             default_backup_root, execute_write_plan,
+                             record_tag_writes, refresh_track_cache)
 from core.quality_marks import POS_SUFFIX
 from core.renamer import (KIND_AUDIO, build_rename_plan, execute_copy_plan,
                           execute_plan)
@@ -68,8 +74,10 @@ from threads.scan_manager import ScanManager
 from widgets.compare_dialog import MODE_COMPARE, MODE_DEDUPE, CompareDialog
 from widgets.detail_dialog import DetailDialog
 from widgets.marks_dialog import MarksDialog
+from widgets.organize_dialog import OrganizePreviewDialog
 from widgets.rename_dialog import RenameDialog
 from widgets.settings_dialog import SettingsDialog
+from widgets.tag_write_dialog import TagWriteDialog, TagWritePreviewDialog
 from widgets.unlock_dialog import UnlockDialog
 
 # 日志里的操作名 → journal 动作（改名两条流程共用 _run_rename_plan）
@@ -866,6 +874,188 @@ class FileOpsController(QObject):
         # （update_by_path(旧路径) 必然 False，映射表脏、右键筛选失效）
         mw.result_table.rename_row_path(old_path, new_path)
 
+    # ---------------- 整理（v2.2.0 A3） ----------------
+    def on_organize(self, action: str) -> None:
+        """结果表「整理 ▾」菜单分发：写回标签 / 归整目录 / 导出 m3u8"""
+        if action == "tag_write":
+            self._organize_tag_write()
+        elif action == "organize":
+            self._organize_move()
+        elif action == "m3u8":
+            self._organize_m3u8()
+        else:
+            self.mw.log_panel.log_error(f"未知整理动作: {action}")
+
+    def _sync_result_meta(self, filepath: str, fields: dict) -> None:
+        """写回标签后同步内存结果里的 meta 并刷新表格行（路径不变）"""
+        mw = self.mw
+        item = mw._results.get(filepath)
+        if item is None:
+            return
+        meta = item.detail.setdefault('meta', {})
+        for key in ('title', 'artist', 'album', 'track', 'year'):
+            if key in (fields or {}):
+                meta[key] = str(fields.get(key) or '')
+        try:
+            mw.result_table.update_row_by_path(filepath, item)
+        except Exception:
+            pass
+
+    def _organize_tag_write(self) -> None:
+        """写回标签：编辑对话框 → 计划预览 → 确认执行（自动备份/可撤销）"""
+        mw = self.mw
+        items = self._pick_scope("写回标签")
+        if items is None:
+            return
+        if not items:
+            mw.log_panel.log("所选范围没有文件")
+            return
+        if mw.safe_mode_on:
+            mw.log_panel.log(
+                "安全模式已开启：写回标签会修改原文件，已取消（请先关闭安全模式）")
+            return
+        dialog = TagWriteDialog(items, mw)
+        if dialog.exec() != dialog.DialogCode.Accepted:
+            mw.log_panel.log("写回标签已取消，未修改任何文件")
+            return
+        edits = dialog.edits()
+        plan, skipped = build_write_plan(edits, mw._current_folder or "")
+        for sk in skipped:
+            if sk.path:
+                mw.log_panel.log(f"跳过: {Path(sk.path).name} ← {sk.why}")
+        if not plan:
+            mw.log_panel.log("没有可写回的标签变更（格式不支持或内容无变化）")
+            return
+        preview = TagWritePreviewDialog(plan, skipped, mw)
+        if preview.exec() != preview.DialogCode.Accepted:
+            mw.log_panel.log("写回标签已取消，未修改任何文件")
+            return
+
+        db = mw._open_library()
+        batch_id = self._begin(db, ACTION_TAG_WRITE)
+        root = mw._current_folder or str(Path(plan[0].filepath).parent)
+        backup_root = default_backup_root(root, batch_id or 0)
+        results = execute_write_plan(plan, backup_root)
+        ok_cnt = 0
+        for op, ok, err in results:
+            name = Path(op.filepath).name
+            if ok:
+                ok_cnt += 1
+                labels = "、".join(FIELD_LABELS.get(k, k) for k in op.changed)
+                mw.log_panel.log(
+                    f"标签已写回: {name}（{labels}；备份: {op.backup_path}）")
+                refresh_track_cache(db, op.filepath)
+                self._sync_result_meta(op.filepath, op.new)
+            else:
+                mw.log_panel.log_error(f"标签写回失败: {name} ← {err}")
+        record_tag_writes(db, batch_id, results)
+        self._end(db, batch_id,
+                  f"写回标签：成功 {ok_cnt} 个，"
+                  f"失败 {len(results) - ok_cnt} 个")
+        mw.log_panel.log(
+            f"写回标签完成: 成功 {ok_cnt} 个，"
+            f"失败 {len(results) - ok_cnt} 个；可用「撤销上一批」恢复")
+
+    def _organize_move(self) -> None:
+        """按模板归整目录：模板输入 → 预览 → 确认执行（可撤销）"""
+        mw = self.mw
+        if not mw._current_folder:
+            mw.log_panel.log("请先选择曲库文件夹")
+            return
+        items = self._pick_scope("归整目录")
+        if items is None:
+            return
+        if not items:
+            mw.log_panel.log("所选范围没有文件")
+            return
+        if mw.safe_mode_on:
+            mw.log_panel.log(
+                "安全模式已开启：归整目录会移动原文件，已取消（请先关闭安全模式）")
+            return
+        template, ok = QInputDialog.getText(
+            mw, "归整目录",
+            "目标模板（可用 {artist} {album} {title} {track2} {track} {year}）：",
+            text=DEFAULT_TEMPLATE)
+        if not ok:
+            return
+        template = (template or "").strip()
+        err = validate_template(template)
+        if err:
+            mw.log_panel.log_error(f"目录归整模板非法: {err}")
+            return
+        try:
+            plan, skipped = build_organize_plan(
+                items, mw._current_folder, template)
+        except ValueError as exc:
+            mw.log_panel.log_error(f"目录归整计划生成失败: {exc}")
+            return
+        if not plan:
+            mw.log_panel.log("没有需要归整的文件（缺歌手/已是目标路径/目标已存在）")
+            for sk in skipped:
+                if "目标已存在" in sk.why:
+                    mw.log_panel.log_error(f"跳过: {sk.path} ← {sk.why}")
+            return
+        preview = OrganizePreviewDialog(
+            plan, skipped, template, mw._current_folder, mw)
+        if preview.exec() != preview.DialogCode.Accepted:
+            mw.log_panel.log("目录归整已取消，未移动任何文件")
+            return
+
+        db = mw._open_library()
+        batch_id = self._begin(db, ACTION_ORGANIZE)
+        results = execute_organize_plan(plan)
+        ok_cnt = 0
+        for op, ok, err in results:
+            old_name = Path(op.old_path).name
+            if ok:
+                ok_cnt += 1
+                try:
+                    shown = str(Path(op.new_path).relative_to(mw._current_folder))
+                except ValueError:
+                    shown = op.new_path
+                mw.log_panel.log(f"{old_name} → {shown}")
+                if op.kind == KIND_AUDIO:
+                    self._on_audio_renamed(op.old_path, op.new_path)
+            else:
+                mw.log_panel.log_error(f"目录归整失败: {old_name} ← {err}")
+        self._record(db, batch_id, ACTION_ORGANIZE, results)
+        self._end(db, batch_id,
+                  f"目录归整：成功 {ok_cnt} 个，"
+                  f"失败 {len(results) - ok_cnt} 个")
+        mw.log_panel.log(
+            f"目录归整完成: 成功 {ok_cnt} 个，"
+            f"失败 {len(results) - ok_cnt} 个；可用「撤销上一批」还原")
+
+    def _organize_m3u8(self) -> None:
+        """导出结果歌单为 m3u8（不覆盖已有文件）"""
+        mw = self.mw
+        items = self._pick_scope("导出歌单 m3u8")
+        if items is None:
+            return
+        if not items:
+            mw.log_panel.log("所选范围没有文件")
+            return
+        folder = mw._current_folder or str(Path.home())
+        default = str(Path(folder)
+                      / f"SonicCheck歌单_{datetime.now():%Y%m%d_%H%M}.m3u8")
+        path, _ = QFileDialog.getSaveFileName(
+            mw, "导出歌单 m3u8", default, "M3U8 歌单 (*.m3u8)")
+        if not path:
+            return
+        result = export_m3u8(items, path)
+        if not result.out_path:
+            mw.log_panel.log("没有可写入 m3u8 的有效音频")
+            for p, why in result.skipped:
+                if p:
+                    mw.log_panel.log_error(
+                        f"m3u8 跳过: {Path(p).name} ← {why}")
+            return
+        mw.log_panel.log(
+            f"歌单 m3u8 已导出（{result.count} 首）: {result.out_path}")
+        for p, why in result.skipped:
+            mw.log_panel.log(
+                f"m3u8 跳过: {Path(p).name if p else '(条目)'} ← {why}")
+
     # ---------------- 对比 / 去重 / 还原 ----------------
     def on_show_detail(self, filepath: str) -> None:
         """功能 A：双击行查看详情"""
@@ -1242,7 +1432,8 @@ class FileOpsController(QObject):
         box.setText(f"将撤销批次 #{batch['id']}（{kind}）的 "
                     f"{len(plan)} 项变更，继续？")
         box.setInformativeText(
-            "撤销会把文件移回原位置。原位置已被占用、或文件已不在记录位置的"
+            "撤销会把文件移回原位置；写回标签则从写前备份恢复原文件。"
+            "原位置已被占用、文件已不在记录位置、或文件在写标签后又被修改的"
             "条目会自动跳过——绝不覆盖、绝不删除任何文件。\n"
             "撤销本身也会记入变更历史，可再次撤销（= 重做）。")
         btn_ok = box.addButton("撤销", QMessageBox.ButtonRole.AcceptRole)
