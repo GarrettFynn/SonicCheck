@@ -69,7 +69,7 @@
 
 | 文件 | 说明 |
 |---|---|
-| **SonicCheck_v2.1.0_win64.zip**（约 176 MB） | Windows 10/11 64 位，**解压即用**，ffmpeg 已内置 |
+| **SonicCheck_v2.1.0_win64.zip**（实测 163.4 MB） | Windows 10/11 64 位，**解压即用**，ffmpeg 已内置 |
 
 ## 🔄 升级说明
 
