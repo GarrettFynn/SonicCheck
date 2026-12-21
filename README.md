@@ -39,7 +39,7 @@
 
 ### 方式一：绿色版（推荐）
 
-从 [GitHub Releases](https://github.com/GarrettFynn/SonicCheck/releases) 下载 `SonicCheck_v2.2.0_win64.zip`（v2.2.0 发布资产；在发布前仍可下载 v2.1.1），**解压即用**——ffmpeg 已内置，目标机器无需安装 Python。
+从 [GitHub Releases](https://github.com/GarrettFynn/SonicCheck/releases) 下载 `SonicCheck_v2.2.0_win64.zip`，**解压即用**——ffmpeg 已内置，目标机器无需安装 Python。
 
 ### 方式二：源码运行
 
