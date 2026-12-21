@@ -86,6 +86,6 @@
 
 | 文件 | 说明 |
 |---|---|
-| **SonicCheck_v2.4.0_win64.zip** | Windows 10/11 64 位，解压即用，ffmpeg 已内置（大小与 SHA256 待打包后填写） |
+| **SonicCheck_v2.4.0_win64.zip** | Windows 10/11 64 位，解压即用，ffmpeg 已内置（181,551,802 bytes；SHA256 `497b56f8e54c2dc6256d3c7584f31696fd7fad193f2fcd76b11225090c990fb1`） |
 
 > 完整更新历史见各版 `docs/release/release_notes_*.md`。
