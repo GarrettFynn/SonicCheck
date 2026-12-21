@@ -4,7 +4,8 @@
 
 - 输入：md / csv / txt 歌单文本（每行一首，支持 `歌名 - 歌手`、
   Markdown 列表、编号列表、带表头 CSV），或网易云歌单链接（功能 F 本期范围）
-- 匹配：标签 title 精确 > 文件名包含歌名；规范化=去空白+小写
+- 匹配：标签 title 精确 > 文件名 token 全等 > 连续 token 全等（词边界，
+  不做整串子串匹配）；条目带歌手时须歌手对得上；并列最高分进 unmatched
 - 执行：**复制**（不移动）音频与同 stem .lrc 到目标文件夹下以歌单名
   命名的新目录；未匹配条目生成报告
 """
@@ -242,10 +243,105 @@ def fetch_netease_playlist(url_or_id: str, music_u: str = "",
 
 
 # ---------------- 匹配 ----------------
+# 词边界切分：歌名/文件名按分隔符切成 token 再比，不做整串子串匹配
+# （旧实现「歌」能命中「歌曲集.flac」——歌单里一条「歌」会把别的歌
+# 复制进歌单目录，污染曲库）。
+_TOKEN_SEP = re.compile(r'[\s\-_—–·.,，。、/\\|()（）\[\]【】]+')
+_ARTIST_SEP = re.compile(r'[/、&＆,，;；]+')
+
+
+def _tokens(text: str) -> list:
+    """按分隔符切 token（小写），空片段丢弃"""
+    return [t for t in _TOKEN_SEP.split(str(text or '').lower()) if t]
+
+
+def _squash(text: str) -> str:
+    """token 拼回去的规范形：抹平空白与分隔符差异（'Someone Like You'
+    ↔ 'someone-like-you'）"""
+    return ''.join(_tokens(text))
+
+
+def _token_run_level(tokens: list, needle: str) -> int:
+    """needle 在 tokens 里的命中等级：2=单个 token 全等，1=连续 token 串
+    全等（词边界包含），0=不命中。
+
+    只认整 token / 整串 token 相等——「光年」不会命中 token「光年之外」。
+    """
+    if not needle or not tokens:
+        return 0
+    if needle in tokens:
+        return 2
+    n = len(tokens)
+    for i in range(n):
+        acc = ''
+        for j in range(i, n):
+            acc += tokens[j]
+            if acc == needle:
+                return 1
+            if len(acc) >= len(needle) or not needle.startswith(acc):
+                break
+    return 0
+
+
+def _artist_parts(artist: str) -> list:
+    """多歌手写法拆段（周杰伦/费玉清、A & B）"""
+    return [p for p in _ARTIST_SEP.split(str(artist or '')) if p.strip()]
+
+
+def _artists_compatible(na: str, ta: str) -> bool:
+    """两段歌手名是否相容：包含关系，或多人写法有共同段"""
+    if na in ta or ta in na:
+        return True
+    na_set = {_squash(p) for p in _artist_parts(na)}
+    ta_set = {_squash(p) for p in _artist_parts(ta)}
+    return bool(na_set & ta_set)
+
+
+def _artist_tag_ok(cand: dict, na: str) -> bool:
+    """标签精确级的歌手校验（沿用旧口径：候选没打标签歌手时放行——
+    保住正常曲库的匹配量；打了标签就必须与条目歌手相容）"""
+    if not na or not cand['tag_artist']:
+        return True
+    return _artists_compatible(na, cand['tag_artist'])
+
+
+def _artist_verified(cand: dict, na: str, na_parts: list) -> bool:
+    """文件名 token 级（优先级 2）的歌手校验：条目写了歌手，候选就必须
+    能从标签歌手或文件名 token 里对上（如 `光年之外-邓紫棋.flac`）；
+    两处都查不到歌手 → 不认（宁漏勿错，同名不同歌手不串）。"""
+    if not na:
+        return True
+    ta = cand['tag_artist']
+    if ta:
+        return _artists_compatible(na, ta)
+    return any(_token_run_level(cand['stem_tokens'], _squash(part))
+               for part in na_parts)
+
+
+def _match_level(cand: dict, nt: str, nt_squash: str,
+                 na: str, na_parts: list) -> int:
+    """候选命中等级：3 标签歌名精确 > 2 文件名 token 全等 > 1 连续 token
+    串全等（词边界包含）> 0 不命中"""
+    if cand['tag_title'] and cand['tag_title'] == nt \
+            and _artist_tag_ok(cand, na):
+        return 3
+    if not _artist_verified(cand, na, na_parts):
+        return 0
+    return _token_run_level(cand['stem_tokens'], nt_squash)
+
+
 def match_entries(items: list, entries: list) -> MatchResult:
-    """歌单条目匹配扫描结果（done 行）"""
+    """歌单条目匹配扫描结果（done 行）
+
+    口径（批 4 D3 收紧，宁漏勿错）：
+    - 具体度：标签歌名精确(3) > 文件名 token 全等(2) > 连续 token 全等(1)；
+    - 标签精确级沿用旧口径：候选打了标签歌手才校验，没打标签歌手放行；
+    - 文件名 token 级：条目写了歌手时，候选必须能从标签歌手或文件名
+      token 对得上（`光年之外-邓紫棋.flac` 配 `光年之外`/`邓紫棋`）；
+    - 多个候选并列最高分 → 歧义，进 unmatched，不猜。
+    """
     done = [i for i in items if i.status == STATUS_DONE]
-    # 预建索引：规范化标签歌名 / 规范化文件名（剥后缀）
+    # 预建索引：规范化标签歌名 / 标签歌手 / 剥质量标记后的文件名 token
     index = []
     for i in done:
         meta = i.detail.get('meta', {})
@@ -253,38 +349,35 @@ def match_entries(items: list, entries: list) -> MatchResult:
             'item': i,
             'tag_title': _norm(meta.get('title', '')),
             'tag_artist': _norm(meta.get('artist', '')),
-            'stem': _norm(strip_quality_suffix(i.stem)),
+            'stem_tokens': _tokens(strip_quality_suffix(i.stem)),
         })
 
     result = MatchResult()
     used = set()
     for e in entries:
-        nt, na = _norm(e.title), _norm(e.artist)
+        nt = _norm(e.title)
         if not nt:
             result.unmatched.append(e)
             continue
-        best = None
-        # 优先级 1：标签歌名精确（有歌手时要求歌手也匹配）
+        nt_squash = _squash(e.title)
+        na = _norm(e.artist)
+        na_parts = _artist_parts(e.artist)
+        best_level = 0
+        best: list = []
         for cand in index:
-            if not cand['tag_title'] or id(cand['item']) in used:
+            if id(cand['item']) in used:
                 continue
-            if cand['tag_title'] == nt and (not na or not cand['tag_artist']
-                                            or na in cand['tag_artist']
-                                            or cand['tag_artist'] in na):
-                best = cand['item']
-                break
-        # 优先级 2：文件名包含歌名（过短的词易误配，要求双方 ≥2 字符）
-        if best is None and len(nt) >= 2:
-            for cand in index:
-                if id(cand['item']) in used or len(cand['stem']) < 2:
-                    continue
-                if nt in cand['stem'] or cand['stem'] in nt:
-                    best = cand['item']
-                    break
-        if best is not None:
-            used.add(id(best))
-            result.matched.append((e, best))
+            level = _match_level(cand, nt, nt_squash, na, na_parts)
+            if level > best_level:
+                best_level, best = level, [cand['item']]
+            elif level and level == best_level:
+                best.append(cand['item'])
+        if len(best) == 1:
+            chosen = best[0]
+            used.add(id(chosen))
+            result.matched.append((e, chosen))
         else:
+            # 0 命中，或并列最高分（歧义）→ 都进 unmatched，宁可少配不要错配
             result.unmatched.append(e)
     return result
 

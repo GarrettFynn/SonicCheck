@@ -6,6 +6,7 @@
 覆盖（随各修复步骤逐步加入本套件）:
 1. D2 companion_lrc：剥质量标记配歌词 / 精确同名优先 / 反向场景
 2. D2 调用方护栏：renamer / tag_renamer / deduper / playlist 四条链
+3. D3 match_entries：歌手校验 / 词边界 token / 歧义入 unmatched / 具体度优先
 """
 
 import sys
@@ -192,9 +193,107 @@ def test_d2_callers():
           '晴天.lrc' in names8, str(names8))
 
 
+# ══════════════════════════════════════════════════════════════════
+# D3：歌单「包含」匹配过松
+# ══════════════════════════════════════════════════════════════════
+
+def test_d3_playlist_match():
+    print("3. D3 match_entries：歌手校验 / 词边界 / 歧义")
+    tmp = Path(tempfile.mkdtemp(prefix='d3_match_'))
+    E = playlist.PlaylistEntry
+
+    # 3a 「光年之外」→ 光年之外-邓紫棋.flac（无标签，歌手在文件名）
+    d = tmp / 'a'
+    d.mkdir()
+    m = make_item(d, '光年之外-邓紫棋.flac')
+    mr = playlist.match_entries([m], [E('光年之外', '邓紫棋')])
+    check('带歌手文件名命中', len(mr.matched) == 1
+          and mr.matched[0][1] is m)
+    mr = playlist.match_entries([m], [E('光年之外', '')])
+    check('无歌手条目也命中', len(mr.matched) == 1)
+
+    # 3b 词边界：不做整串子串匹配
+    d = tmp / 'b'
+    d.mkdir()
+    m = make_item(d, '光年之外.flac')
+    mr = playlist.match_entries([m], [E('光年', '')])
+    check('「光年」不匹配 光年之外.flac',
+          not mr.matched and len(mr.unmatched) == 1)
+    d = tmp / 'b2'
+    d.mkdir()
+    m = make_item(d, '歌曲集.flac')
+    mr = playlist.match_entries([m], [E('歌', '')])
+    check('「歌」不匹配 歌曲集.flac', not mr.matched)
+
+    # 3c 同名不同歌手：A 歌手的歌不配给 B 歌手
+    d = tmp / 'c1'
+    d.mkdir()
+    m_tag = make_item(d, '任意文件名.flac', title='夜空中最亮的星',
+                      artist='歌手A')
+    mr = playlist.match_entries([m_tag], [E('夜空中最亮的星', '歌手B')])
+    check('同名不同歌手（标签）进 unmatched', not mr.matched)
+    mr = playlist.match_entries([m_tag], [E('夜空中最亮的星', '歌手A')])
+    check('同名同歌手（标签）命中', len(mr.matched) == 1)
+
+    d = tmp / 'c2'
+    d.mkdir()
+    m_fn = make_item(d, '夜空中最亮的星-歌手A.flac')
+    mr = playlist.match_entries([m_fn], [E('夜空中最亮的星', '歌手B')])
+    check('同名不同歌手（文件名）进 unmatched', not mr.matched)
+    mr = playlist.match_entries([m_fn], [E('夜空中最亮的星', '歌手A')])
+    check('同名同歌手（文件名）命中', len(mr.matched) == 1)
+
+    # 3d 歧义：两个同分候选 → unmatched（宁漏勿错，不猜）
+    d1 = tmp / 'd1'
+    d1.mkdir()
+    d2 = tmp / 'd2'
+    d2.mkdir()
+    x1 = make_item(d1, '晴天-周杰伦.flac')
+    x2 = make_item(d2, '晴天-周杰伦.flac')
+    mr = playlist.match_entries([x1, x2], [E('晴天', '周杰伦')])
+    check('两个同分候选 → unmatched',
+          not mr.matched and len(mr.unmatched) == 1)
+
+    # 3e 具体度：标签精确 > token 全等，且与索引顺序无关
+    d = tmp / 'e'
+    d.mkdir()
+    tag_exact = make_item(d, 'zz1.flac', title='晴天', artist='周杰伦')
+    name_only = make_item(d, '晴天-周杰伦.flac')
+    mr = playlist.match_entries([name_only, tag_exact],
+                                [E('晴天', '周杰伦')])
+    check('标签精确 > token 全等（一）',
+          len(mr.matched) == 1 and mr.matched[0][1] is tag_exact)
+    mr = playlist.match_entries([tag_exact, name_only],
+                                [E('晴天', '周杰伦')])
+    check('标签精确 > token 全等（二）',
+          len(mr.matched) == 1 and mr.matched[0][1] is tag_exact)
+
+    # 3f 条目有歌手但候选查不到歌手 → 文件名级不认（宁漏勿错）；
+    #    标签歌名精确级沿用旧口径（候选没打歌手标签时放行，保匹配量）
+    d = tmp / 'f'
+    d.mkdir()
+    lone = make_item(d, '晴天.flac')
+    mr = playlist.match_entries([lone], [E('晴天', '周杰伦')])
+    check('条目有歌手、候选无歌手信息 → 文件名级不认', not mr.matched)
+    mr = playlist.match_entries([lone], [E('晴天', '')])
+    check('条目无歌手时仍可命中', len(mr.matched) == 1)
+    tag_only = make_item(d, 'zz.foo', title='晴天', artist='')
+    mr = playlist.match_entries([tag_only], [E('晴天', '周杰伦')])
+    check('标签歌名精确级：候选没打歌手标签时照旧命中',
+          len(mr.matched) == 1 and mr.matched[0][1] is tag_only)
+
+    # 3g 英文多词歌名：token 边界包含仍能命中
+    d = tmp / 'g'
+    d.mkdir()
+    en = make_item(d, 'Someone Like You-Adele.flac')
+    mr = playlist.match_entries([en], [E('Someone Like You', 'Adele')])
+    check('英文多词歌名命中', len(mr.matched) == 1)
+
+
 def main():
     test_d2_companion_lrc()
     test_d2_callers()
+    test_d3_playlist_match()
 
     failed = [n for n, ok in PASS if not ok]
     print(f"\n结果: {len(PASS) - len(failed)}/{len(PASS)} 通过")
