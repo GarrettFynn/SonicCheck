@@ -2,7 +2,7 @@
 
 > 状态：**已提交（2026-12-21）**｜预计规模：M（core 层 S + UI 接线 M）
 > 依赖：批 0（状态库）✅、批 1（标记）✅
-> 相关设计：[DATA_MODEL](../design/DATA_MODEL.md)、[STATE_LIBRARY](../design/STATE_LIBRARY.md)、[TRANSFER](../design/TRANSFER.md)
+> 相关设计：[DATA_MODEL](../../design/DATA_MODEL.md)、[STATE_LIBRARY](../../design/STATE_LIBRARY.md)、[TRANSFER](../../design/TRANSFER.md)
 > 实施结果见文末「八、实施结果」
 
 ## 一、背景与目标

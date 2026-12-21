@@ -28,9 +28,12 @@
 
 - [x] **推送批 2** 到三远端（origin / gitee / github）——已复核：三远端 main
       均为 55bfeaf
-- [x] **批 3**：传输清单 + 校验（已实现，待提交）→ [TASK_批3_传输闭环.md](TASK_批3_传输闭环.md)
-- [ ] **发版 v2.1** → [TASK_发版_v2.1.md](TASK_发版_v2.1.md)
-- [ ] **internal 分支** merge main 跟进（DEC-009 分支模型）
+- [x] **批 3**：传输清单 + 校验（已发布 v2.1.0）→ 任务书已归档
+      [archive/TASK_批3_传输闭环.md](archive/TASK_批3_传输闭环.md)
+- [ ] **批 4**：v2.0.2 遗留缺陷清理（4 条）→ [TASK_批4_缺陷清理.md](TASK_批4_缺陷清理.md)
+- [x] **发版 v2.1**（v2.1.0 已发布，GitHub Release 已 Publish；Gitee 的 v2.1.0
+      有意跳过，随 v2.1.1 一起发）→ [TASK_发版_v2.1.md](TASK_发版_v2.1.md)
+- [x] **internal 分支** merge main 跟进（DEC-009 分支模型）——已同步至 `a209a63`
 
 ### 已挂账的候选（未排期，需拍板）
 
