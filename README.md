@@ -43,6 +43,8 @@
 
 从 [GitHub Releases](https://github.com/GarrettFynn/SonicCheck/releases) 下载 `SonicCheck_v2.4.0_win64.zip`，**解压即用**——ffmpeg 已内置，目标机器无需安装 Python。
 
+国内镜像：[AtomGit Releases](https://atomgit.com/probe427/SonicCheck/releases)（代码与标签由 AtomGit Pull 镜像自动同步 GitHub；发行包附件同名同 SHA256，单个附件上限 2GB）
+
 ### 方式二：源码运行
 
 ```bash

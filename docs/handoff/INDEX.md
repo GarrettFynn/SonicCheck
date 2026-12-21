@@ -60,7 +60,8 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | 本版内容 | 批 7「把发现接到决定」：驾驶舱下钻 / AI 重复组保留复核采用忽略撤销 / 诚实空值 / 便携凭据提示 / 查询范围文案；含此前未单独发版的 v2.3.0 批 6 全部能力 |
 | 推送状态 | origin / github 的 `main` 与 tag `v2.4.0` 已同步（`5f0d320`，tag object `313bf86`）；gitee 按拍板暂缓（远端 main 停在 `798ed2a`） |
 | GitHub Release（v2.4.0） | ✅ 已发布（id `491435373`，2026-12-21T15:41:52Z；资产 digest `sha256:497b56f8…990fb1` 与本地一致；`v2.4.0-ci` 草稿独立保留） |
-| Gitee 发行版 | **暂缓**（v2.1.0 未补发、v2.1.1 / v2.2.0 / v2.3.0 / v2.4.0 暂缓） |
+| 国内镜像（AtomGit） | ✅ 代码已镜像：`https://atomgit.com/probe427/SonicCheck`（同 `gitcode.com/probe427/SonicCheck`；公开；GitHub → AtomGit Pull 镜像自动同步分支/标签/提交）；v2.4.0 Release 已上架，附件 `SonicCheck_v2.4.0_win64.zip` 181,551,802 bytes，下载 `https://atomgit.com/probe427/SonicCheck/releases/download/v2.4.0/SonicCheck_v2.4.0_win64.zip` |
+| Gitee 发行版 | **弃用，不再同步**（2026-12-21 DEC-020：国内镜像改为 AtomGit；gitee 远端与历史欠账保留不动） |
 | 下一个任务 | 无在办批次；下一步候选 v2.5.0 跨库版（D-06～D-09 待拍板，见 `../tasks/ROADMAP_v2.4-v3.0.md`）；Gitee 待后续拍板 |
 
 代码事实以 `git log` 与源码为准。

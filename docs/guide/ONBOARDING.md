@@ -150,8 +150,9 @@ dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现�
   批 5 → [tasks/archive/TASK_批5_v2.2整理闭环.md](../tasks/archive/TASK_批5_v2.2整理闭环.md)；
   批 4 → [tasks/archive/TASK_批4_缺陷清理.md](../tasks/archive/TASK_批4_缺陷清理.md)；
   批 3 → [tasks/archive/TASK_批3_传输闭环.md](../tasks/archive/TASK_批3_传输闭环.md)
-- **下一个动作**：v2.4.0 已发版闭环；下一阶段候选 v2.5.0 跨库版（D-06～D-09 待拍板，见
-  [tasks/ROADMAP_v2.4-v3.0.md](../tasks/ROADMAP_v2.4-v3.0.md)）；Gitee 端继续暂缓
+- **下一个动作**：v2.4.0 已发版闭环；国内镜像已迁至 AtomGit（`https://atomgit.com/probe427/SonicCheck`，GitHub → AtomGit
+  Pull 镜像自动同步分支/标签/提交，Release 附件另行上传；Gitee 弃用不再同步）；下一阶段候选 v2.5.0 跨库版
+  （D-06～D-09 待拍板，见 [tasks/ROADMAP_v2.4-v3.0.md](../tasks/ROADMAP_v2.4-v3.0.md)）
 
 ## 六、接手第一天的建议动作
 
