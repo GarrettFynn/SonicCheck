@@ -18,6 +18,8 @@ from dataclasses import dataclass
 ESTIMATE_PER_ITEM = 90
 # 回复侧预留：每条结论约 60 token（verdict + confidence + reason≤60字）
 ESTIMATE_REPLY_PER_ITEM = 60
+# 多模态请求里一张图的估算 token（按常见视觉模型粗估，护栏宁高勿低）
+ESTIMATE_IMAGE_TOKENS = 800
 
 
 def estimate_tokens(text: str) -> int:
@@ -30,10 +32,29 @@ def estimate_tokens(text: str) -> int:
 
 
 def estimate_messages(messages: list) -> int:
-    """估算整组 messages 的 prompt token（含每条消息的固定开销）"""
+    """估算整组 messages 的 prompt token（含固定开销与图片估算）
+
+    兼容 OpenAI 兼容的 content 列表：文本部分按 estimate_tokens+4，
+    image_url 每张按 ESTIMATE_IMAGE_TOKENS（800）计，不解析图片内容。
+    """
     total = 0
     for m in messages:
-        total += estimate_tokens(str(m.get("content", ""))) + 4
+        content = m.get("content", "")
+        if isinstance(content, list):
+            total += 4  # 消息级固定开销
+            for part in content:
+                if isinstance(part, dict):
+                    ptype = str(part.get("type", ""))
+                    if ptype == "image_url" or "image_url" in part:
+                        total += ESTIMATE_IMAGE_TOKENS
+                    elif "text" in part:
+                        total += estimate_tokens(str(part.get("text", ""))) + 4
+                    else:
+                        total += 4
+                elif isinstance(part, str):
+                    total += estimate_tokens(part) + 4
+        else:
+            total += estimate_tokens(str(content)) + 4
     return total
 
 
@@ -84,3 +105,14 @@ def plan_text_budget(text: str, limit: int, reply_tokens: int = 1200) -> BudgetP
     prompt = estimate_tokens(text) + 400
     return BudgetPlan(items=1, calls=1, est_prompt_tokens=prompt,
                       est_reply_tokens=reply_tokens, limit=limit)
+
+
+def plan_messages_budget(batches: list, limit: int,
+                         reply_tokens: int = 0) -> BudgetPlan:
+    """按真实 messages（可含图片）估算预算；batches 每项是一组 messages"""
+    batches = list(batches or [])
+    calls = len(batches)
+    prompt = sum(estimate_messages(b) for b in batches)
+    return BudgetPlan(items=calls, calls=calls, est_prompt_tokens=prompt,
+                      est_reply_tokens=max(0, int(reply_tokens or 0)),
+                      limit=limit)
