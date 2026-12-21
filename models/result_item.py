@@ -9,6 +9,7 @@ STATUS_ANALYZING = "analyzing"
 STATUS_DONE = "done"
 STATUS_ERROR = "error"
 STATUS_CANCELLED = "cancelled"   # v2.0：扫描停止后的未完结行（数据层状态）
+STATUS_DRM = "drm"               # v2.2.0 D：受 DRM 保护（不进入分析/评分）
 
 
 @dataclass

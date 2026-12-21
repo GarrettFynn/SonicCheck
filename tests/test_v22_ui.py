@@ -14,8 +14,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from PyQt6.QtCore import QSettings  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QFileDialog  # noqa: E402
 
+QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope,
+                  str(Path(tempfile.mkdtemp(prefix='v22_ui_qsettings_'))))
+QSettings.setDefaultFormat(QSettings.Format.IniFormat)
 app = QApplication.instance() or QApplication([])
 
 from core.organizer import OrganizeItem  # noqa: E402
@@ -139,6 +143,52 @@ def main():
     check("菜单信号键正确",
           got == ['tag_write', 'organize', 'm3u8', 'sentinel', 'sentinel_timer'],
           str(got))
+
+    print("6. DRM 状态在结果模型中的显示 + 扫描控制器识别 DRM（不进 analyzer）")
+    from core.marks import KIND_NEW_SONG  # noqa: F401  确认统一标记模块可导入
+    from models.result_item import STATUS_DRM, ResultItem
+    from widgets.result_model import StatusKind, kind_of
+
+    drm_item = ResultItem(filename='locked.m4p', stem='locked',
+                          filepath=str(tmp / 'locked.m4p'),
+                          status=STATUS_DRM, error_message='.m4p 扩展名')
+    check("kind_of(DRM) = StatusKind.DRM",
+          kind_of(drm_item) is StatusKind.DRM)
+
+    def _box(typ, payload):
+        return (8 + len(payload)).to_bytes(4, 'big') + typ + payload
+
+    fixed = (b'\x00' * 6 + (1).to_bytes(2, 'big') + b'\x00' * 8
+             + (2).to_bytes(2, 'big') + (16).to_bytes(2, 'big')
+             + b'\x00' * 2 + b'\x00' * 2 + (44100 << 16).to_bytes(4, 'big'))
+    sample = _box(b'enca', fixed)
+    mp4 = (_box(b'ftyp', b'M4A \x00\x00\x00\x00M4A mp42isom')
+           + _box(b'moov', _box(b'trak', _box(b'mdia', _box(b'minf',
+                 _box(b'stbl', _box(b'stsd', b'\x00\x00\x00\x00'
+                                   + (1).to_bytes(4, 'big') + sample)))))))
+    drm_root = tmp / 'drm_lib'
+    drm_root.mkdir()
+    (drm_root / 'locked.m4p').write_bytes(b'x')
+    (drm_root / 'protected.m4a').write_bytes(mp4)
+
+    import main_window as MW
+    w = MW.MainWindow()
+    try:
+        w.set_folder(str(drm_root))
+        files = [str(drm_root / 'locked.m4p'), str(drm_root / 'protected.m4a')]
+        w.scan._on_files_enumerated(files, 0)
+        app.processEvents()
+        statuses = [w._results[f].status for f in files]
+        check("扫描两首 DRM 均标为 STATUS_DRM（不进入 analyzer）",
+              statuses == [STATUS_DRM, STATUS_DRM], str(statuses))
+        db = w._open_library()
+        drm_marks = db.list_marks(kind='drm_protected', status='pending')
+        check("扫描结束自动写入 2 条 DRM 标记",
+              len(drm_marks) == 2, str([(m['rel_path'], m['kind']) for m in drm_marks]))
+        check("DRM 行不参与完成数/评分", not any(
+            i.status == 'done' for i in w._results.values()))
+    finally:
+        w.close()
 
     print(f"\n结果: {sum(1 for _, ok in PASS if ok)}/{len(PASS)} 通过")
 

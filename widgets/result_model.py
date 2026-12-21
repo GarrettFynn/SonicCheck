@@ -18,7 +18,8 @@ from PyQt6.QtCore import (QAbstractTableModel, QModelIndex, QSortFilterProxyMode
 from PyQt6.QtGui import QColor
 
 from models.result_item import (STATUS_ANALYZING, STATUS_CANCELLED, STATUS_DONE,
-                                STATUS_ERROR, STATUS_PENDING, ResultItem)
+                                STATUS_DRM, STATUS_ERROR, STATUS_PENDING,
+                                ResultItem)
 
 COLUMNS = ("文件名", "评分", "截止(-60dB)", "DR(dB)", "状态", "标记")
 
@@ -26,6 +27,7 @@ COLOR_TRUE = QColor("#4EC9B0")
 COLOR_FAKE = QColor("#F44747")
 COLOR_GRAY = QColor("#808080")
 COLOR_ERROR = QColor("#F48771")
+COLOR_DRM = QColor("#D7BA7D")
 COLOR_MARK_HIGH = QColor("#F44747")
 COLOR_MARK_MEDIUM = QColor("#CCA700")
 COLOR_MARK_LOW = QColor("#808080")
@@ -48,6 +50,7 @@ class StatusKind(Enum):
     ANALYZING = "analyzing"
     PENDING = "pending"
     CANCELLED = "cancelled"
+    DRM = "drm"
 
 
 _STATUS_TEXT = {
@@ -57,6 +60,7 @@ _STATUS_TEXT = {
     StatusKind.ANALYZING: "分析中…",
     StatusKind.PENDING: "○ 等待",
     StatusKind.CANCELLED: "已取消",
+    StatusKind.DRM: "DRM 保护",
 }
 _STATUS_COLOR = {
     StatusKind.TRUE: COLOR_TRUE,
@@ -65,6 +69,7 @@ _STATUS_COLOR = {
     StatusKind.ANALYZING: COLOR_GRAY,
     StatusKind.PENDING: COLOR_GRAY,
     StatusKind.CANCELLED: COLOR_GRAY,
+    StatusKind.DRM: COLOR_DRM,
 }
 
 
@@ -77,6 +82,8 @@ def kind_of(item: ResultItem) -> StatusKind:
         return StatusKind.ANALYZING
     if item.status == STATUS_CANCELLED:
         return StatusKind.CANCELLED
+    if item.status == STATUS_DRM:
+        return StatusKind.DRM
     return StatusKind.PENDING
 
 
@@ -155,6 +162,10 @@ class ResultTableModel(QAbstractTableModel):
                     return "\n".join(tips)
                 if item.status == STATUS_ERROR and item.error_message:
                     return item.error_message
+                if item.status == STATUS_DRM:
+                    hint = item.detail.get('drm_hint', '')
+                    return ((item.error_message or '受 DRM 保护')
+                            + ("\n" + hint if hint else ""))
         if col == MARK_COL:
             rows = self._marks_by_path.get(item.filepath, [])
             if role == Qt.ItemDataRole.DisplayRole:

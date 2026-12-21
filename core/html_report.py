@@ -15,7 +15,8 @@ from datetime import datetime
 from pathlib import Path
 
 from core.analyzer import SPECTRUM_POINTS, _SPECTRUM_F_MAX, _SPECTRUM_F_MIN
-from models.result_item import STATUS_DONE
+from core.drm import DRM_CHANNEL_HINT
+from models.result_item import STATUS_DONE, STATUS_DRM
 
 # 与 SpectrumView 同色板
 _SVG_W, _SVG_H = 640, 160
@@ -125,6 +126,8 @@ def _esc(s) -> str:
 
 
 def _row_class(item) -> str:
+    if item.status == STATUS_DRM:
+        return ''
     if item.status != STATUS_DONE:
         return 'err-row'
     return 'fake-row' if item.is_fake else ''
@@ -139,7 +142,8 @@ def export_html_report(items: list, folder: str, path: str,
     """
     done = [i for i in items if i.status == STATUS_DONE]
     fake = [i for i in done if i.is_fake]
-    err = len(items) - len(done)
+    drm = [i for i in items if i.status == STATUS_DRM]
+    err = len(items) - len(done) - len(drm)
     avg = (sum(i.score for i in done) / len(done)) if done else 0.0
     gen_at = datetime.now().strftime('%Y-%m-%d %H:%M')
 
@@ -157,6 +161,8 @@ def export_html_report(items: list, folder: str, path: str,
            f'{len(done) - len(fake)}</div>真无损</div>',
            f'<div class="card fake"><div class="num">{len(fake)}</div>'
            f'假无损</div>',
+           f'<div class="card"><div class="num">{len(drm)}</div>'
+           f'DRM 保护</div>',
            f'<div class="card err"><div class="num">{err}</div>'
            f'失败/其他</div>',
            f'<div class="card"><div class="num">{avg:.1f}</div>'
@@ -186,6 +192,11 @@ def export_html_report(items: list, folder: str, path: str,
                 f"{m.get('sample_rate', 0)} Hz / {m.get('bit_depth', 0)}bit",
                 _esc(m.get('artist', '') or '—'),
             )
+        elif i.status == STATUS_DRM:
+            m = i.detail.get('meta', {})
+            verdict = '<span style="color:#D7BA7D">DRM 保护</span>'
+            cells = (_esc(i.filename), verdict, '—', '—', '—',
+                     _esc(m.get('format', '') or 'M4P'), '—', '—')
         else:
             verdict = ('<span style="color:#F48771">失败</span>'
                        if i.status != 'pending' and i.status != 'analyzing'
@@ -195,6 +206,21 @@ def export_html_report(items: list, folder: str, path: str,
                    + '</td></tr>')
         rows += 1
     out.append('</tbody></table>')
+
+    # v2.2.0 D：DRM / 建议获取渠道提示位（不参与评分）
+    out.append('<h2>DRM 保护 / 建议获取渠道</h2>')
+    if drm:
+        out.append('<ul>')
+        for i in drm:
+            reason = _esc(i.error_message
+                          or i.detail.get('drm_reason') or '受 DRM 保护')
+            hint = _esc(i.detail.get('drm_hint') or DRM_CHANNEL_HINT)
+            out.append(f'<li><b>{_esc(i.filename)}</b>：{reason}。{hint}</li>')
+        out.append('</ul><p class="muted">以上文件受 DRM 保护，未参与'
+                   '真伪判定与评分；本软件不解锁、不绕过 DRM。</p>')
+    else:
+        out.append('<p class="muted">未发现受 DRM 保护的文件。'
+                   f'建议获取渠道提示：{_esc(DRM_CHANNEL_HINT)}</p>')
 
     cards = fake if not include_true_cards else done
     if cards:

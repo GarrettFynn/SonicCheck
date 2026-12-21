@@ -10,6 +10,10 @@ import os
 from pathlib import Path
 
 from core.analyzer import AUDIO_EXTS
+from core.drm import DRM_EXTS
+
+# v2.2.0 D：扫描纳入 .m4p（DRM 文件只识别标记，不进入 analyzer 判定）
+ENUM_EXTS = AUDIO_EXTS | DRM_EXTS
 
 # 去重清除的隔离目录：扫描时排除，避免移进去的文件被反复扫出
 # .soniccheck：曲库状态库目录（v2.1 批 0），排除以免把库文件当音频扫
@@ -44,7 +48,7 @@ def find_audio_files(folder: str) -> tuple:
     for dirpath, dirnames, filenames in os.walk(root, onerror=_onerror):
         dirnames[:] = [d for d in dirnames if not is_excluded_dirname(d)]
         for name in filenames:
-            if Path(name).suffix.lower() in AUDIO_EXTS:
+            if Path(name).suffix.lower() in ENUM_EXTS:
                 files.append(Path(dirpath) / name)
 
     files.sort(key=lambda p: str(p).lower())

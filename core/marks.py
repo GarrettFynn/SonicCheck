@@ -19,8 +19,9 @@ import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
+from core.drm import channel_hint
 from core.library_db import LibraryDB, to_abs, to_rel
-from models.result_item import STATUS_DONE
+from models.result_item import STATUS_DONE, STATUS_DRM
 
 KIND_FAKE = "fake_lossless"     # 假无损
 KIND_UPSCALE = "upscale"        # 疑似升频
@@ -86,6 +87,18 @@ def build_marks(items: list, root: str, groups: list = None,
     marks: list = []
 
     for item in items:
+        if getattr(item, "status", "") == STATUS_DRM:
+            rel = to_rel(root, item.filepath)
+            if not rel:
+                continue
+            detail = getattr(item, "detail", None) or {}
+            reason = (item.error_message
+                      or detail.get("drm_reason") or "受 DRM 保护")
+            marks.append(Mark(
+                rel_path=rel, kind=KIND_DRM, severity=SEV_HIGH,
+                reason=reason, suggestion=channel_hint(),
+                abs_path=item.filepath, filename=item.filename))
+            continue
         if getattr(item, "status", "") != STATUS_DONE:
             continue
         rel = to_rel(root, item.filepath)

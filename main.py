@@ -206,16 +206,33 @@ def run_cli(args) -> int:
     from core.incremental import (DECISION_REUSE, cache_kwargs, decide,
                                   item_from_cache, quick_hash)
     from core.library_db import LibraryDB, to_rel
+    from core.drm import channel_hint, inspect_drm
     from core.scanner import find_audio_files
 
-    files, skipped_dirs = find_audio_files(args.scan)
+    all_files, skipped_dirs = find_audio_files(args.scan)
     if skipped_dirs:
         print(f"⚠ {skipped_dirs} 个子目录无法访问，已跳过")
-    if not files:
+    # v2.2.0 D：DRM 文件只识别提示，不进入 analyzer 判定
+    drm_entries = []
+    files = []
+    for fp in all_files:
+        info = inspect_drm(fp)
+        if info.is_drm:
+            drm_entries.append((fp, info))
+        else:
+            files.append(fp)
+    if drm_entries:
+        print(f"DRM 保护：发现 {len(drm_entries)} 个受保护文件"
+              "（不进入分析/评分，需官方 App 播放）")
+        for fp, info in drm_entries:
+            print(f"  DRM: {Path(fp).name} ← {info.reason}")
+        print(f"  {channel_hint()}")
+    if not files and not drm_entries:
         print(f"该文件夹（含子文件夹）中没有音频文件: {args.scan}")
         return 3
-    print(f"共 {len(files)} 个音频文件，线程 {args.threads}，"
-          f"每首分析前 {args.seconds} 秒")
+    if files:
+        print(f"共 {len(files)} 个音频文件，线程 {args.threads}，"
+              f"每首分析前 {args.seconds} 秒")
 
     db = None
     batch_id = 0
@@ -288,7 +305,7 @@ def run_cli(args) -> int:
         if db is not None:
             db.close()
 
-    if not results:
+    if not results and not drm_entries:
         print("全部文件分析失败，无结果可导出（检查 ffmpeg 是否可用）")
         return 4
 
@@ -316,6 +333,27 @@ def run_cli(args) -> int:
         return s
 
     items = [_to_shim(r) for r in results]
+    from models.result_item import STATUS_DRM
+    for fp, info in drm_entries:
+        p = Path(fp)
+        s = _Shim()
+        s.filename = p.name
+        s.stem = p.stem
+        s.filepath = str(p)
+        s.score = 0.0
+        s.cutoff_60db = 0.0
+        s.dr = 0.0
+        s.is_fake = False
+        s.fake_reasons = []
+        s.status = STATUS_DRM
+        s.error_message = info.reason
+        s.detail = {
+            'drm_reason': info.reason,
+            'drm_hint': channel_hint(),
+            'meta': {'filename': p.name,
+                     'format': (info.ext or p.suffix).lstrip('.').upper()},
+        }
+        items.append(s)
     try:
         if out.suffix.lower() == '.html':
             from core.html_report import export_html_report
@@ -327,7 +365,8 @@ def run_cli(args) -> int:
         print(f"导出失败: {exc}")
         return 4
     fake_cnt = sum(1 for r in results if r['fake_lossless'])
-    print(f"完成：{len(results)} 首（假无损 {fake_cnt}），"
+    extra = f"，DRM 保护 {len(drm_entries)} 个（未评分）" if drm_entries else ""
+    print(f"完成：{len(results)} 首（假无损 {fake_cnt}）{extra}，"
           f"已导出 {rows} 行 → {out}")
     return 0
 

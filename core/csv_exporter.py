@@ -10,12 +10,14 @@
 import csv
 from datetime import datetime
 
-from models.result_item import STATUS_DONE
+from core.drm import DRM_CHANNEL_HINT
+from models.result_item import STATUS_DONE, STATUS_DRM
 
 CSV_COLUMNS = [
     '文件名', '格式', '编码', '采样率', '位深度', '比特率_kb',
     '截止_40dB', '截止_60dB', '截止_80dB', '动态范围_dB', '立体声相关',
     '假无损', '假无损原因', '疑似升频', '综合评分', '完整路径',
+    'DRM/建议获取渠道',
 ]
 
 
@@ -32,7 +34,18 @@ def _esc_formula(v) -> str:
 
 def item_to_row(item) -> dict:
     d = item.detail
-    meta = d['meta']
+    meta = d.get('meta') or {}
+    if getattr(item, 'status', '') == STATUS_DRM:
+        reason = (getattr(item, 'error_message', '')
+                  or d.get('drm_reason') or '受 DRM 保护')
+        hint = d.get('drm_hint') or DRM_CHANNEL_HINT
+        row = {col: '' for col in CSV_COLUMNS}
+        row['文件名'] = _esc_formula(item.stem)
+        row['格式'] = meta.get('format', '')
+        row['编码'] = 'DRM'
+        row['完整路径'] = item.filepath
+        row['DRM/建议获取渠道'] = _esc_formula(f"DRM 保护：{reason}；{hint}")
+        return row
     cutoffs = d['cutoffs']
     return {
         '文件名': _esc_formula(item.stem),
@@ -52,12 +65,14 @@ def item_to_row(item) -> dict:
         '疑似升频': _esc_formula(d.get('upscale_hint', '')),
         '综合评分': round(d['score'], 1),
         '完整路径': item.filepath,
+        'DRM/建议获取渠道': '',
     }
 
 
 def export_csv(items: list, csv_path: str) -> int:
-    """导出 done 结果到 CSV（UTF-8-BOM），返回写入行数"""
-    rows = [item_to_row(i) for i in items if i.status == STATUS_DONE]
+    """导出 done 结果与 DRM 提示行到 CSV（UTF-8-BOM），返回写入行数"""
+    rows = [item_to_row(i) for i in items
+            if i.status == STATUS_DONE or i.status == STATUS_DRM]
     with open(csv_path, 'w', newline='', encoding='utf-8-sig') as f:
         writer = csv.DictWriter(f, fieldnames=CSV_COLUMNS)
         writer.writeheader()

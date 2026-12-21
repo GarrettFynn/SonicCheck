@@ -35,6 +35,7 @@ from core.ai_config import (DEFAULT_BASE_URL, DEFAULT_MODEL,
 from core.analyzer import ENGINE_VERSION
 from core.change_report import BATCH_KIND_LABELS, export_batch_report
 from core.csv_exporter import default_csv_name, export_csv
+from core.drm import channel_hint, inspect_drm
 from core.deduper import (CLEAR_DIR_NAME, build_clear_plan,
                           build_quarantine_plan, build_restore_plan,
                           execute_move_plan, find_duplicate_groups,
@@ -70,7 +71,8 @@ from core.renamer import (KIND_AUDIO, build_rename_plan, execute_copy_plan,
                           execute_plan)
 from core.tag_renamer import (FMT_ARTIST_TITLE, FMT_TITLE_ARTIST,
                               build_tag_rename_plan)
-from models.result_item import STATUS_ANALYZING, STATUS_DONE, ResultItem
+from models.result_item import (STATUS_ANALYZING, STATUS_DONE, STATUS_DRM,
+                                ResultItem)
 from threads.scan_manager import ScanManager
 from widgets.compare_dialog import MODE_COMPARE, MODE_DEDUPE, CompareDialog
 from widgets.detail_dialog import DetailDialog
@@ -361,17 +363,53 @@ class ScanController(QObject):
         mw.summary_bar.reset()
         mw.result_table.set_actions_enabled(False)
 
+        # v2.2.0 D：先识别 DRM 文件（只读鉴定，不进入 analyzer 判定）
+        drm_map = {}
+        analyze_files = []
         for fp in files:
-            mw.result_table.add_row(ResultItem(
-                filename=Path(fp).name, stem=Path(fp).stem, filepath=fp))
+            info = inspect_drm(fp)
+            if info.is_drm:
+                drm_map[fp] = info
+            else:
+                analyze_files.append(fp)
+
+        for fp in files:
+            p = Path(fp)
+            if fp in drm_map:
+                info = drm_map[fp]
+                item = ResultItem(
+                    filename=p.name, stem=p.stem, filepath=fp,
+                    status=STATUS_DRM, error_message=info.reason,
+                    detail={'drm_reason': info.reason,
+                            'drm_hint': channel_hint(),
+                            'meta': {'filename': p.name,
+                                     'format': (info.ext or p.suffix)
+                                     .lstrip('.').upper()}})
+                mw._results[fp] = item
+                mw.result_table.add_row(item)
+            else:
+                mw.result_table.add_row(ResultItem(
+                    filename=p.name, stem=p.stem, filepath=fp))
+        if drm_map:
+            mw.log_panel.log(
+                f"DRM 保护：发现 {len(drm_map)} 个受保护文件，需官方 App 播放，"
+                "不参与真伪判定与评分")
+            for fp in drm_map:
+                mw.log_panel.log(
+                    f"  DRM: {Path(fp).name} ← {drm_map[fp].reason}")
 
         # v2.1 批 0：曲库状态库——命中缓存的文件零 ffmpeg（增量扫描）
-        cache = self._lookup_cache(files)
+        cache = self._lookup_cache(analyze_files)
 
         mw.left_panel.set_scanning(True)
         mw.result_table.set_restore_enabled(False)
-        mw.progress.set_progress(0, len(files))
-        mw._scan_manager.start(files,
+        if not analyze_files:
+            mw.progress.set_current_file("—")
+            mw.log_panel.log("没有可分析的普通音频（均为 DRM 保护文件）")
+            self.on_scan_finished(False)
+            return
+        mw.progress.set_progress(0, len(analyze_files))
+        mw._scan_manager.start(analyze_files,
                                mw.left_panel.thread_count,
                                mw.left_panel.analyze_seconds,
                                cache)
@@ -476,10 +514,13 @@ class ScanController(QObject):
         # M4：结束汇总日志（自然完成与停止都给出明细）
         true_cnt = sum(1 for i in done_items if not i.is_fake)
         fake_cnt = len(done_items) - true_cnt
+        drm_cnt = sum(1 for i in mw._results.values()
+                      if i.status == STATUS_DRM)
         err_cnt = sum(1 for i in mw._results.values()
-                      if i.status != STATUS_DONE)
+                      if i.status not in (STATUS_DONE, STATUS_DRM))
         detail = (f"真无损 {true_cnt} 首，假无损 {fake_cnt} 首，"
-                  f"失败 {err_cnt} 首")
+                  + (f"DRM 保护 {drm_cnt} 首，" if drm_cnt else "")
+                  + f"失败 {err_cnt} 首")
         if stopped:
             suffix = f"，{cancelled_rows} 首已取消" if cancelled_rows else ""
             mw.log_panel.log(f"扫描已停止，已出结果 {len(done_items)} 首"
@@ -1116,6 +1157,11 @@ class FileOpsController(QObject):
         item = mw._results.get(filepath)
         if item and item.status == STATUS_DONE:
             DetailDialog(item, mw).exec()
+        elif item and item.status == STATUS_DRM:
+            QMessageBox.information(
+                mw, "DRM 保护",
+                f"{item.filename}\n{item.error_message or '受 DRM 保护'}\n\n"
+                f"{item.detail.get('drm_hint', channel_hint())}")
 
     def on_compare(self) -> None:
         """功能 B：同名/同内容文件对比"""
