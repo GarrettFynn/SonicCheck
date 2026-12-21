@@ -297,18 +297,13 @@ def _artists_compatible(na: str, ta: str) -> bool:
     return bool(na_set & ta_set)
 
 
-def _artist_tag_ok(cand: dict, na: str) -> bool:
-    """标签精确级的歌手校验（沿用旧口径：候选没打标签歌手时放行——
-    保住正常曲库的匹配量；打了标签就必须与条目歌手相容）"""
-    if not na or not cand['tag_artist']:
-        return True
-    return _artists_compatible(na, cand['tag_artist'])
-
-
 def _artist_verified(cand: dict, na: str, na_parts: list) -> bool:
-    """文件名 token 级（优先级 2）的歌手校验：条目写了歌手，候选就必须
-    能从标签歌手或文件名 token 里对上（如 `光年之外-邓紫棋.flac`）；
-    两处都查不到歌手 → 不认（宁漏勿错，同名不同歌手不串）。"""
+    """歌手校验（含标签精确级，v2.2.0 口径 B 收紧）：
+
+    条目写了歌手时，候选必须能从标签歌手或文件名 token 里对上
+    （如 `光年之外-邓紫棋.flac`）；两处都查不到歌手 → 不认
+    （宁漏勿错，同名不同歌手不串）。条目没写歌手则放行。
+    """
     if not na:
         return True
     ta = cand['tag_artist']
@@ -321,12 +316,15 @@ def _artist_verified(cand: dict, na: str, na_parts: list) -> bool:
 def _match_level(cand: dict, nt: str, nt_squash: str,
                  na: str, na_parts: list) -> int:
     """候选命中等级：3 标签歌名精确 > 2 文件名 token 全等 > 1 连续 token
-    串全等（词边界包含）> 0 不命中"""
-    if cand['tag_title'] and cand['tag_title'] == nt \
-            and _artist_tag_ok(cand, na):
-        return 3
+    串全等（词边界包含）> 0 不命中。
+
+    v2.2.0 小修包：标签精确级也必须通过歌手校验（标签歌手或文件名歌手），
+    候选只有歌名标签、查不到歌手时不再放行——进 unmatched 宁漏勿错。
+    """
     if not _artist_verified(cand, na, na_parts):
         return 0
+    if cand['tag_title'] and cand['tag_title'] == nt:
+        return 3
     return _token_run_level(cand['stem_tokens'], nt_squash)
 
 
@@ -335,9 +333,9 @@ def match_entries(items: list, entries: list) -> MatchResult:
 
     口径（批 4 D3 收紧，宁漏勿错）：
     - 具体度：标签歌名精确(3) > 文件名 token 全等(2) > 连续 token 全等(1)；
-    - 标签精确级沿用旧口径：候选打了标签歌手才校验，没打标签歌手放行；
-    - 文件名 token 级：条目写了歌手时，候选必须能从标签歌手或文件名
-      token 对得上（`光年之外-邓紫棋.flac` 配 `光年之外`/`邓紫棋`）；
+    - 歌手校验（v2.2.0 口径 B）：条目写了歌手时，候选必须能从标签歌手或
+      文件名 token 对得上（`光年之外-邓紫棋.flac` 配 `光年之外`/`邓紫棋`），
+      标签精确级同样要求——候选只有歌名标签、两处都查不到歌手 → unmatched；
     - 多个候选并列最高分 → 歧义，进 unmatched，不猜。
     """
     done = [i for i in items if i.status == STATUS_DONE]

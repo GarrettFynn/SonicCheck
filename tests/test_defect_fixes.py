@@ -278,8 +278,8 @@ def test_d3_playlist_match():
     check('标签精确 > token 全等（二）',
           len(mr.matched) == 1 and mr.matched[0][1] is tag_exact)
 
-    # 3f 条目有歌手但候选查不到歌手 → 文件名级不认（宁漏勿错）；
-    #    标签歌名精确级沿用旧口径（候选没打歌手标签时放行，保匹配量）
+    # 3f 条目有歌手但候选查不到歌手 → 一律不认（v2.2.0 口径 B：标签精确级
+    #    也要求歌手可核验；候选可凭文件名歌手通过）
     d = tmp / 'f'
     d.mkdir()
     lone = make_item(d, '晴天.flac')
@@ -289,8 +289,12 @@ def test_d3_playlist_match():
     check('条目无歌手时仍可命中', len(mr.matched) == 1)
     tag_only = make_item(d, 'zz.foo', title='晴天', artist='')
     mr = playlist.match_entries([tag_only], [E('晴天', '周杰伦')])
-    check('标签歌名精确级：候选没打歌手标签时照旧命中',
-          len(mr.matched) == 1 and mr.matched[0][1] is tag_only)
+    check('口径 B：标签歌名精确但候选查不到歌手 → unmatched',
+          len(mr.matched) == 0 and len(mr.unmatched) == 1)
+    tag_fn_artist = make_item(d, '晴天 - 周杰伦.flac', title='晴天', artist='')
+    mr = playlist.match_entries([tag_fn_artist], [E('晴天', '周杰伦')])
+    check('口径 B：标签歌名精确 + 文件名里有歌手 → 命中',
+          len(mr.matched) == 1 and mr.matched[0][1] is tag_fn_artist)
 
     # 3g 英文多词歌名：token 边界包含仍能命中
     d = tmp / 'g'
