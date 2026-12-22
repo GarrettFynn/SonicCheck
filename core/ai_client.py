@@ -14,7 +14,8 @@ import json
 import urllib.error
 import urllib.request
 
-from core.ai_config import AIConfig
+from core.ai_config import AIConfig, PROVIDER_OLLAMA, normalize_provider
+from core.ai_providers import is_valid_base_url
 
 
 class AIError(Exception):
@@ -27,10 +28,21 @@ def chat(cfg: AIConfig, messages: list, max_tokens: int = None,
 
     usage 来自服务端（prompt_tokens / completion_tokens / total_tokens），
     拿不到时为空 dict——预算统计以估算为准、以实测为准更佳。
+
+    Provider 鉴权（v3.0-4）：OpenAI 兼容必须填 key；Ollama 可空 key，
+    且不向 Ollama 发送 Authorization（避免把切换前保留的远端 key 泄露给
+    本地/自建端点）。仅在 key 非空时附加 Authorization。
     """
-    if not cfg.api_key:
-        raise AIError("未配置 API key")
-    url = cfg.base_url.rstrip('/') + '/chat/completions'
+    provider = normalize_provider(getattr(cfg, "provider_type", ""))
+    api_key = str(getattr(cfg, "api_key", "") or "").strip()
+    base_url = str(getattr(cfg, "base_url", "") or "").strip()
+    if provider != PROVIDER_OLLAMA and not api_key:
+        raise AIError("请先填写 API Key")
+    if not base_url:
+        raise AIError("请先填写 Base URL")
+    if not is_valid_base_url(base_url):
+        raise AIError("Base URL 只支持 http/https")
+    url = base_url.rstrip('/') + '/chat/completions'
     body = {
         "model": cfg.model,
         "messages": messages,
@@ -38,13 +50,13 @@ def chat(cfg: AIConfig, messages: list, max_tokens: int = None,
     }
     if max_tokens:
         body["max_tokens"] = int(max_tokens)
+    headers = {"Content-Type": "application/json"}
+    if api_key and provider != PROVIDER_OLLAMA:
+        headers["Authorization"] = f"Bearer {api_key}"
     req = urllib.request.Request(
         url,
         data=json.dumps(body, ensure_ascii=False).encode('utf-8'),
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {cfg.api_key}",
-        },
+        headers=headers,
         method="POST",
     )
     try:

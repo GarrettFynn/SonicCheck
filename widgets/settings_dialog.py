@@ -6,11 +6,15 @@
 入口保留左栏；质量标记从左栏移除归设置面板）。
 """
 
-from PyQt6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox,
-                             QFormLayout, QGroupBox, QHBoxLayout, QLabel,
-                             QLineEdit, QPushButton, QSpinBox, QVBoxLayout,
-                             QWidget)
+from PyQt6.QtWidgets import (QCheckBox, QComboBox, QDialog,
+                             QDialogButtonBox, QFormLayout, QGroupBox,
+                             QHBoxLayout, QLabel, QLineEdit, QPushButton,
+                             QSpinBox, QVBoxLayout, QWidget)
 
+from core.ai_config import (DEFAULT_BASE_URL, DEFAULT_MODEL, OLLAMA_BASE_URL,
+                            OLLAMA_DEFAULT_MODEL, PROVIDER_OLLAMA,
+                            PROVIDER_OPENAI, normalize_provider)
+from core.ai_providers import PROVIDER_LABELS
 from core.quality_marks import POS_PREFIX, POS_SUFFIX
 from core.user_paths import active_config_dir, config_location_label
 
@@ -25,6 +29,8 @@ class SettingsDialog(QDialog):
 
         lay = QVBoxLayout(self)
         lay.setSpacing(10)
+        self._test_connection = None
+        self._last_provider = None
 
         # ── 扫描 ──
         grp_scan = QGroupBox("扫描", self)
@@ -60,21 +66,48 @@ class SettingsDialog(QDialog):
         self.chk_ai = QCheckBox(
             "启用（灰区裁决 / 频谱图多模态 / 命名 / 整库 / 重复组 / 查询）", self)
         form_ai.addRow("", self.chk_ai)
+        self.combo_ai_provider = QComboBox(self)
+        self.combo_ai_provider.addItem(PROVIDER_LABELS[PROVIDER_OPENAI],
+                                       PROVIDER_OPENAI)
+        self.combo_ai_provider.addItem(PROVIDER_LABELS[PROVIDER_OLLAMA],
+                                       PROVIDER_OLLAMA)
+        self.combo_ai_provider.setToolTip(
+            "OpenAI 兼容端点（DeepSeek / 通义 / Kimi 等）需要 API Key；"
+            "Ollama 本地预设默认 http://127.0.0.1:11434/v1，可不填 Key")
+        form_ai.addRow("Provider", self.combo_ai_provider)
         self.edit_ai_url = QLineEdit(self)
-        self.edit_ai_url.setPlaceholderText("https://api.openai.com/v1")
+        self.edit_ai_url.setPlaceholderText(DEFAULT_BASE_URL)
         self.edit_ai_url.setToolTip(
-            "OpenAI 兼容接口地址：DeepSeek / 通义 / Kimi / 本地 Ollama 都可用")
+            "只支持 http/https 接口地址；OpenAI 兼容端点或本地 Ollama")
         form_ai.addRow("接口地址", self.edit_ai_url)
         self.edit_ai_model = QLineEdit(self)
-        self.edit_ai_model.setPlaceholderText("gpt-4o-mini")
+        self.edit_ai_model.setPlaceholderText(DEFAULT_MODEL)
         form_ai.addRow("模型", self.edit_ai_model)
         self.edit_ai_key = QLineEdit(self)
         self.edit_ai_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.edit_ai_key.setPlaceholderText("留空表示不修改已保存的 key")
         self.edit_ai_key.setToolTip(
             "经 Windows DPAPI 加密后存配置目录（默认 ~/.soniccheck/ai_config.json；"
-            "便携模式随曲库放 U 盘），不上传")
-        form_ai.addRow("API Key", self.edit_ai_key)
+            "便携模式随曲库放 U 盘），不上传；Ollama 可不填")
+        self.lbl_ai_key = QLabel("API Key", self)
+        form_ai.addRow(self.lbl_ai_key, self.edit_ai_key)
+        test_row = QHBoxLayout()
+        self.btn_ai_test = QPushButton("测试连接", self)
+        self.btn_ai_test.setToolTip(
+            "用当前填写的 Provider/地址/模型/Key 发送一条最小请求（不保存设置）")
+        self.lbl_ai_test = QLabel(self)
+        self.lbl_ai_test.setWordWrap(True)
+        test_row.addWidget(self.btn_ai_test)
+        test_row.addWidget(self.lbl_ai_test, 1)
+        test_wrap = QWidget(self)
+        test_wrap.setLayout(test_row)
+        form_ai.addRow("连接检查", test_wrap)
+        self.chk_ai_vision = QCheckBox(
+            "模型支持图片输入（多模态频谱图裁决）", self)
+        self.chk_ai_vision.setToolTip(
+            "取消勾选后「多模态灰区裁决（频谱图）」入口置灰并提示；"
+            "仍可随时切回或勾选支持视觉的 Provider/模型")
+        form_ai.addRow("视觉能力", self.chk_ai_vision)
         self.chk_ai_remember = QCheckBox(
             "在本机记住 API Key（DPAPI 加密；不勾选则仅本次会话/保险箱可用）", self)
         form_ai.addRow("", self.chk_ai_remember)
@@ -152,12 +185,22 @@ class SettingsDialog(QDialog):
                              "position": v.get("position", POS_SUFFIX)}
         self._refresh_mark_buttons()
         self.chk_ai.setChecked(bool(v.get("ai_enabled", False)))
+        provider = normalize_provider(
+            v.get("ai_provider_type", PROVIDER_OPENAI))
+        idx = self.combo_ai_provider.findData(provider)
+        self.combo_ai_provider.setCurrentIndex(idx if idx >= 0 else 0)
         self.edit_ai_url.setText(str(v.get("ai_base_url", "")))
         self.edit_ai_model.setText(str(v.get("ai_model", "")))
         self.edit_ai_key.setText(str(v.get("ai_api_key", "")))
+        self.chk_ai_vision.setChecked(bool(v.get("ai_vision", True)))
         self.chk_ai_remember.setChecked(bool(v.get("ai_remember_local", True)))
         self.spin_ai_budget.setValue(int(v.get("ai_max_tokens", 200_000)))
         self.spin_ai_batch.setValue(int(v.get("ai_batch_size", 25)))
+        self._last_provider = self._current_provider()
+        self._sync_provider_fields()
+        self.combo_ai_provider.currentIndexChanged.connect(
+            self._on_provider_changed)
+        self.btn_ai_test.clicked.connect(self._on_test_connection)
 
         vault_portable = bool(v.get("vault_portable", False))
         vault_crypto = bool(v.get("vault_crypto_ok", True))
@@ -223,11 +266,94 @@ class SettingsDialog(QDialog):
         self.edit_fake.setText(
             f"{self._mark_values['mark_fake']}（{pos}）")
 
+    def _support_vision(self) -> bool:
+        return bool(getattr(self, "chk_ai_vision", None) is not None
+                    and self.chk_ai_vision.isChecked())
+
     def _sync_vault_fields(self, _checked=None) -> None:
         usable = bool(getattr(self, "_vault_usable", False)) \
             and self.chk_vault.isChecked()
         self.edit_vault_pw.setEnabled(usable)
         self.edit_vault_pw2.setEnabled(usable)
+
+    # ---------------- Provider（v3.0-4） ----------------
+    def _current_provider(self) -> str:
+        data = self.combo_ai_provider.currentData()
+        return normalize_provider(data)
+
+    def _sync_provider_fields(self) -> None:
+        is_ollama = self._current_provider() == PROVIDER_OLLAMA
+        self.lbl_ai_key.setText("API Key（可选）" if is_ollama else "API Key")
+        self.edit_ai_key.setPlaceholderText(
+            "Ollama 可不填；留空表示不修改已保存的 key" if is_ollama
+            else "留空表示不修改已保存的 key")
+        self.combo_ai_provider.setToolTip(
+            "Ollama 本地预设：%s（可不填 Key；不发送 Authorization）"
+            % OLLAMA_BASE_URL if is_ollama else
+            "OpenAI 兼容端点（DeepSeek / 通义 / Kimi 等）需要 API Key；"
+            "本地 Ollama 请切换到 Ollama 预设")
+
+    def _on_provider_changed(self, _index=None) -> None:
+        new_provider = self._current_provider()
+        old_provider = self._last_provider
+        if old_provider is None:
+            self._last_provider = new_provider
+            self._sync_provider_fields()
+            return
+        if new_provider != old_provider:
+            url = self.edit_ai_url.text().strip()
+            model = self.edit_ai_model.text().strip()
+            if new_provider == PROVIDER_OLLAMA:
+                # Ollama 预设：切到本地默认端点；若已是 Ollama 地址则不改
+                if url != OLLAMA_BASE_URL:
+                    self.edit_ai_url.setText(OLLAMA_BASE_URL)
+                if not model or model == DEFAULT_MODEL:
+                    self.edit_ai_model.setText(OLLAMA_DEFAULT_MODEL)
+            else:
+                if not url or url == OLLAMA_BASE_URL:
+                    self.edit_ai_url.setText(DEFAULT_BASE_URL)
+                if not model or model == OLLAMA_DEFAULT_MODEL:
+                    self.edit_ai_model.setText(DEFAULT_MODEL)
+            # 切换 provider 不自动清空已填/已保存的 API Key
+            self.lbl_ai_test.setText("")
+        self._last_provider = new_provider
+        self._sync_provider_fields()
+
+    def set_test_connection(self, handler) -> None:
+        """由控制器注入测试连接回调：handler(fields) -> (ok, message)"""
+        self._test_connection = handler
+
+    def _ai_fields(self) -> dict:
+        return {
+            "provider_type": self._current_provider(),
+            "base_url": self.edit_ai_url.text().strip(),
+            "model": self.edit_ai_model.text().strip(),
+            "api_key": self.edit_ai_key.text(),
+            "vision": self._support_vision(),
+        }
+
+    def _on_test_connection(self) -> None:
+        if self._test_connection is None:
+            self.lbl_ai_test.setText("未接入测试连接")
+            return
+        self.btn_ai_test.setEnabled(False)
+        self.lbl_ai_test.setText("正在测试连接…")
+        try:
+            from PyQt6.QtWidgets import QApplication
+            QApplication.processEvents()
+        except Exception:
+            pass
+        try:
+            result = self._test_connection(self._ai_fields())
+            if isinstance(result, tuple) and len(result) >= 2:
+                ok, msg = bool(result[0]), str(result[1])
+            else:
+                ok, msg = bool(result), str(result or "")
+            self.lbl_ai_test.setText(("✓ " if ok else "✗ ") + msg)
+        except Exception as exc:
+            self.lbl_ai_test.setText(f"✗ 测试连接异常：{exc}")
+        finally:
+            self.btn_ai_test.setEnabled(True)
 
     @staticmethod
     def _open_config_dir() -> None:
@@ -244,9 +370,11 @@ class SettingsDialog(QDialog):
             "safe": self.chk_safe.isChecked(),
             "check_updates": self.chk_updates.isChecked(),
             "ai_enabled": self.chk_ai.isChecked(),
+            "ai_provider_type": self._current_provider(),
             "ai_base_url": self.edit_ai_url.text().strip(),
             "ai_model": self.edit_ai_model.text().strip(),
             "ai_api_key": self.edit_ai_key.text(),
+            "ai_vision": self.chk_ai_vision.isChecked(),
             "ai_max_tokens": self.spin_ai_budget.value(),
             "ai_batch_size": self.spin_ai_batch.value(),
             "ai_remember_local": self.chk_ai_remember.isChecked(),

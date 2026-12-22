@@ -198,9 +198,10 @@ class ResultTable(QWidget):
         self.table.doubleClicked.connect(self._on_double_clicked)
 
     def _build_ai_menu(self):
-        """AI 助手下拉菜单（批 2 + v2.3.0 E 三项加餐）"""
+        """AI 助手下拉菜单（批 2 + v2.3.0 E 三项加餐 + v3.0-4 视觉能力）"""
         from PyQt6.QtWidgets import QMenu
         menu = QMenu(self)
+        self._ai_actions = {}
         items = (("verdict", "灰区音质裁决"),
                  ("verdict_image", "多模态灰区裁决（频谱图）"),
                  ("naming", "文件名规范化建议"),
@@ -216,10 +217,30 @@ class ResultTable(QWidget):
                 continue
             key, text = entry
             act = menu.addAction(text)
+            self._ai_actions[key] = act
             # 默认参数捕获 key，避免闭包全部指向最后一项
             act.triggered.connect(
                 lambda _checked=False, k=key: self.ai_clicked.emit(k))
+        self._ai_menu = menu
         return menu
+
+    def set_ai_vision_enabled(self, enabled: bool) -> None:
+        """v3.0-4：按 Provider capabilities.vision 启用/置灰多模态入口。"""
+        actions = getattr(self, "_ai_actions", {}) or {}
+        act = actions.get("verdict_image")
+        if act is None:
+            return
+        ok = bool(enabled)
+        act.setEnabled(ok)
+        act.setToolTip(
+            "发送指标行与频谱 PNG 给支持图片输入的模型（需 Provider 视觉能力）"
+            if ok else
+            "当前 Provider 未声明视觉能力（视觉能力未勾选）；"
+            "请在「AI 设置」勾选「模型支持图片输入」或切换支持视觉的模型")
+        self.btn_ai.setToolTip(
+            "灰区音质裁决 / 多模态频谱裁决 / 命名建议 / 整库整理顾问 / "
+            "重复组保留建议 / 自然语言查询（AI 只给建议，不改判定）"
+            + ("" if ok else "；多模态入口已按当前 Provider 能力置灰"))
 
     def _build_manifest_menu(self):
         """传输清单下拉菜单（批 3）"""

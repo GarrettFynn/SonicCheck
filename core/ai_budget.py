@@ -116,3 +116,83 @@ def plan_messages_budget(batches: list, limit: int,
     return BudgetPlan(items=calls, calls=calls, est_prompt_tokens=prompt,
                       est_reply_tokens=max(0, int(reply_tokens or 0)),
                       limit=limit)
+
+
+# 发送预览（v3.0-4 / D-15）：只统计载荷形态，**不序列化 cfg/请求头**，
+# 预览文本只含数量与估算 token，天然不可能带出 API Key。
+_FILENAME_MARKERS = ("文件名=", '"filename":', "filename=")
+_TAG_MARKERS = ("标签=", "标签歌名=", "标签歌手=", '"title":', '"artist":',
+                "title=", "artist=")
+
+
+def _payload_texts_and_images(messages) -> tuple:
+    texts: list = []
+    images = 0
+    for msg in messages or []:
+        if not isinstance(msg, dict):
+            continue
+        content = msg.get("content", "")
+        if isinstance(content, list):
+            for part in content:
+                if isinstance(part, dict):
+                    ptype = str(part.get("type", "") or "")
+                    if ptype == "image_url" or "image_url" in part:
+                        images += 1
+                    elif "text" in part:
+                        text = str(part.get("text", "") or "")
+                        if text.strip():
+                            texts.append(text)
+                elif isinstance(part, str) and part.strip():
+                    texts.append(part)
+        else:
+            text = str(content or "")
+            if text.strip():
+                texts.append(text)
+    return texts, images
+
+
+def describe_payload(messages) -> dict:
+    """描述一组 messages 将发送什么（不读取/序列化 cfg 或 Authorization）。
+
+    返回：text_items（非空文本段数）、image_items（image_url 张数）、
+    est_tokens（与预算同口径的估算）、has_filename / has_tags（实际数据
+    是否含文件名、歌名/歌手标签）、text_chars。
+    """
+    texts, images = _payload_texts_and_images(messages)
+    joined = "\n".join(texts)
+    has_filename = any(m in joined for m in _FILENAME_MARKERS)
+    has_tags = any(m in joined for m in _TAG_MARKERS)
+    return {
+        "text_items": len(texts),
+        "text_chars": len(joined),
+        "image_items": images,
+        "est_tokens": estimate_messages(messages),
+        "has_filename": has_filename,
+        "has_tags": has_tags,
+    }
+
+
+def describe_payload_text(messages, summary: str = None) -> str:
+    """生成确认框里的统一发送预览文案。
+
+    `summary` 为功能自定义的如实摘要（如「指标行 N 条（含文件名、歌名/
+    歌手标签与声学指标）」）；省略时按载荷自动生成。文案只包含数量与
+    估算 token，绝不包含消息正文、配置、Authorization 或 API Key。
+    """
+    info = describe_payload(messages)
+    desc = str(summary or "").strip()
+    if not desc:
+        parts = []
+        if info["text_items"]:
+            if info["has_filename"] and info["has_tags"]:
+                parts.append(
+                    f"文本 {info['text_items']} 条（含文件名、歌名/歌手标签）")
+            elif info["has_filename"] or info["has_tags"]:
+                parts.append(f"文本 {info['text_items']} 条（含文件名/标签）")
+            else:
+                parts.append(f"文本 {info['text_items']} 条（不含曲目数据）")
+        if info["image_items"]:
+            parts.append(f"频谱 PNG {info['image_items']} 张")
+        desc = " + ".join(parts) or "空消息"
+    return (f"将发送：{desc}；约 {info['est_tokens']} token。"
+            "不会发送：音频文件、本机绝对路径、API Key。")

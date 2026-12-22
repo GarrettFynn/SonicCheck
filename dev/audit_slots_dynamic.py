@@ -79,6 +79,36 @@ def main():
         w._results[it.filepath] = it
         w.result_table.add_row(it)
 
+    def audit_provider_preset():
+        """v3.0-4：Provider 预设 + 测试连接入口（monkeypatch 真实请求，不联网）"""
+        from widgets.settings_dialog import SettingsDialog
+        orig_chat = AC.chat
+        orig_load = AC.load_ai
+        AC.chat = lambda cfg, messages, **kw: {
+            "content": "pong", "usage": {}}
+        try:
+            dlg = SettingsDialog({
+                "ai_provider_type": "openai_compatible",
+                "ai_base_url": "https://api.openai.com/v1",
+                "ai_model": "gpt-4o-mini", "ai_api_key": "",
+                "ai_vision": True})
+            dlg.set_test_connection(w.ops._test_ai_connection)
+            dlg.combo_ai_provider.setCurrentIndex(
+                dlg.combo_ai_provider.findData("ollama"))
+            dlg.btn_ai_test.click()
+            assert "连接成功" in dlg.lbl_ai_test.text()
+            dlg.close()
+            AC.load_ai = lambda: AIConfig(
+                enabled=True, provider_type="ollama",
+                base_url="http://127.0.0.1:11434/v1", model="qwen2.5:7b",
+                api_key="", capabilities={"vision": False})
+            w.refresh_ai_menu_state()
+            assert not w.result_table._ai_actions["verdict_image"].isEnabled()
+        finally:
+            AC.chat = orig_chat
+            AC.load_ai = orig_load
+            w.refresh_ai_menu_state()
+
     entry_points = [
         ("窗口", w.on_select_folder),
         ("窗口", w.on_start_scan),
@@ -119,6 +149,8 @@ def main():
         ("窗口", lambda: w.on_ai("verdict_image")),
         ("窗口", lambda: w.on_ai("dupkeep")),
         ("窗口", lambda: w.on_ai("query")),
+        # v3.0-4：Provider 预设 / 测试连接 / 视觉能力置灰（请求已 monkeypatch）
+        ("设置", audit_provider_preset),
         # 批 3：传输清单导出 / 目标介质校验（文件对话框已 mock，
         # 巡检只走「用户取消」分支，不会往用户目录写清单）
         ("窗口", lambda: w.on_manifest("export")),

@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (QCheckBox, QDialog, QFileDialog, QFrame,
 from core.ai_config import (key_fingerprint, key_status,
                             load as load_ai)
 from core.analyzer import AudioAnalyzer
+from core.ai_providers import supports_vision as ai_supports_vision
 from core.csv_exporter import default_csv_name, export_csv
 from core.deduper import (CLEAR_DIR_NAME, build_clear_plan,
                           build_restore_plan, execute_move_plan,
@@ -108,6 +109,7 @@ class MainWindow(QMainWindow):
         # AttributeError（v1.1.0 起的存量启动崩溃，扫描后重启即触发）
         self._init_engine()
         self._restore_state()
+        self.refresh_ai_menu_state()
         self.log_panel.log("程序启动，请选择或拖拽一个音乐文件夹")
         self._refresh_restore_enabled()
         self._update_safe_label()
@@ -419,6 +421,16 @@ class MainWindow(QMainWindow):
         self.left_panel.spin_seconds.valueChanged.connect(
             lambda v: self._settings.setValue("settings/seconds", v))
 
+    def refresh_ai_menu_state(self) -> None:
+        """v3.0-4：按当前 AI 配置 capabilities.vision 同步多模态菜单置灰。"""
+        try:
+            cfg = self.ops._load_ai_cfg()
+            vision = bool(ai_supports_vision(cfg))
+        except Exception:
+            vision = True
+        if hasattr(self.result_table, "set_ai_vision_enabled"):
+            self.result_table.set_ai_vision_enabled(vision)
+
     # ---------------- 状态记忆（⑦-10） ----------------
     RECENT_MAX = 5
 
@@ -608,6 +620,7 @@ class MainWindow(QMainWindow):
         if enabled:
             self._check_portable_ai_key()
             self._check_portable_vault_locked()
+        self.refresh_ai_menu_state()
         return True
 
     def on_guide(self) -> None:

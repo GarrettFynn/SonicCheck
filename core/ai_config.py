@@ -12,7 +12,7 @@ API key 经 DPAPI 加密后落盘，**绝不明文**——加密失败时宁可�
 
 import hashlib
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from core import dpapi
@@ -21,14 +21,38 @@ from core.user_paths import active_config_dir, portable_root
 # 兼容旧引用（实际读写走 active_config_dir()：便携模式下随 U 盘走）
 CONFIG_PATH = Path.home() / '.soniccheck' / 'ai_config.json'
 
+CONFIG_VERSION = 2
+PROVIDER_OPENAI = "openai_compatible"
+PROVIDER_OLLAMA = "ollama"
+DEFAULT_PROVIDER = PROVIDER_OPENAI
+
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_MODEL = "gpt-4o-mini"
+OLLAMA_BASE_URL = "http://127.0.0.1:11434/v1"
+OLLAMA_DEFAULT_MODEL = "qwen2.5:7b"
 DEFAULT_TIMEOUT = 60
 DEFAULT_MAX_TOKENS = 200_000     # 单次任务的 token 预算上限（护栏）
 DEFAULT_BATCH_SIZE = 25          # 一次请求送多少条（共享系统提示词）
 
 _KEY_FIELD = "api_key_encrypted"
 _VAULT_FILENAME = "credential_vault.json"     # portable_vault 同名文件（勿导入 cryptography）
+
+
+def normalize_provider(value) -> str:
+    """规范化 Provider 类型；未知/缺省归为 OpenAI 兼容（v1 兼容）。"""
+    if isinstance(value, str):
+        s = value.strip().lower()
+        if s == PROVIDER_OLLAMA:
+            return PROVIDER_OLLAMA
+    return PROVIDER_OPENAI
+
+
+def _normalize_capabilities(value) -> dict:
+    """能力字段缺省：旧配置无 capabilities 时默认支持视觉（v1 兼容）。"""
+    vision = True
+    if isinstance(value, dict) and "vision" in value:
+        vision = bool(value.get("vision"))
+    return {"vision": vision}
 
 
 @dataclass
@@ -40,11 +64,16 @@ class AIConfig:
     max_tokens: int = DEFAULT_MAX_TOKENS
     batch_size: int = DEFAULT_BATCH_SIZE
     enabled: bool = False
+    provider_type: str = DEFAULT_PROVIDER
+    capabilities: dict = field(
+        default_factory=lambda: {"vision": True})
+    config_version: int = CONFIG_VERSION
 
     @property
     def ready(self) -> bool:
-        """可用 = 已启用 + 有 key + 有 base_url"""
-        return bool(self.enabled and self.api_key and self.base_url)
+        """Provider-aware 可用判定（与 core.ai_providers.is_ready 一致）"""
+        from core.ai_providers import is_ready
+        return is_ready(self)
 
 
 def _resolve_path(path=None) -> Path:
@@ -72,6 +101,11 @@ def load(path: Path = None) -> AIConfig:
         if isinstance(v, int) and v > 0:
             setattr(cfg, field, v)
     cfg.enabled = bool(raw.get("enabled"))
+    # v1（无版本/旧版）配置：provider_type 缺省 OpenAI 兼容，vision 缺省 True；
+    # 在内存中升为当前版本，保存时回写 config_version=2。
+    cfg.provider_type = normalize_provider(raw.get("provider_type"))
+    cfg.capabilities = _normalize_capabilities(raw.get("capabilities"))
+    cfg.config_version = CONFIG_VERSION
     cfg.api_key = dpapi.decrypt(str(raw.get(_KEY_FIELD, "")))
     return cfg
 
@@ -153,6 +187,10 @@ def save(cfg: AIConfig, path: Path = None,
     p = _resolve_path(path)
     data = asdict(cfg)
     data.pop("api_key", None)
+    data["config_version"] = CONFIG_VERSION
+    data["provider_type"] = normalize_provider(
+        data.get("provider_type", DEFAULT_PROVIDER))
+    data["capabilities"] = _normalize_capabilities(data.get("capabilities"))
     note = ""
     if cfg.api_key and remember_local:
         enc = dpapi.encrypt(cfg.api_key)

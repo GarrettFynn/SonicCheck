@@ -34,12 +34,19 @@ from core.ai_advisor import (build_brief_messages, build_duplicate_messages,
                              split_grey, verdict_cache_key, brief_cache_key,
                              dupkeep_cache_key, query_cache_key,
                              apply_natural_query)
-from core.ai_budget import (ESTIMATE_REPLY_PER_ITEM, plan_messages_budget,
-                            plan_text_budget, plan_verdict_budget)
+from core.ai_budget import (ESTIMATE_REPLY_PER_ITEM, describe_payload_text,
+                            plan_messages_budget, plan_text_budget,
+                            plan_verdict_budget)
 from core.ai_client import AIError, chat
-from core.ai_config import (DEFAULT_BASE_URL, DEFAULT_MODEL,
+from core.ai_config import (AIConfig, DEFAULT_BASE_URL, DEFAULT_MODEL,
+                            OLLAMA_BASE_URL, OLLAMA_DEFAULT_MODEL,
+                            PROVIDER_OLLAMA, PROVIDER_OPENAI,
                             key_status as ai_key_status,
-                            load as load_ai, save as save_ai)
+                            load as load_ai, normalize_provider,
+                            save as save_ai)
+from core.ai_providers import (profile_from_config as ai_profile_from_config,
+                               is_ready as ai_is_ready,
+                               supports_vision as ai_supports_vision)
 from core import portable_vault as vault_ops
 from core.analyzer import ENGINE_VERSION
 from core.change_report import BATCH_KIND_LABELS, export_batch_report
@@ -854,6 +861,47 @@ class FileOpsController(QObject):
             cfg.api_key = self._vault_key
         return cfg
 
+    def _test_ai_connection(self, fields: dict) -> tuple:
+        """设置面板「测试连接」：用当前表单值发一条最小请求（不保存设置）。
+
+        不记录请求头/API Key；返回 (ok, 用户可读消息)，绝不把 key 拼进消息。
+        """
+        base_cfg = self._load_ai_cfg()
+        f = fields if isinstance(fields, dict) else {}
+        provider = normalize_provider(
+            f.get("provider_type", getattr(base_cfg, "provider_type", "")))
+        default_url = (OLLAMA_BASE_URL if provider == PROVIDER_OLLAMA
+                       else DEFAULT_BASE_URL)
+        default_model = (OLLAMA_DEFAULT_MODEL if provider == PROVIDER_OLLAMA
+                         else DEFAULT_MODEL)
+        base_url = str(f.get("base_url") or "").strip() or default_url
+        model = str(f.get("model") or "").strip() or default_model
+        api_key = str(f.get("api_key") or "")
+        if not api_key:
+            api_key = str(getattr(base_cfg, "api_key", "") or "")
+        try:
+            timeout = int(getattr(base_cfg, "timeout", 60) or 60)
+        except (TypeError, ValueError):
+            timeout = 60
+        cfg = AIConfig(
+            base_url=base_url, model=model, api_key=api_key,
+            timeout=max(1, min(timeout, 15)),
+            provider_type=provider, enabled=True,
+            capabilities={"vision": bool(f.get("vision", True))})
+        if not ai_is_ready(cfg):
+            if provider == PROVIDER_OLLAMA:
+                return False, "请先填写接口地址"
+            return False, "请先填写 API Key"
+        profile = ai_profile_from_config(cfg)
+        try:
+            chat(cfg, [{"role": "user", "content": "ping"}],
+                 max_tokens=8, temperature=0.0)
+        except AIError as exc:
+            return False, f"连接失败：{exc}"
+        except Exception as exc:
+            return False, f"连接失败：{exc}"
+        return True, f"连接成功（{profile.get('label', '')} / {cfg.model}）"
+
     def _prompt_vault_password(self, title: str, label: str):
         """口令输入小对话框；取消返回 None（绝不写日志/落盘）。"""
         text, ok = QInputDialog.getText(
@@ -1072,9 +1120,11 @@ class FileOpsController(QObject):
                 "settings/check_updates", True, type=bool),
             # 批 2：AI 配置走 core.ai_config（key 经 DPAPI 加密，不进注册表）
             "ai_enabled": ai_cfg.enabled,
+            "ai_provider_type": ai_cfg.provider_type,
             "ai_base_url": ai_cfg.base_url,
             "ai_model": ai_cfg.model,
             "ai_api_key": "",
+            "ai_vision": ai_supports_vision(ai_cfg),
             "ai_remember_local": remember_default,
             "ai_max_tokens": ai_cfg.max_tokens,
             "ai_batch_size": ai_cfg.batch_size,
@@ -1083,6 +1133,8 @@ class FileOpsController(QObject):
             "vault_crypto_ok": vault_ops.crypto_available(),
         }
         dialog = SettingsDialog(current, mw)
+        if hasattr(dialog, "set_test_connection"):
+            dialog.set_test_connection(self._test_ai_connection)
         if dialog.exec() != SettingsDialog.DialogCode.Accepted:
             return
         v = dialog.values()
@@ -1110,8 +1162,17 @@ class FileOpsController(QObject):
 
         # AI 配置落 core.ai_config（key 加密；留空表示不修改已保存的 key）
         ai_cfg.enabled = bool(v["ai_enabled"])
-        ai_cfg.base_url = v["ai_base_url"] or DEFAULT_BASE_URL
-        ai_cfg.model = v["ai_model"] or DEFAULT_MODEL
+        ai_cfg.provider_type = normalize_provider(
+            v.get("ai_provider_type", ai_cfg.provider_type))
+        if ai_cfg.provider_type == PROVIDER_OLLAMA:
+            ai_cfg.base_url = v["ai_base_url"] or OLLAMA_BASE_URL
+            ai_cfg.model = v["ai_model"] or OLLAMA_DEFAULT_MODEL
+        else:
+            ai_cfg.base_url = v["ai_base_url"] or DEFAULT_BASE_URL
+            ai_cfg.model = v["ai_model"] or DEFAULT_MODEL
+        ai_cfg.capabilities = {
+            "vision": bool(v.get("ai_vision",
+                                 ai_supports_vision(ai_cfg)))}
         if v["ai_api_key"]:
             ai_cfg.api_key = v["ai_api_key"]
         ai_cfg.max_tokens = int(v["ai_max_tokens"])
@@ -1128,14 +1189,23 @@ class FileOpsController(QObject):
         if note:
             mw.log_panel.log_error(note)
         else:
-            state = ("已启用" if ai_cfg.ready
-                     else "未启用（缺 key 或未勾选）")
+            if ai_is_ready(ai_cfg):
+                state = "已启用"
+            elif ai_cfg.provider_type == PROVIDER_OLLAMA:
+                state = "未启用（缺接口地址或未勾选）"
+            else:
+                state = "未启用（缺 key 或未勾选）"
+            profile = ai_profile_from_config(ai_cfg)
+            vision_note = "支持视觉" if ai_supports_vision(ai_cfg) else "未启用视觉能力"
             mw.log_panel.log(
-                f"AI 设置已保存：{state}，模型 {ai_cfg.model}，"
+                f"AI 设置已保存：{state}，Provider {profile.get('label', '')}，"
+                f"模型 {ai_cfg.model}，{vision_note}，"
                 f"预算上限 {ai_cfg.max_tokens} token，每批 {ai_cfg.batch_size} 条")
             if not remember_local:
                 mw.log_panel.log(
                     "未勾选「在本机记住」：未写入/刷新 DPAPI 密文字段")
+        if hasattr(mw, "refresh_ai_menu_state"):
+            mw.refresh_ai_menu_state()
 
     # ---------------- 介质驾驶舱（v2.3.0 C） ----------------
     def on_cockpit(self) -> None:
@@ -1623,12 +1693,17 @@ class FileOpsController(QObject):
             dlg.set_search_notice("请输入自然语言查询句")
             return
         cfg = self._load_ai_cfg()
-        if not getattr(cfg, "ready", False):
+        if not ai_is_ready(cfg):
             if ai_key_status() == "vault_locked":
                 msg = ("AI 凭据已锁定，解锁后可用（点击顶部提示条「解锁」"
                        "输入保险箱口令）；未执行跨库查询")
                 if hasattr(mw, "_check_portable_vault_locked"):
                     mw._check_portable_vault_locked()
+            elif normalize_provider(getattr(cfg, "provider_type", "")) \
+                    == PROVIDER_OLLAMA:
+                msg = ("AI 未配置或未启用（Ollama 预设需在「AI 设置」"
+                       "填写接口地址与模型并勾选启用，Key 可留空）；"
+                       "未执行跨库查询")
             else:
                 msg = ("AI 未配置或未启用（请在「AI 设置」填写地址/模型/Key "
                        "并勾选启用）；未执行跨库查询")
@@ -1684,7 +1759,10 @@ class FileOpsController(QObject):
                   f"未扫描 {len(unscanned)}、读取失败 {len(errors)} "
                   "不参与查询。\n"
                   "只发送查询句与字段说明，不发送曲目数据；"
-                  "随后仅在本地只读过滤并展示，不改动任何文件。")
+                  "随后仅在本地只读过滤并展示，不改动任何文件。"
+                + "\n\n" + describe_payload_text(
+                    messages,
+                    summary="查询句 1 条 + 字段说明（不含曲目数据）"))
         if not self._confirm_ai("AI 跨库语义筛选", f"查询：{q}", info):
             mw.log_panel.log("AI 跨库语义筛选已取消")
             return
@@ -3245,17 +3323,28 @@ class FileOpsController(QObject):
             self.on_settings()
             return
         cfg = self._load_ai_cfg()
-        if not cfg.ready:
+        if not ai_is_ready(cfg):
             if ai_key_status() == "vault_locked":
                 if hasattr(mw, "_check_portable_vault_locked"):
                     mw._check_portable_vault_locked()
                 mw.log_panel.log(
                     "AI 凭据已锁定，解锁后可用：点击顶部提示条「解锁」"
                     "输入保险箱口令（仅本次会话有效）")
+            elif normalize_provider(getattr(cfg, "provider_type", "")) \
+                    == PROVIDER_OLLAMA:
+                mw.log_panel.log(
+                    "AI 未配置或未启用：先在「AI 助手 ▾ → AI 设置…」里"
+                    "选择 Ollama 预设并填接口地址与模型（Key 可留空）")
             else:
                 mw.log_panel.log(
                     "AI 未配置或未启用：先在「AI 助手 ▾ → AI 设置…」里"
                     "填接口地址、模型与 API Key")
+            return
+        if action == "verdict_image" and not ai_supports_vision(cfg):
+            mw.log_panel.log_error(
+                "当前 AI Provider 未声明视觉能力（视觉能力未勾选），"
+                "多模态灰区裁决已禁用；请在「AI 设置」勾选"
+                "「模型支持图片输入」或切换支持视觉的模型")
             return
         db = mw._open_library()
         if db is None:
@@ -3327,25 +3416,29 @@ class FileOpsController(QObject):
             return
 
         plan = plan_verdict_budget(len(todo), cfg.batch_size, cfg.max_tokens)
-        if not self._confirm_ai(
-                "AI 灰区裁决",
-                f"灰区样本 {len(todo)} 条"
-                + (f"（另有 {cached} 条已命中缓存）" if cached else ""),
-                plan.describe()
-                + "\n\n每首只送一行指标；结论只作建议，不改判定口径。"):
-            return
-        if not plan.within_limit:
-            mw.log_panel.log_error(
-                f"预算超限已拒绝：{plan.describe()}；"
-                f"可在 AI 设置里调高上限，或先处理掉一部分样本")
-            return
-
         batches, meta = [], []
         for start in range(0, len(todo), max(1, cfg.batch_size)):
             chunk = todo[start:start + max(1, cfg.batch_size)]
             batches.append(build_verdict_messages(
                 [c[0] for c in chunk], [(c[0], c[1]) for c in chunk]))
             meta.append(chunk)
+        preview = describe_payload_text(
+            [m for batch in batches for m in batch],
+            summary=f"指标行 {len(todo)} 条"
+                    "（含文件名、歌名/歌手标签与声学指标）")
+        if not self._confirm_ai(
+                "AI 灰区裁决",
+                f"灰区样本 {len(todo)} 条"
+                + (f"（另有 {cached} 条已命中缓存）" if cached else ""),
+                plan.describe()
+                + "\n\n每首只送一行指标；结论只作建议，不改判定口径。"
+                + "\n\n" + preview):
+            return
+        if not plan.within_limit:
+            mw.log_panel.log_error(
+                f"预算超限已拒绝：{plan.describe()}；"
+                f"可在 AI 设置里调高上限，或先处理掉一部分样本")
+            return
         self._start_ai(cfg, batches, self._on_ai_verdict_done(cfg, db, meta))
 
     def _on_ai_verdict_done(self, cfg, db, meta: list):
@@ -3405,26 +3498,29 @@ class FileOpsController(QObject):
             todo.append((item, key))
 
         if todo:
-            text = "\n".join(
-                f"#{i} | 文件名={it.stem}" for i, (it, _k) in enumerate(todo))
-            plan = plan_text_budget(text, cfg.max_tokens,
-                                    reply_tokens=80 * len(todo))
+            batches, meta = [], []
+            for start in range(0, len(todo), max(1, cfg.batch_size)):
+                chunk = todo[start:start + max(1, cfg.batch_size)]
+                batches.append(build_naming_messages([c[0] for c in chunk]))
+                meta.append(chunk)
+            plan = plan_messages_budget(
+                batches, cfg.max_tokens, reply_tokens=80 * len(todo))
+            preview = describe_payload_text(
+                [m for batch in batches for m in batch],
+                summary=f"曲目 {len(todo)} 条"
+                        "（含文件名、歌名/歌手标签；不含音频内容）")
             if not self._confirm_ai(
                     "AI 命名建议",
                     f"待规范化 {len(todo)} 个文件"
                     + (f"（另有 {len(suggestions)} 个已命中缓存）"
                        if suggestions else ""),
                     plan.describe()
-                    + "\n\n建议会先做成改名计划供你预览，确认后才执行。"):
+                    + "\n\n建议会先做成改名计划供你预览，确认后才执行。"
+                    + "\n\n" + preview):
                 return
             if not plan.within_limit:
                 mw.log_panel.log_error(f"预算超限已拒绝：{plan.describe()}")
                 return
-            batches, meta = [], []
-            for start in range(0, len(todo), max(1, cfg.batch_size)):
-                chunk = todo[start:start + max(1, cfg.batch_size)]
-                batches.append(build_naming_messages([c[0] for c in chunk]))
-                meta.append(chunk)
             self._start_ai(cfg, batches,
                            self._on_ai_naming_done(cfg, db, meta, suggestions,
                                                    items))
@@ -3507,14 +3603,18 @@ class FileOpsController(QObject):
 
         text = json.dumps(stats, ensure_ascii=False)
         plan = plan_text_budget(text, cfg.max_tokens)
+        messages = build_brief_messages(stats)
+        preview = describe_payload_text(
+            messages, summary="整库统计摘要 1 份（仅汇总计数，不含逐首曲目数据）")
         if not self._confirm_ai(
                 "整库整理顾问", f"曲库 {stats['total']} 首",
-                plan.describe() + "\n\n只送统计摘要，不送逐首数据。"):
+                plan.describe() + "\n\n只送统计摘要，不送逐首数据。"
+                + "\n\n" + preview):
             return
         if not plan.within_limit:
             mw.log_panel.log_error(f"预算超限已拒绝：{plan.describe()}")
             return
-        self._start_ai(cfg, [build_brief_messages(stats)],
+        self._start_ai(cfg, [messages],
                        self._on_ai_brief_done(cfg, db, key))
 
     def _on_ai_brief_done(self, cfg, db, key: str):
@@ -3626,6 +3726,12 @@ class FileOpsController(QObject):
             mw.log_panel.log_error(
                 f"预算超限已拒绝：{plan.describe()}；可在 AI 设置里调高上限")
             return
+        member_count = sum(
+            len(getattr(c[0], "items", None) or []) for c in todo)
+        preview = describe_payload_text(
+            [m for batch in batches for m in batch],
+            summary=f"重复组 {len(todo)} 组 + 成员技术行 {member_count} 条"
+                    "（含文件名与声学指标）")
         if not self._confirm_ai(
                 "AI 重复组保留建议",
                 f"待建议重复组 {len(todo)} 组"
@@ -3633,7 +3739,8 @@ class FileOpsController(QObject):
                    if cached_suggestions else ""),
                 plan.describe()
                 + "\n\n仅发送组名+成员技术行；回复进入建议复核，采用前二次确认；"
-                  "不改任何文件、不自动改动保留项。"):
+                  "不改任何文件、不自动改动保留项。"
+                + "\n\n" + preview):
             if stale_cache:
                 mw.log_panel.log_error(
                     "检测到旧版/失效建议缓存，需重新运行建议")
@@ -3834,6 +3941,12 @@ class FileOpsController(QObject):
     def _ai_multimodal(self, cfg, db) -> None:
         """灰区且带频谱数据的样本 → 缓存过滤 → 渲染 PNG → 预算确认 → 后台请求"""
         mw = self.mw
+        if not ai_supports_vision(cfg):
+            mw.log_panel.log_error(
+                "当前 AI Provider 未声明视觉能力（视觉能力未勾选），"
+                "多模态灰区裁决已禁用；请在「AI 设置」勾选"
+                "「模型支持图片输入」或切换支持视觉的模型")
+            return
         items = [i for i in mw._results.values() if i.status == STATUS_DONE]
         grey, reasons = split_grey(items)
         if not grey:
@@ -3882,13 +3995,19 @@ class FileOpsController(QObject):
             mw.log_panel.log_error(
                 f"预算超限已拒绝：{plan.describe()}；可在 AI 设置里调高上限")
             return
+        preview = describe_payload_text(
+            [m for batch in batches for m in batch],
+            summary=f"指标行 {len(todo)} 条"
+                    "（含文件名、歌名/歌手标签与声学指标）"
+                    f" + 频谱 PNG {len(todo)} 张")
         if not self._confirm_ai(
                 "AI 多模态灰区裁决",
                 f"灰区样本 {len(todo)} 条（附频谱 PNG）"
                 + (f"（另有 {cached} 条已命中缓存）" if cached else ""),
                 plan.describe()
                 + "\n\n将发送频谱概要图，需要模型支持图片输入"
-                  "（如 gpt-4o / gemini 等）；结论只作建议，不改判定口径。"):
+                  "（如 gpt-4o / gemini 等）；结论只作建议，不改判定口径。"
+                + "\n\n" + preview):
             return
         self._start_ai(cfg, batches,
                        self._on_ai_multimodal_done(cfg, db, meta))
@@ -3962,7 +4081,10 @@ class FileOpsController(QObject):
                 plan.describe()
                 + "\n\n作用范围：当前扫描结果（仅已分析成功的曲目）；"
                   "只发送查询句与字段说明，不发送逐首曲目数据；"
-                  "结果只展示，不改动任何文件。"):
+                  "结果只展示，不改动任何文件。"
+                + "\n\n" + describe_payload_text(
+                    messages,
+                    summary="查询句 1 条 + 字段说明（不含曲目数据）")):
             return
         self._start_ai(
             cfg, [messages],
