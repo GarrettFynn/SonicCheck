@@ -55,8 +55,9 @@ threads/   core/      models/        ← 调度 / 引擎 / 数据模型
 | `main_window.py` | 三栏布局、信号接线、QSettings 状态记忆、方法转发、`APP_VERSION` |
 | `app_controllers.py` | **最厚的一层**：`ScanController`（扫描链、标记刷新、采用覆盖应用）、`FileOpsController`（文件操作链、撤销、报告、待处理队列、AI 建议复核） |
 | `widgets/suggestion_review_dialog.py` | AI 重复组保留建议复核对话框（纯视图：7 列表、采用/忽略/撤销信号；不写库、不碰文件系统；v2.4） |
+| `widgets/cross_dup_dialog.py` | 跨库重复候选对话框（纯视图：7 列分组树、证据中文标签、弱同名默认隐藏且禁处置；只发扫描/取消/打开库/隔离信号；v2.5） |
 
-### core/（36 个模块，不含 `__init__.py`）
+### core/（38 个模块，不含 `__init__.py`）
 
 | 分组 | 模块 | 职责 |
 |---|---|---|
@@ -71,7 +72,9 @@ threads/   core/      models/        ← 调度 / 引擎 / 数据模型
 | | `dupkeep_decisions` | 重复保留决策：建议 v2 校验、采用/忽略/撤销、复核行构建（v2.4；Qt-free、不写 SQL） |
 | 多曲库 / 便携（v2.3.0 C） | `user_paths` | 配置目录解析、`SONICCHECK_CONFIG_DIR` 隔离、便携模式启用/关闭与指针 |
 | | `library_registry` | `libraries.json` 多曲库注册表（原子写、坏 JSON 当空表） |
-| | `cockpit` | 健康卡聚合、跨库查歌（只读、离线/损坏不抛错） |
+| | `cockpit` | 健康卡聚合、跨库查歌、目标分类与跨库过滤（只读、离线/未扫描/损坏不抛错；v2.5 扩展） |
+| | `query_filters` | 自然语言查询过滤器纯函数（keyword/格式/阈值/limit；单库与跨库共用等价口径，v2.5） |
+| | `cross_dupes` | 跨库重复候选只读发现：hash/signature/fingerprint/weak_name 分层 + stale 校验（v2.5） |
 | 去重 | `deduper` | 三路并查（标签 / 内容签名 / 声纹）、隔离区计划 |
 | | `fingerprint` | chromaprint 采集、分片倒排比对 |
 | 文件操作 | `renamer` | 改名计划（支持 `stem_fn`）+ 统一执行器 |
@@ -146,6 +149,12 @@ last_undoable_batch → build_undo_plan（倒序，冲突跳过）
   ├─ 刷新 → collect_cockpit → 各库只读 read_health → 健康卡表（离线/未扫描显示 —，v2.4）
   ├─ 登记当前 / 移除所选 / 打开所选 → library_registry / touch_library / set_folder
   ├─ 跨库查歌 → query_across_libraries → LibraryDB.read_search（只读 URI）
+  ├─ AI 语义筛选（v2.5）→ 确认/预算 → _AIWorker 翻译 filters（只发查询句+字段说明）
+  │    → 主线程写当前库 ai_cache → _CrossQueryWorker → query_across_libraries_filtered → 7 列展示
+  ├─ 跨库查重…（v2.5）→ pending accept → _open_cross_dup_dialog → CrossDupDialog
+  │    ├─ _CrossDupWorker → find_cross_duplicates（只读缓存分层证据）→ 分组树/弱同名隐藏
+  │    └─ 选中高置信成员 → 关闭后 _apply_cross_dup_quarantine：逐库确认 → set_folder
+  │         → _open_library → _run_quarantine（目标库 _待清除/，独立 batch/restore map）
   ├─ 打开待处理 / 激活健康行 → open_pending_requested / open_track_requested（v2.4）
   │    → 仅记 pending → accept() → exec() 返回后 _apply_cockpit_request：
   │      扫描中拒绝 / 离线提示 / set_folder / on_marks / select_path / read_track 只读详情

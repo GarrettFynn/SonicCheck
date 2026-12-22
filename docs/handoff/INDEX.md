@@ -16,7 +16,7 @@
 | 1 | [启动指令.md](启动指令.md) | 粘贴给模型的第一条消息 | —（是给模型的） |
 | 2 | [M3.1_工作指导.md](M3.1_工作指导.md) | 怎么工作：红线、工作循环、何时停下来问 | ✅ |
 | 3 | [项目开发指导.md](项目开发指导.md) | 本项目怎么开发：环境、分层、验证、排查 | ✅ |
-| 4 | [任务书_批6.md](任务书_批6.md) | 批 6 任务简报（**本地已完成，待发版**；权威任务书已归档 `../tasks/archive/`）；批 7 权威任务书见 `../tasks/archive/TASK_批7_v2.4闭环版.md` | 参考 |
+| 4 | [任务书_批6.md](任务书_批6.md) | 批 6 任务简报（已并入 v2.4.0 发布）；权威任务书已归档 `../tasks/archive/TASK_批7_v2.4闭环版.md`、`../tasks/archive/TASK_批8_v2.5跨库版.md`（批 8 本地完成待发布） | 参考 |
 | 5 | `../guide/ONBOARDING.md` | 项目全景与门禁（更完整版） | 推荐 |
 | 6 | `../design/*.md` | 改代码前按需查的设计书（新增 `MULTI_LIBRARY.md`、`TAG_ORGANIZE.md` / `SENTINEL.md` / `DRM_DETECT.md`） | 按需 |
 
@@ -37,31 +37,32 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 若只 clone main，新模型会**读不到这些文件**——启动指令里已写明「找不到就
 停下来问」，不要让它瞎猜。
 
-> 另注：`internal` 分支上的记忆文档**已同步到 2026-12-21（含批 6/7 收尾、v2.4.0 发版、DEC-018/019、P-028）**；
+> 另注：`internal` 分支上的记忆文档**本地工作区已回写到 2026-12-22（含批 8 / v2.5.0 本地完成、DEC-021）**；
 > 若两处不一致，以**本地工作区**版本为准。
 
 ## 四、与主文档体系的关系
 
 - 本目录是**交接专用**，不重复维护内容：需要细节时一律指向 `docs/` 权威文档；
-- 任务书的权威源是 `../tasks/archive/TASK_批7_v2.4闭环版.md`（批 7，已随 v2.4.0 发布）与
+- 任务书的权威源是 `../tasks/archive/TASK_批8_v2.5跨库版.md`（批 8，v2.5.0 本地开发完成待发布）、
+  `../tasks/archive/TASK_批7_v2.4闭环版.md`（批 7，已随 v2.4.0 发布）与
   `../tasks/archive/TASK_批6_v2.3多库与AI加餐.md`（批 6，已并入 v2.4.0 发布），
   本目录只放简报；批 5 → `../tasks/archive/TASK_批5_v2.2整理闭环.md`；
   批 4 → `../tasks/archive/TASK_批4_缺陷清理.md`；
   批 3 → `../tasks/archive/TASK_批3_传输闭环.md`；
-- 设计书描述**当前代码事实**（截至 2026-12-21，v2.4.0 已发布，`APP_VERSION=2.4.0`）；
+- 设计书描述**当前代码事实**（截至 2026-12-22，已发布版本仍 v2.4.0；主线 `APP_VERSION=2.5.0` 本地完成待发布，未推送）；
   代码变了以源码为准，文档可能滞后——**发现不一致时以代码为准，并顺手修文档**。
 
-## 四、交接时的项目状态
+## 四（续）、交接时的项目状态（2026-12-22）
 
 | 项 | 状态 |
 |---|---|
 | 当前已发布版本 | **v2.4.0**（2026-12-21 GitHub Release id `491435373` 已 Publish，资产 `SonicCheck_v2.4.0_win64.zip`，181,551,802 bytes，SHA256 `497b56f8…990fb1` 与本地一致；CI `v2.4.0-ci` 草稿独立保留）；**v2.2.0**（id `490961484`，资产 177,358,664 bytes）为上一版 |
-| 主线版本 | **v2.4.0**（`main_window.py` 的 `APP_VERSION` = `2.4.0`；`main` 发布提交 `5f0d320`） |
-| 本版内容 | 批 7「把发现接到决定」：驾驶舱下钻 / AI 重复组保留复核采用忽略撤销 / 诚实空值 / 便携凭据提示 / 查询范围文案；含此前未单独发版的 v2.3.0 批 6 全部能力 |
-| 推送状态 | origin / github 的 `main` 与 tag `v2.4.0` 已同步（`5f0d320`，tag object `313bf86`）；gitee 按拍板暂缓（远端 main 停在 `798ed2a`） |
-| GitHub Release（v2.4.0） | ✅ 已发布（id `491435373`，2026-12-21T15:41:52Z；资产 digest `sha256:497b56f8…990fb1` 与本地一致；`v2.4.0-ci` 草稿独立保留） |
-| 国内镜像（AtomGit） | ✅ 代码已镜像：`https://atomgit.com/probe427/SonicCheck`（同 `gitcode.com/probe427/SonicCheck`；公开；GitHub → AtomGit Pull 镜像自动同步分支/标签/提交）；v2.4.0 Release 已上架，附件 `SonicCheck_v2.4.0_win64.zip` 181,551,802 bytes，下载 `https://atomgit.com/probe427/SonicCheck/releases/download/v2.4.0/SonicCheck_v2.4.0_win64.zip` |
+| 主线版本 | **v2.5.0 本地完成，待发布**（`main_window.py` 的 `APP_VERSION` = `2.5.0`；`main` 本地提交链含 `8ffc0dc` `7ed0d2c` `19e7641` `5db2631` `860686b` `d73a955` + 收尾提交；**未 push、未打 tag、未打包、未发版**） |
+| 本版内容 | 批 8「跨库版」：驾驶舱 AI 语义筛选（跨库自然语言只读查询）+ 跨库重复候选分层只读发现（hash > signature > fingerprint > weak_name，弱同名默认隐藏禁处置）+ 逐库确认隔离处置；不升 schema（仍 5）、`core/analyzer.py` 零改动 |
+| 推送状态 | `origin` / `github` 的 `main` 与 tag `v2.4.0` 已同步（远端 main 最新为 v2.4.0 发布后文档收尾 `4cd57e2`，tag object `313bf86`）；AtomGit 镜像 main 已同步到 `4cd57e2`；**v2.5.0 本地 main 未推送**；gitee 按拍板弃用（远端保留不动） |
+| GitHub Release（v2.4.0） | ✅ 已发布（id `491435373`，2026-12-21T15:41:52Z；资产 digest `sha256:497b56f8…990fb1` 与本地一致；`v2.4.0-ci` 草稿独立保留）；历史误建空草稿 v2.2.0（id `490957132`）待用户网页删除 |
+| 国内镜像（AtomGit） | ✅ 代码已镜像：`https://atomgit.com/probe427/SonicCheck`（同 `gitcode.com/probe427/SonicCheck`；公开；GitHub → AtomGit Pull 镜像自动同步分支/标签/提交）；v2.4.0 Release 已上架，附件 `SonicCheck_v2.4.0_win64.zip` 181,551,802 bytes，下载 `https://atomgit.com/probe427/SonicCheck/releases/download/v2.4.0/SonicCheck_v2.4.0_win64.zip`；**下次发版注意 AtomGit Release 附件需手工建 Release/上传** |
 | Gitee 发行版 | **弃用，不再同步**（2026-12-21 DEC-020：国内镜像改为 AtomGit；gitee 远端与历史欠账保留不动） |
-| 下一个任务 | 无在办批次；下一步候选 v2.5.0 跨库版（D-06～D-09 待拍板，见 `../tasks/ROADMAP_v2.4-v3.0.md`）；Gitee 待后续拍板 |
+| 下一个任务 | 无在办批次；v2.5.0 本地收尾完成待发版批准（打包/tag/推送/Release/AtomGit）；之后候选 v2.6.0 回执版（D-10～D-12 待拍板，见 `../tasks/ROADMAP_v2.4-v3.0.md`）；按需核实跨库候选 hash/声纹留待后续小批 |
 
 代码事实以 `git log` 与源码为准。

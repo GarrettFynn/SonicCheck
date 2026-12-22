@@ -1,7 +1,9 @@
-# 多曲库 / 介质驾驶舱 / 便携模式（v2.3.0 C）
+# 多曲库 / 介质驾驶舱 / 便携模式（v2.3.0 C；v2.5 跨库扩展见 CROSS_LIBRARY.md）
 
 > 一句话：把「一次只看一个库」变成**一次看所有盘**——曲库注册表、只读健康卡、
 > 跨库查歌，以及随 U 盘走的便携配置目录；全程不碰音频文件，状态库只读统计。
+> **v2.5.0 扩展**：驾驶舱新增「AI 语义筛选…」与「跨库查重…」入口，跨库查询过滤器/查重证据分层/
+> 逐库隔离详见 [CROSS_LIBRARY.md](CROSS_LIBRARY.md)；本文件保留多曲库/驾驶舱/便携模式基线事实。
 > 代码位置：`core/user_paths.py`、`core/library_registry.py`、`core/cockpit.py`、
 > `core/library_db.py`（只读方法）、`widgets/cockpit_dialog.py`、`main_window.py`、
 > `app_controllers.py`。
@@ -98,16 +100,19 @@
 
 - `CockpitDialog`（纯视图，不碰文件系统）：
   - 健康表 7 列：`名称 / 路径 / 状态 / 曲目 / 假无损 / 待处理 / 上次校验`；
-  - 按钮：`打开所选 / 登记当前曲库 / 移除所选 / 刷新`；
+  - 按钮：`打开所选 / 打开待处理队列 / 登记当前曲库 / 移除所选 / 刷新 / 跨库查重… / 关闭`；
   - 便携复选框：「便携模式（配置随当前曲库走）」；
-  - 跨库查歌输入框 + 结果表 7 列：`曲库 / 歌名 / 歌手 / 专辑 / 格式 / 判定 / 路径`；
+  - 跨库查歌输入框 + 「查歌」+「AI 语义筛选…」+ 结果表 7 列：`曲库 / 歌名 / 歌手 / 专辑 / 格式 / 判定 / 路径`；
   - 信号：`open_requested(str)`、`remove_requested(str)`、`refresh_requested()`、
     `register_requested()`、`portable_toggled(bool)`、`search_requested(str)`；
     v2.4 新增 `open_pending_requested(str)`、`open_track_requested(str, str)`；
+    v2.5 新增 `ai_query_requested(str)`（AI 语义筛选）与 `cross_dup_requested()`（跨库查重）；
   - v2.4 新增按钮「打开待处理队列」，健康表/查歌表双击与回车激活；`selected_search_target()`
     返回 `(root, rel_path)`；模态期间只记录待执行请求，关闭后交控制器 `_apply_cockpit_request`；
-  - 方法：`set_rows`、`update_state`、`set_search_results`、`selected_root`、`selected_row`、
-    `selected_search_target`。
+  - v2.5 `set_search_notice` / 过滤结果摘要（`已搜索 N 个在线库 / M 首；离线 X；未扫描 Y；读取失败 Z`）；
+    「跨库查重…」只记 pending，驾驶舱关闭后由控制器打开独立 `CrossDupDialog`；
+  - 方法：`set_rows`、`update_state`、`set_search_results`、`set_search_notice`、`selected_root`、
+    `selected_row`、`selected_search_target`。
 
 ### 主窗口与控制器
 
@@ -129,7 +134,11 @@
   - **v2.4 诚实空值**：离线/未扫描/读取失败的统计数字显示 `—` 而非 `0`，摘要提示「可统计 N 库」；
   - 便携切换：未选目录警告并回弹复选框；成功则调用 `mw.apply_portable_mode`；
   - 查歌：`query_across_libraries(q, extra_roots=[当前目录])`，填结果表并在日志
-    报告命中数 / 离线库 / 读取失败。
+    报告命中数 / 离线库 / 读取失败；
+  - **v2.5 扩展**（详见 `CROSS_LIBRARY.md`）：`ai_query_requested` → `_cockpit_ai_query`
+    （AI 只翻译 filters、主线程写当前库 `ai_cache`、`_CrossQueryWorker` 后台只读过滤）；
+    `cross_dup_requested` → pending `cross_dup` → 驾驶舱关闭后 `_open_cross_dup_dialog`；
+    逐库隔离只经 `_apply_cross_dup_quarantine` 在对话框关闭后执行。
 - **v2.4 便携换机凭据提示**：`main_window._check_portable_ai_key()` 在启动后检查
   `ai_config.key_status()`；`undecryptable` 时显示非阻塞提示条
   （objectName `PortableKeyBar`，含「去填写」「稍后」），按 `key_fingerprint()` 记录在
@@ -151,14 +160,19 @@
 | 驾驶舱下钻时正在扫描（v2.4） | 拒绝并提示先停止扫描，不切库、不打开对话框 |
 | 查歌命中离线/未扫描库（v2.4） | 拒绝下钻并说明原因，不自动创建状态库、不自动扫描 |
 | 便携配置换机后 key 解不开（v2.4） | 首次非阻塞提示条 + 「去填写」；同指纹本机只自动提示一次，日志不含 key/密文 |
+| 跨库 AI 语义筛选无在线库 / 未配置 / 缓存命中（v2.5） | 无在线库不调 AI；未配置给提示；缓存命中不重新请求 AI，直接本地过滤；详见 `CROSS_LIBRARY.md` |
+| 跨库查重弱/stale/越界/不可写/扫描中/安全模式（v2.5） | 全部拒绝且不改文件；弱同名默认隐藏且禁处置；详见 `CROSS_LIBRARY.md` |
 
 ## 七、验证方式
 
 ```bash
 python tests/test_library_cockpit.py   # 37 项：便携开关/重启复制不覆盖/注册表/健康卡/损坏库/只读不改库/跨库查询
 python tests/test_cockpit_ui.py        # 72 项：对话框/顶栏入口/便携 QSettings 迁移/自动登记/控制器接线 + v2.4 诚实空值/下钻信号/只读详情（offscreen）
-python tests/run_all.py                # 28 套件全绿
-python dev/audit_slots_dynamic.py      # 54 个用户入口无异常（含 on_cockpit 与 v2.4 下钻/凭据检查）
+python tests/test_cross_query.py       # 48 项：v2.5 过滤器等价/目标分类/AI 跨库查询/worker（offscreen 配合 test_cross_ui）
+python tests/test_cross_dupes.py       # 22 项：v2.5 跨库重复候选证据分层/只读/stale/上限/取消
+python tests/test_cross_ui.py          # 43 项：v2.5 驾驶舱 AI 筛选/跨库查重对话框/逐库隔离拒绝与还原（offscreen）
+python tests/run_all.py                # 31 套件全绿
+python dev/audit_slots_dynamic.py      # 56 个用户入口无异常（含 on_cockpit / 跨库查重入口）
 ```
 
 ## 八、相关决策
@@ -167,3 +181,4 @@ python dev/audit_slots_dynamic.py      # 54 个用户入口无异常（含 on_co
 - DEC-017（C + E 排 v2.3.0）
 - DEC-018（批 6 落地登记：只读健康卡、配置随曲库、本地完成待发版）
 - DEC-019（v2.4 驾驶舱下钻 = 模态退出后统一执行；查歌切库 + 只读详情不自动扫描；便携换机提示每机一次）
+- DEC-021（v2.5 跨库版：D-06～D-09 按推荐 A；跨库只读查询/查重只读发现 + 逐库处置；详见 `CROSS_LIBRARY.md`）

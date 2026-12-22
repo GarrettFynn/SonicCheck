@@ -164,6 +164,19 @@
 - 缓存键 `query_cache_key(query)` 绑定规范化查询句（strip、折叠空白、小写）；
 - 呈现：`QMessageBox` 显示命中数、AI 理解说明与前 100 条清单；不改任何文件。
 
+### 能力六扩展：跨库 AI 语义筛选（v2.5.0，驾驶舱）
+
+- 入口：驾驶舱「AI 语义筛选…」→ `ai_query_requested(str)`；控制器 `_cockpit_ai_query` 复用
+  `build_query_messages` / `parse_query_reply` / `plan_messages_budget` / `query_cache_key`；
+- **发送边界不变**：只向模型发送查询句与字段说明，不发送曲目数据/路径；确认框明示
+  「只发送查询句与字段说明，不发送曲目数据」；
+- 范围：`list_query_targets` 只包含在线已扫描曲库；离线/未扫描/读取失败单独计数，不参与查询；
+  无在线已扫描曲库时不调用 AI；
+- 本地过滤：`core/query_filters.py`（与旧 `apply_natural_query` 等价，跨库 keyword 追加曲库名）；
+  后台 `_CrossQueryWorker` 只读各库 `library.db`，取消用 `threading.Event`，结果回主线程填表；
+- 缓存：仅当当前目录已有健康状态库时读取/写入当前库 `ai_cache(kind='query')`，**不新建库**；
+- 详细设计见 [CROSS_LIBRARY.md](CROSS_LIBRARY.md)。
+
 ## 四、预算护栏（先算后花）
 
 `core/ai_budget.py`：
@@ -272,8 +285,10 @@ python tests/test_ai_core.py       # 57 项，全程不发网络请求
 python tests/test_ai_extra.py      # 49 项：频谱 PNG/保留建议/自然语言查询/多模态消息/预算（v2.3.0 E）
 python tests/test_ai_extra_ui.py   # 57 项：菜单与控制器接线、缓存 v2/旧缓存拒绝/同名冲突/复核采用→撤销闭环（v2.4）
 python tests/test_dupkeep_decisions.py # 73 项：决策核心、单事务、快照、只读（v2.4）
-python tests/run_all.py            # 28 套件
-python dev/audit_slots_dynamic.py  # 54 入口（含 6 个 AI 入口与便携凭据检查，已屏蔽真实配置）
+python tests/test_cross_query.py   # 48 项：v2.5 过滤器等价/只读查询接口/跨库 AI 语义筛选 worker
+python tests/test_cross_ui.py      # 43 项：v2.5 驾驶舱 AI 语义筛选确认/缓存/结果展示 + 跨库查重逐库隔离
+python tests/run_all.py            # 31 套件
+python dev/audit_slots_dynamic.py  # 56 入口（含 6 个 AI 入口、跨库查重与便携凭据检查，已屏蔽真实配置）
 ```
 
 端到端（需 mock `app_controllers.chat`）：构造含明确样本与灰区样本的
@@ -288,3 +303,4 @@ python dev/audit_slots_dynamic.py  # 54 入口（含 6 个 AI 入口与便携凭
 - DEC-018（v2.3.0 E 三项落地：重复组保留建议 / 自然语言查询 / 多模态灰区裁决）
 - DEC-001（判定口径冻结 → AI 结论不得进入判定与评分）
 - DEC-004 / DEC-005（命名建议走统一改名链、隔离区可还原）
+- DEC-021（v2.5 跨库版：跨库 AI 语义筛选只发查询句+字段说明，本地只读过滤；缓存只写当前已有状态库）

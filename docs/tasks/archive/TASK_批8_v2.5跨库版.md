@@ -1,8 +1,9 @@
 # 任务书：批 8（v2.5.0）—— 跨库版：跨库查询与跨库查重（只读发现 + 逐库处置）
 
-> 状态：**实施中（2026-12-22）**｜规模：**L（v2.5-0 ～ v2.5-6，M1 查询 + M2 查重）**
+> 状态：**已完成（本地开发完成，2026-12-22；待发布，发版另行批准）**｜规模：**L（v2.5-0 ～ v2.5-6，M1 查询 + M2 查重）**
 > 基线：main @ `4cd57e2`（v2.4.0 已发布；`APP_VERSION=2.4.0`、`SCHEMA_VERSION=5`、`ENGINE_VERSION=1`）
-> 依赖文档：[ROADMAP_v2.4-v3.0.md](ROADMAP_v2.4-v3.0.md) §2、[DECISIONS_v2.4-v3.0.md](DECISIONS_v2.4-v3.0.md) D-06～D-09、[设计审查报告](../reviews/v2.4-v3.0-design-review.md)
+> 收尾后：`APP_VERSION=2.5.0`、`SCHEMA_VERSION=5`、`ENGINE_VERSION=1`；本地 main 提交链 `4cd57e2 → 8ffc0dc → 7ed0d2c → 19e7641 → 5db2631 → 860686b → d73a955 → 收尾提交`；未推送 / 未打 tag / 未打包 / 未发版。
+> 依赖文档：[ROADMAP_v2.4-v3.0.md](ROADMAP_v2.4-v3.0.md) §2、[DECISIONS_v2.4-v3.0.md](DECISIONS_v2.4-v3.0.md) D-06～D-09、[设计审查报告](../reviews/v2.4-v3.0-design-review.md)、[跨库设计](../design/CROSS_LIBRARY.md)、[发布说明草稿](../release/release_notes_v2.5.0.md)
 > 开工依据：用户 2026-12-22 对「对 v2.5.0 跨库版的 D-06～D-09 拍板」批注「**按你推荐执行开发**」，即 D-06～D-09 全部按推荐项 A 执行（DEC-021）。本批仅本地提交与自检，**不推送 / 不打 tag / 不发版**；发版另行批准。
 
 ## 一、决策登记与开工门禁
@@ -89,3 +90,32 @@ v2.5.0 让用户「一次看多个库，只读跨库查与查重」：
 - 缓存过期：严格校验版本/大小/mtime；磁盘 stat 变化标 stale 禁用处置；UI 明示缓存来源。
 - 性能与误报：滑动窗口/指纹上限/取消/组数上限；性能口径按 ROADMAP §2.6（默认查重 3 库×10k 合成夹具目标 ≤10s，全量声纹不纳入硬指标）；宁漏勿错。
 - 切库清空结果：确认框明确提示；逐库独立记账。回退：按批 revert，不升 schema，不影响 v2.4 库。
+
+## 八、落地记录（2026-12-22）
+
+| 批次 | 提交 | 内容与结果 |
+|---|---|---|
+| v2.5-0 | `8ffc0dc` | 批 8 任务书、D-06～D-09 拍板 A 回填、ROADMAP 实施中、project-memory DEC-021 与 current 更新（记忆目录 exclude，未入 main commit） |
+| v2.5-1 | `7ed0d2c` | `core/query_filters.py` 抽离，`ai_advisor.apply_natural_query` 委托；新建 `tests/test_cross_query.py` |
+| v2.5-2 | `19e7641` | `LibraryDB.read_tracks_for_query` / `read_tracks_for_cross_dup`；`cockpit._collect_targets` / `classify_library_targets` / `list_query_targets` / `query_across_libraries_filtered`；只读/坏库/离线测试 |
+| v2.5-3 | `5db2631` | `CockpitDialog` 新增 `ai_query_requested` + `btn_ai_query`；`_CrossQueryWorker`/`_CrossQuerySignals`、`_AIWorker` 异常兜底、`_cross_query_cache_db`、`_cockpit_ai_query`、`_start_cockpit_cross_filter`；`tests/test_cross_ui.py` 新建、`test_slot_refs.py` 登记 |
+| v2.5-4 | `860686b` | `core/cross_dupes.py`（hash/signature/fingerprint/weak_name、stale、上限/取消、只读）与 `tests/test_cross_dupes.py`；最终 22/22，全量 31 套件绿 |
+| v2.5-5 | `d73a955` | `widgets/cross_dup_dialog.py`；`CockpitDialog.cross_dup_requested` + `btn_cross_dup`；`_CrossDupWorker`/`_CrossDupSignals`、`_open_cross_dup_dialog`、`_cross_dup_target_writable`、`_apply_cross_dup_quarantine`；`test_cross_ui.py` 扩至 43/43；`test_slot_refs.py`/`audit_slots_dynamic.py` 登记；全量 31 套件绿，动态巡检 56 入口无异常，槽审计 28 类 287 方法通过 |
+| v2.5-6 | 收尾提交 | `APP_VERSION=2.5.0`；新增 `docs/design/CROSS_LIBRARY.md`、`docs/release/release_notes_v2.5.0.md`；同步 ARCHITECTURE / MULTI_LIBRARY / AI_ASSIST / ROADMAP / DECISIONS / INDEX / README / handoff；本任务书归档至 `docs/tasks/archive/`；project-memory 回写 |
+
+**验收核对**
+
+- [x] `python tests/run_all.py`：31 套件全绿（`test_cross_query.py` 48 / `test_cross_dupes.py` 22 / `test_cross_ui.py` 43）
+- [x] `python dev/audit_slots_dynamic.py`：56 个用户入口无异常
+- [x] `python tests/test_slot_refs.py`：28 类 287 方法通过（登记 `_CrossDupWorker` / `_CrossDupSignals` / `CrossDupDialog`）
+- [x] UI 冒烟（离屏）：驾驶舱 AI 语义筛选按钮/范围摘要/缓存与取消；`CrossDupDialog` 弱显隐/stale 禁用；逐库隔离只移动目标库文件、另一库不变、目标库可还原；弱/stale/越界/绝对路径/实时 stat/不可写/扫描中/安全模式均拒绝
+- [x] 不变量：`core/analyzer.py` 零改动（`git diff --stat 4cd57e2 -- core/analyzer.py` 无输出）、`SCHEMA_VERSION=5`、`ENGINE_VERSION=1`；跨库扫描只读（测试断言状态库字节/mtime 不变）
+- [x] 发送边界：AI 只发查询句 + 字段说明，不发送曲目数据/路径
+- [ ] 打包 / 推送 / 打 tag / GitHub 发布 / AtomGit 镜像与 Release 附件上传 —— **未执行，待用户另行批准**
+
+**遗留与后续**
+
+- 按需核实所选候选（`verify_pair_hashes` 仅预留接口）留作后续小批（D-09 选项 A 备注）；
+- 下一版本候选 v2.6.0 回执版（D-10～D-12 待拍板）；v3.0.0 工作台版（D-13～D-18 待拍板）；
+- GitHub 误建空草稿 v2.2.0 待用户网页删除（历史遗留，与本批无关）；
+- v2.5.0 为本地开发完成状态，发版（打包、tag、Release、AtomGit 镜像同步）须另行批准。
