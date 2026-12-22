@@ -10,7 +10,7 @@ from PyQt6.QtWidgets import (QCheckBox, QFrame, QHBoxLayout, QLabel,
                              QMenu, QPushButton, QSpinBox, QToolButton,
                              QVBoxLayout, QWidget)
 
-from widgets.theme import SPACE_LG, SPACE_SM, SPACE_XS, icon
+from widgets.theme import SPACE_MD, SPACE_SM, icon
 
 PANEL_WIDTH = 220
 DEFAULT_THREADS = 8   # ⑦-5：默认保守 8，上限 16
@@ -68,71 +68,92 @@ class LeftPanel(QFrame):
         self.setFixedWidth(PANEL_WIDTH)
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(SPACE_LG, SPACE_LG, SPACE_LG, SPACE_LG)
-        lay.setSpacing(SPACE_SM)
+        lay.setContentsMargins(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD)
+        lay.setSpacing(SPACE_MD)
 
-        lay.addWidget(self._section("来源"))
-        self.btn_select = QPushButton("选择文件夹", self)
+        # ---- 来源卡片 ----
+        source_card = QFrame(self)
+        source_card.setProperty("class", "SidebarCard")
+        src_lay = QVBoxLayout(source_card)
+        src_lay.setContentsMargins(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD)
+        src_lay.setSpacing(SPACE_SM)
+        src_lay.addWidget(self._section("来源"))
+        self.btn_select = QPushButton("选择文件夹", source_card)
+        self.btn_select.setObjectName("SelectFolderButton")
         self.btn_select.setIcon(icon("folder"))
-        self.drop_area = DropArea(self)
-        self.folder_label = QLabel("未选择", self)
+        self.drop_area = DropArea(source_card)
+        self.folder_label = QLabel("未选择", source_card)
         self.folder_label.setObjectName("FolderLabel")
         # V13-4：最近文件夹下拉（最多 5 个，去重，最新在前）
-        self.btn_recent = QToolButton(self)
+        self.btn_recent = QToolButton(source_card)
+        self.btn_recent.setObjectName("RecentButton")
         self.btn_recent.setText("最近 ▾")
         self.btn_recent.setPopupMode(QToolButton.ToolButtonPopupMode
                                      .InstantPopup)
         self.btn_recent.setToolTip("最近使用过的文件夹")
         self.btn_recent.setEnabled(False)
         row_src = QHBoxLayout()
+        row_src.setContentsMargins(0, 0, 0, 0)
+        row_src.setSpacing(SPACE_SM)
         row_src.addWidget(self.btn_select, 1)
         row_src.addWidget(self.btn_recent)
-        lay.addLayout(row_src)
-        lay.addWidget(self.drop_area)
-        lay.addWidget(self.folder_label)
+        src_lay.addLayout(row_src)
+        src_lay.addWidget(self.drop_area)
+        src_lay.addWidget(self.folder_label)
+        lay.addWidget(source_card)
 
-        lay.addWidget(self._separator())
-        lay.addWidget(self._section("控制"))
-        self.spin_threads = QSpinBox(self)
+        # ---- 控制卡片 ----
+        ctrl_card = QFrame(self)
+        ctrl_card.setProperty("class", "SidebarCard")
+        ctrl_lay = QVBoxLayout(ctrl_card)
+        ctrl_lay.setContentsMargins(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD)
+        ctrl_lay.setSpacing(SPACE_SM)
+        ctrl_lay.addWidget(self._section("控制"))
+        self.spin_threads = QSpinBox(ctrl_card)
         self.spin_threads.setRange(1, MAX_THREADS)
         self.spin_threads.setValue(DEFAULT_THREADS)
-        self.spin_seconds = QSpinBox(self)
+        self.spin_seconds = QSpinBox(ctrl_card)
         self.spin_seconds.setRange(MIN_SECONDS, MAX_SECONDS)
         self.spin_seconds.setValue(DEFAULT_SECONDS)
         self.spin_seconds.setSuffix(" 秒")
-        lay.addLayout(self._row("线程数", self.spin_threads))
-        lay.addLayout(self._row("分析时长", self.spin_seconds))
+        ctrl_lay.addLayout(self._row("线程数", self.spin_threads))
+        ctrl_lay.addLayout(self._row("分析时长", self.spin_seconds))
         # V13-2：质量标记移入「设置」面板，左栏不再重复
-        self.btn_unlock = QPushButton("格式解锁…", self)
+        self.btn_unlock = QPushButton("格式解锁…", ctrl_card)
+        self.btn_unlock.setObjectName("UnlockButton")
+        self.btn_unlock.setProperty("class", "ghost")
         self.btn_unlock.setIcon(icon("shield"))
         self.btn_unlock.setToolTip(
             "把网易云 .ncm、QQ音乐 .mflac/.mgg/.qmc 等加密音频\n"
             "解锁为 FLAC/WAV/MP3 等标准格式（源文件只读不动）")
-        lay.addWidget(self.btn_unlock)
+        ctrl_lay.addWidget(self.btn_unlock)
 
         # 安全模式：所有产出只写安全输出目录，原文件零改动
-        self.chk_safe = QCheckBox("安全模式", self)
+        self.chk_safe = QCheckBox("安全模式", ctrl_card)
         self.chk_safe.setToolTip(
             "开启后：扫描照旧只读原文件；重命名/去重/歌单等所有产出\n"
             "一律复制到「安全输出」目录操作，原文件零改动")
-        self.safe_label = QLabel("", self)
+        self.safe_label = QLabel("", ctrl_card)
         self.safe_label.setObjectName("FolderLabel")
         self.safe_label.setWordWrap(True)
-        lay.addWidget(self.chk_safe)
-        lay.addWidget(self.safe_label)
+        ctrl_lay.addWidget(self.chk_safe)
+        ctrl_lay.addWidget(self.safe_label)
+        lay.addWidget(ctrl_card)
 
+        # ---- 主操作区 ----
         self.btn_start = QPushButton("开始扫描", self)
         self.btn_start.setObjectName("StartButton")
         self.btn_start.setIcon(icon("play", "text_on_accent"))
         self.btn_stop = QPushButton("停止", self)
+        self.btn_stop.setObjectName("StopButton")
         self.btn_stop.setIcon(icon("stop"))
         self.btn_stop.setEnabled(False)  # 仅扫描中可用
-        lay.addSpacing(SPACE_XS)
         lay.addWidget(self.btn_start)
         lay.addWidget(self.btn_stop)
         self.btn_guide = QPushButton("使用指南", self)
+        self.btn_guide.setObjectName("GuideButton")
+        self.btn_guide.setProperty("class", "ghost")
         self.btn_guide.setIcon(icon("note"))
-        lay.addSpacing(SPACE_XS)
         lay.addWidget(self.btn_guide)
         lay.addStretch(1)
 
@@ -159,7 +180,11 @@ class LeftPanel(QFrame):
     @staticmethod
     def _row(label: str, widget: QWidget) -> QHBoxLayout:
         row = QHBoxLayout()
-        row.addWidget(QLabel(label))
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(SPACE_SM)
+        lab = QLabel(label)
+        lab.setProperty("class", "FieldLabel")
+        row.addWidget(lab)
         row.addStretch(1)
         row.addWidget(widget)
         return row

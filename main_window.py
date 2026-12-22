@@ -263,16 +263,19 @@ class MainWindow(QMainWindow):
         version.setObjectName("VersionLabel")
 
         self.btn_workbench = QPushButton("工作台", header)
-        self.btn_workbench.setIcon(icon("grid"))
+        self.btn_workbench.setProperty("class", "headerPrimary")
+        self.btn_workbench.setIcon(icon("grid", "accent_text", 14))
         self.btn_workbench.setToolTip(
             "跨库工作台：曲库健康卡、跨库查歌、跨库查重、整理记录与"
             "待处理/AI 建议快捷入口（非模态，v3.0）")
         self.btn_cockpit = QPushButton("曲库驾驶舱", header)
-        self.btn_cockpit.setIcon(icon("stack"))
+        self.btn_cockpit.setProperty("class", "headerBtn")
+        self.btn_cockpit.setIcon(icon("stack", "text_secondary", 14))
         self.btn_cockpit.setToolTip(
             "多曲库健康卡、跨库查歌、下钻与便携模式（v2.4）")
         self.btn_settings = QPushButton("设置", header)
-        self.btn_settings.setIcon(icon("sliders"))
+        self.btn_settings.setProperty("class", "headerBtn")
+        self.btn_settings.setIcon(icon("sliders", "text_secondary", 14))
         self.btn_settings.setToolTip("扫描参数、质量标记等统一设置")
 
         lay.addWidget(icon_label)

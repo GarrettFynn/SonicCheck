@@ -877,3 +877,232 @@ QFrame[state="card"] {
     border: 1px solid $line_border;
     border-radius: $radius_card;
 }
+/* ================= P2a：壳层视觉收口（主窗口/左栏/工具栏/进度/日志） ================= */
+
+/* --- 顶栏 --- */
+QPushButton[class="headerPrimary"] {
+    background-color: $accent_soft;
+    border: 1px solid $accent_border;
+    color: $accent_text;
+    font-weight: $font_weight_semibold;
+    padding: 6px $space_3;
+    border-radius: $radius_control;
+}
+
+QPushButton[class="headerPrimary"]:hover {
+    background-color: $bg_active;
+    border-color: $accent_text;
+    color: $text_primary;
+}
+
+QPushButton[class="headerBtn"] {
+    background-color: transparent;
+    border: 1px solid transparent;
+    color: $text_secondary;
+    padding: 6px $space_3;
+    border-radius: $radius_control;
+}
+
+QPushButton[class="headerBtn"]:hover {
+    background-color: $bg_hover;
+    border-color: $line_border;
+    color: $text_primary;
+}
+
+QPushButton[class="headerPrimary"]:disabled,
+QPushButton[class="headerBtn"]:disabled {
+    background-color: $bg_inset;
+    border-color: $line_divider;
+    color: $text_disabled;
+}
+
+#VersionLabel {
+    background-color: $bg_raised;
+    border: 1px solid $line_border;
+    border-radius: 8px;
+    color: $text_muted;
+    font-size: $font_size_small;
+    padding: 1px $space_2;
+}
+
+/* --- 左侧栏卡片 --- */
+QFrame[class="SidebarCard"] {
+    background-color: $bg_card;
+    border: 1px solid $line_border;
+    border-radius: $radius_card;
+}
+
+#LeftPanel QLabel[class="SectionTitle"] {
+    color: $text_muted;
+    font-size: $font_size_small;
+    font-weight: $font_weight_semibold;
+}
+
+QLabel[class="FieldLabel"] {
+    color: $text_secondary;
+    font-size: $font_size_secondary;
+}
+
+#DropArea {
+    background-color: $bg_inset;
+    border: 1px dashed $line_border_strong;
+    border-radius: $radius_control;
+    color: $text_secondary;
+    font-size: $font_size_secondary;
+    padding: $space_2;
+}
+
+#DropArea:hover {
+    border-color: $accent_start;
+    color: $text_primary;
+    background-color: $bg_hover;
+}
+
+#DropArea:disabled {
+    color: $text_disabled;
+    border-color: $line_divider;
+}
+
+#FolderLabel {
+    color: $text_muted;
+    font-size: $font_size_small;
+}
+
+#CurrentFileLabel {
+    color: $text_secondary;
+    font-size: $font_size_secondary;
+}
+
+#SelectFolderButton {
+    background-color: $bg_raised;
+    border-color: $line_border_strong;
+}
+
+#RecentButton {
+    background-color: transparent;
+    border: 1px solid $line_border;
+    color: $text_secondary;
+    padding: 6px $space_2;
+    font-size: $font_size_secondary;
+}
+
+#RecentButton:hover {
+    background-color: $bg_hover;
+    border-color: $line_border_strong;
+    color: $text_primary;
+}
+
+QPushButton[class="ghost"], QToolButton[class="ghost"] {
+    background-color: transparent;
+    border: 1px solid transparent;
+    color: $text_secondary;
+}
+
+QPushButton[class="ghost"]:hover, QToolButton[class="ghost"]:hover {
+    background-color: $bg_hover;
+    border-color: $line_border;
+    color: $text_primary;
+}
+
+QPushButton[class="ghost"]:pressed, QToolButton[class="ghost"]:pressed {
+    background-color: $bg_active;
+}
+
+QPushButton[class="ghost"]:disabled, QToolButton[class="ghost"]:disabled {
+    background-color: transparent;
+    border-color: transparent;
+    color: $text_disabled;
+}
+
+QCheckBox::indicator, QRadioButton::indicator {
+    width: 14px;
+    height: 14px;
+    border: 1px solid $line_border_strong;
+    border-radius: 4px;
+    background-color: $bg_inset;
+}
+
+QCheckBox::indicator:hover, QRadioButton::indicator:hover {
+    border-color: $accent_start;
+}
+
+QCheckBox::indicator:checked, QRadioButton::indicator:checked {
+    background-color: $accent_start;
+    border-color: $accent_start;
+}
+
+QCheckBox::indicator:disabled, QRadioButton::indicator:disabled {
+    border-color: $line_divider;
+    background-color: $bg_base;
+}
+
+/* --- 结果表工具栏 --- */
+QPushButton[class="toolbarPrimary"] {
+    background-color: $accent_soft;
+    border: 1px solid $accent_border;
+    color: $accent_text;
+    padding: 6px $space_3;
+    font-size: $font_size_secondary;
+    font-weight: $font_weight_semibold;
+}
+
+QPushButton[class="toolbarPrimary"]:hover {
+    background-color: $bg_active;
+    border-color: $accent_text;
+    color: $text_primary;
+}
+
+QPushButton[class="toolbarPrimary"]:disabled {
+    background-color: $bg_inset;
+    border-color: $line_divider;
+    color: $text_disabled;
+}
+
+QToolButton[class="toolbar"] {
+    padding: 6px $space_2;
+    font-size: $font_size_secondary;
+}
+
+#FilterCombo {
+    min-width: 112px;
+}
+
+#SearchEdit {
+    padding-left: 4px;
+}
+
+#MoreActionsButton {
+    min-width: 56px;
+}
+
+/* --- 进度区（细条 + 外部百分比） --- */
+#ProgressPercent {
+    color: $text_secondary;
+    font-family: $font_mono;
+    font-size: $font_size_small;
+}
+
+QProgressBar#ProgressBar {
+    background-color: $bg_inset;
+    border: none;
+    border-radius: 3px;
+}
+
+QProgressBar#ProgressBar::chunk {
+    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 $accent_start, stop:1 $accent_end);
+    border-radius: 3px;
+}
+
+QProgressBar#ProgressBar[state="idle"]::chunk {
+    background-color: transparent;
+}
+
+QProgressBar#ProgressBar[state="done"]::chunk {
+    background-color: $sem_ok;
+}
+
+/* --- 日志抽屉 --- */
+#LogPanel {
+    background-color: $bg_base;
+    border-top: 1px solid $line_divider;
+}

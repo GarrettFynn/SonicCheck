@@ -15,14 +15,15 @@ from pathlib import Path
 
 from PyQt6.QtCore import QEvent, QItemSelectionModel, QTimer, Qt, pyqtSignal
 from PyQt6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout,
-                             QHeaderView, QLabel, QLineEdit, QPushButton,
-                             QSplitter, QTableView, QVBoxLayout, QWidget)
+                             QHeaderView, QLabel, QLineEdit, QMenu,
+                             QPushButton, QSplitter, QTableView, QToolButton,
+                             QVBoxLayout, QWidget)
 
 from models.result_item import ResultItem
 from widgets.result_delegate import ResultItemDelegate
 from widgets.result_model import (COLUMNS, KIND_ROLE, PATH_ROLE, RESULT_ITEM_ROLE,
                                   ResultProxyModel, ResultTableModel, StatusKind)
-from widgets.theme import SPACE_MD, SPACE_SM, SPACE_XS
+from widgets.theme import SPACE_MD, SPACE_SM, SPACE_XS, icon
 from widgets.ui_kit.empty_state import EmptyState
 
 FILTER_ALL = "全部"
@@ -57,20 +58,27 @@ class ResultTable(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(SPACE_SM)
 
-        # ---- 工具栏（②-1：导出 CSV 只保留此处） ----
+        # ---- 工具栏（P2a：查询 + 主操作 + 更多菜单，单排收敛） ----
         bar = QHBoxLayout()
         bar.setContentsMargins(0, 0, 0, 0)
-        bar.setSpacing(SPACE_XS)
-        bar.addWidget(QLabel("筛选:"))
+        bar.setSpacing(SPACE_SM)
+        lbl_filter = QLabel("筛选", self)
+        lbl_filter.setProperty("class", "FieldLabel")
+        bar.addWidget(lbl_filter)
         self.combo_filter = QComboBox(self)
+        self.combo_filter.setObjectName("FilterCombo")
         self.combo_filter.addItems([FILTER_ALL, FILTER_TRUE, FILTER_FAKE,
                                     FILTER_PENDING])
         bar.addWidget(self.combo_filter)
         # V13-3：文本搜索（文件名/歌名/歌手标签子串，与真假筛选叠加）
         self.edit_search = QLineEdit(self)
+        self.edit_search.setObjectName("SearchEdit")
         self.edit_search.setPlaceholderText("搜索文件名/歌名/歌手…")
         self.edit_search.setClearButtonEnabled(True)
-        self.edit_search.setMaximumWidth(240)
+        self.edit_search.setMinimumWidth(120)
+        self.edit_search.setMaximumWidth(260)
+        self.edit_search.addAction(icon("search", "text_muted", 14),
+                                   QLineEdit.ActionPosition.LeadingPosition)
         bar.addWidget(self.edit_search, 1)
         self._search_timer = QTimer(self)
         self._search_timer.setSingleShot(True)
@@ -80,28 +88,20 @@ class ResultTable(QWidget):
         self.edit_search.textChanged.connect(
             lambda: self._search_timer.start())
         bar.addStretch(1)
+
+        # 主操作：在工具栏保持可见；其余批处理动作收进「更多 ▾」
         self.btn_export = QPushButton("导出CSV", self)
         self.btn_export.setEnabled(False)   # M3 启用
         self.btn_report = QPushButton("导出报告(HTML)", self)
         self.btn_report.setEnabled(False)   # V13-5：有结果后启用
+        self.btn_report.setProperty("class", "toolbarPrimary")
+        self.btn_report.setIcon(icon("download", "accent_text", 14))
         self.btn_report.setToolTip(
             "生成单文件 HTML 报告（汇总+明细+假无损证据卡），可直接发送")
         self.btn_rename = QPushButton("一键重命名", self)
         self.btn_rename.setEnabled(False)   # M3 启用
-        bar.addWidget(self.btn_export)
-        bar.addWidget(self.btn_report)
-        bar.addWidget(self.btn_rename)
-        lay.addLayout(bar)
 
-        # 按钮 → 对外信号（M1 遗留修复：占位期未接，M3 启用后必须接）
-        self.btn_export.clicked.connect(self.export_clicked)
-        self.btn_report.clicked.connect(self.report_clicked)
-        self.btn_rename.clicked.connect(self.rename_clicked)
-
-        # ---- 工具栏第二排（M4.5 新功能入口） ----
-        bar2 = QHBoxLayout()
-        bar2.setContentsMargins(0, 0, 0, 0)
-        bar2.setSpacing(SPACE_XS)
+        # 第二组动作：保留按钮对象与既有信号，默认收纳到「更多」菜单
         self.btn_compare = QPushButton("同名对比", self)
         self.btn_dedupe = QPushButton("去重清除", self)
         self.btn_restore = QPushButton("还原清除", self)
@@ -111,15 +111,13 @@ class ResultTable(QWidget):
         for b in (self.btn_compare, self.btn_dedupe, self.btn_restore,
                   self.btn_tag_rename, self.btn_playlist):
             b.setEnabled(False)  # 有扫描结果后启用
-            bar2.addWidget(b)
         # v2.1 批 0：变更历史入口（与扫描结果无关，有曲库即可用；
         # 无记录时由控制器在日志里说明，不做误禁用）
-        bar2.addSpacing(SPACE_MD)
         # 批 1：待处理队列（标记 ≠ 删除，处置由人工确认）
         self.btn_marks = QPushButton("待处理队列", self)
+        self.btn_marks.setIcon(icon("alert", "sem_warn", 14))
         self.btn_marks.setToolTip(
             "集中查看重复/假无损/疑似升频/评分偏低的标记，逐条或批量处置")
-        bar2.addWidget(self.btn_marks)
         self.btn_undo_batch = QPushButton("撤销上一批", self)
         self.btn_undo_batch.setToolTip(
             "把最近一批可撤销的变更移回原位置（撤销本身也记入变更历史）")
@@ -129,37 +127,78 @@ class ResultTable(QWidget):
         self.btn_receipts = QPushButton("整理记录…", self)
         self.btn_receipts.setToolTip(
             "查看整理回执中心：批次/条目明细、条目级撤销、导出回执")
-        bar2.addWidget(self.btn_undo_batch)
-        bar2.addWidget(self.btn_change_report)
-        bar2.addWidget(self.btn_receipts)
         # 批 2：AI 助手收进下拉菜单（避免第二排按钮溢出）
         self.btn_ai = QPushButton("AI 助手 ▾", self)
+        self.btn_ai.setIcon(icon("spark", "text_secondary", 14))
         self.btn_ai.setToolTip(
             "灰区音质裁决 / 多模态频谱裁决 / 命名建议 / 整库整理顾问 / "
             "重复组保留建议 / 自然语言查询（AI 只给建议，不改判定）")
         self.btn_ai.setMenu(self._build_ai_menu())
-        bar2.addWidget(self.btn_ai)
         # 批 3：传输清单收进下拉菜单（第二排控件已够多，不再堆按钮）
         self.btn_manifest = QPushButton("传输清单 ▾", self)
+        self.btn_manifest.setIcon(icon("drive", "text_secondary", 14))
         self.btn_manifest.setToolTip(
             "导出传输清单（路径/大小/hash/判定/评分/标记）"
             "，或校验目标介质（只读，不改任何文件）")
         self.btn_manifest.setMenu(self._build_manifest_menu())
-        bar2.addWidget(self.btn_manifest)
         # v2.2.0：整理闭环（写回标签 / 按模板归整目录 / 导出 m3u8）
         self.btn_organize = QPushButton("整理 ▾", self)
+        self.btn_organize.setIcon(icon("archive", "text_secondary", 14))
         self.btn_organize.setToolTip(
             "写回标签（歌名/歌手/专辑/音轨/年份/封面）、按模板归整目录、"
             "导出歌单 m3u8")
         self.btn_organize.setMenu(self._build_organize_menu())
         self.btn_organize.setEnabled(False)  # 有扫描结果后启用
-        bar2.addWidget(self.btn_organize)
-        bar2.addStretch(1)
-        bar2.addWidget(QLabel("双击行查看详情", self))
-        lay.addLayout(bar2)
-        # 工具栏按钮走高密度紧凑样式（1280×800 下两排均不截断）
+
+        # 「更多 ▾」菜单：动作仍转发现有按钮的 click()，信号/控制器零改动
+        self.btn_more = QToolButton(self)
+        self.btn_more.setObjectName("MoreActionsButton")
+        self.btn_more.setProperty("class", "toolbar")
+        self.btn_more.setText("更多 ▾")
+        self.btn_more.setToolButtonStyle(
+            Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self.btn_more.setPopupMode(
+            QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.btn_more.setToolTip("更多批处理与整理动作")
+        self.more_menu = QMenu(self.btn_more)
+        self._more_action_buttons = []
+        more_groups = (
+            (self.btn_export, self.btn_rename, self.btn_receipts),
+            (self.btn_compare, self.btn_dedupe, self.btn_restore,
+             self.btn_tag_rename, self.btn_playlist),
+            (self.btn_undo_batch, self.btn_change_report),
+        )
+        for gi, group in enumerate(more_groups):
+            if gi:
+                self.more_menu.addSeparator()
+            for btn in group:
+                act = self.more_menu.addAction(btn.text())
+                act.triggered.connect(btn.click)
+                self._more_action_buttons.append((btn, act))
+        self.more_menu.aboutToShow.connect(self._sync_more_actions)
+        self.btn_more.setMenu(self.more_menu)
+
+        # 这些按钮只通过「更多」菜单触达，必须显式隐藏，避免无布局子控件
+        # 在窗口左上角露出；对象、文本与 click() 行为保持原样供测试/信号复用
+        for b in (self.btn_export, self.btn_rename, self.btn_compare,
+                  self.btn_dedupe, self.btn_restore, self.btn_tag_rename,
+                  self.btn_playlist, self.btn_undo_batch,
+                  self.btn_change_report, self.btn_receipts):
+            b.hide()
+
+        for w in (self.btn_report, self.btn_marks, self.btn_organize,
+                  self.btn_manifest, self.btn_ai, self.btn_more):
+            bar.addWidget(w)
+        lay.addLayout(bar)
+        # 按钮 → 对外信号（M1 遗留修复：占位期未接，M3 启用后必须接）
+        self.btn_export.clicked.connect(self.export_clicked)
+        self.btn_report.clicked.connect(self.report_clicked)
+        self.btn_rename.clicked.connect(self.rename_clicked)
+        # 工具栏按钮走高密度紧凑样式（1280×800 下不截断）
         for b in self.findChildren(QPushButton):
-            b.setProperty("class", "toolbar")
+            if b.property("class") != "toolbarPrimary":
+                b.setProperty("class", "toolbar")
+        self._sync_more_actions()
 
         self.btn_compare.clicked.connect(self.compare_clicked)
         self.btn_dedupe.clicked.connect(self.dedupe_clicked)
@@ -535,6 +574,11 @@ class ResultTable(QWidget):
         """刷新标记列（rows 为 core.marks.enrich() 的结果）"""
         self.model.set_marks(rows)
 
+    def _sync_more_actions(self) -> None:
+        """「更多」菜单项启用态跟随原按钮，避免菜单项可点但按钮禁用。"""
+        for btn, act in getattr(self, "_more_action_buttons", []):
+            act.setEnabled(btn.isEnabled())
+
     def set_actions_enabled(self, enabled: bool) -> None:
         self.btn_export.setEnabled(enabled)
         self.btn_report.setEnabled(enabled)
@@ -544,7 +588,9 @@ class ResultTable(QWidget):
         self.btn_tag_rename.setEnabled(enabled)
         self.btn_playlist.setEnabled(enabled)
         self.btn_organize.setEnabled(enabled)
+        self._sync_more_actions()
 
     def set_restore_enabled(self, enabled: bool) -> None:
         """还原按钮单独控制：当前文件夹存在可还原的清除记录时才可用"""
         self.btn_restore.setEnabled(enabled)
+        self._sync_more_actions()
