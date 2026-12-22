@@ -1,6 +1,6 @@
-# 跨库查询与跨库查重（v2.5.0，批 8）
+# 跨库查询与跨库查重（v2.5.0，批 8；v3.0-5 容量与取消打磨）
 
-> 状态：已随 **v2.5.1 补档版**发布（2026-12-22，GitHub Release id `492402851`；代码与 v2.5.0 完全相同，v2.5.0 因不可变发布漏传附件保留历史）。
+> 状态：v2.5.1 发布后，v3.0-5 已完成容量/取消/进度打磨（2026-12-22，本地未发布）。
 > 一句话：一次看多个库——**跨库自然语言只读查询**与**跨库重复候选只读发现 + 逐库处置**。
 > 全程只读各库状态库；唯一写库发生在当前库 `ai_cache`（查询翻译缓存，主线程且库已存在）
 > 与逐库隔离时复用既有 `_run_quarantine` 对**目标库**记账。一个曲库一个 `library.db`，永不合并。
@@ -48,7 +48,7 @@
 | 方法 | 读取列 | 说明 |
 |---|---|---|
 | `LibraryDB.read_tracks_for_query(root, limit=None, with_stats=False)` | `rel_path, is_fake, score, metrics` | 坏 JSON 跳过并计数；不读 `spectrum / fingerprint / content_hash`；返回普通 dict |
-| `LibraryDB.read_tracks_for_cross_dup(root, with_stats=False)` | 15 列缓存（含内容 hash 四列、fingerprint 五列，不含 `spectrum`） | `metrics` 解析 dict、指纹 bytes；坏 JSON 跳过计数；不写库 |
+| `LibraryDB.read_tracks_for_cross_dup(root, with_stats=False, limit=None)` | 15 列缓存（含内容 hash 四列、fingerprint 五列，不含 `spectrum`） | `metrics` 解析 dict、指纹 bytes；坏 JSON 跳过计数；可选 SQL 层 `limit`（v3.0-5）；不写库 |
 
 ### 3.2 目标分类与跨库过滤
 
@@ -57,9 +57,12 @@
   - `unscanned`：目录存在但无状态库（独立统计，不计入 `searched`）；
   - `offline`：目录不存在/离线；`errors`：状态库损坏/读取失败（附 `error`）。
 - `list_query_targets(registry_path=None, extra_roots=None)`：注册表 + 额外当前目录去重后分类；
-- `query_across_libraries_filtered(filters, registry_path=None, extra_roots=None, cancel_check=None, progress_cb=None)`
+- `query_across_libraries_filtered(filters, registry_path=None, extra_roots=None, cancel_check=None, progress_cb=None, max_rows_per_lib=None, max_ms_per_lib=None)`
   返回 `{filters, results, searched, offline, unscanned, errors, truncated, total_tracks,
-  skipped_bad_json, cancelled}`；只读、可取消；未扫描不算 `searched`；
+  skipped_bad_json, cancelled, partial, limit_notes, limit}`；只读、可取消；未扫描不算 `searched`；
+  v3.0-5 起逐行流式过滤（不把全库曲目常驻内存），每库受 `QUERY_MAX_ROWS_PER_LIB=50000` 首 /
+  `QUERY_MAX_MS_PER_LIB=10000` ms 上限保护，触发时置 `partial=True` 并在 `limit_notes` 明示
+  具体曲库与原因；逐行取消检查；结果 `limit` 由 `resolve_limit` clamp 到 1..500；
 - 旧 `query_across_libraries(query, ...)` 关键字查歌保持既有行为兼容，不改旧测试口径。
 
 ## 四、驾驶舱 AI 语义筛选（v2.5-3）
@@ -88,7 +91,8 @@
 ## 五、跨库重复候选核心（`core/cross_dupes.py`）
 
 **常量**：`CROSS_FP_MAX=10000`、`CROSS_SIG_PAIR_MAX=500000`、`CROSS_WEAK_PAIR_MAX=50000`、
-`CROSS_GROUP_MAX=200`、`CACHE_NOTE="证据基于上次扫描缓存"`、`EVIDENCE_ORDER`、`HIGH_EVIDENCE`。
+`CROSS_GROUP_MAX=200`、`CROSS_LIB_ROWS_MAX=50000`、`CROSS_LIB_MS_MAX=15000`、
+`CACHE_NOTE="证据基于上次扫描缓存"`、`EVIDENCE_ORDER`、`HIGH_EVIDENCE`。
 
 **数据结构**：
 
@@ -101,7 +105,13 @@
 **入口**：
 
 `find_cross_duplicates(targets=None, registry_path=None, extra_roots=None, cancel_check=None,
-progress_cb=None, max_fp=None, max_sig_pairs=None, max_groups=None) -> (groups, meta)`
+progress_cb=None, max_fp=None, max_sig_pairs=None, max_groups=None,
+max_rows_per_lib=None, max_ms_per_lib=None) -> (groups, meta)`
+
+`progress_cb(stage, done, total)`：`stage` 为 `"read"`（逐库读取缓存）或 `"fp"`（声纹候选对进度）。
+v3.0-5 起每库读取受 `CROSS_LIB_ROWS_MAX` 首 / `CROSS_LIB_MS_MAX` ms 保护（触发置
+`meta.partial=True` 并写 `meta.limit_notes`），哈希/签名/声纹/弱同名循环均有取消检查，
+分组成员/证据聚合改为按并查集根线性归并（避免 O(组×边)）。
 
 **证据分层与校验（宁漏勿错）**：
 
@@ -127,7 +137,7 @@ progress_cb=None, max_fp=None, max_sig_pairs=None, max_groups=None) -> (groups, 
   `meta.truncated=True`；取消或达到比较上限 `meta.partial=True` / `meta.cancelled`；
 - `meta` 含 `libraries / tracks / online / offline / unscanned / errors / candidate_pairs /
   sig_pairs / fp_used / fp_skipped_reason / skipped_bad_json / stale_members / partial /
-  truncated / weak_truncated / cancelled / cache_note / elapsed_ms`；
+  truncated / weak_truncated / cancelled / limit_notes / cache_note / elapsed_ms`；
 - `verify_pair_hashes(...)` 仅预留接口：返回 `([], {"implemented": False, "note": ...})`，
   **不自动计算全文件 hash / 声纹**；
 - 组排序：高置信在前（按证据优先级 + 标签），弱候选在后；每组多证据并列展示。
@@ -150,7 +160,8 @@ progress_cb=None, max_fp=None, max_sig_pairs=None, max_groups=None) -> (groups, 
   - 扫描中：扫描禁用、取消启用、打开/详情/隔离禁用（`set_scanning(bool)`）；
   - 仅选中**高置信、非 weak、非 stale** 的成员时隔离按钮启用；弱/stale/隐藏成员均禁用且不发信号；
 - 视图方法：`set_results(groups, meta)`、`set_scanning(bool)`、`set_notice(text)`、
-  `selected_member()`、`is_actionable(member)`；`evidence_label(token)` 等纯函数便于测试。
+  `set_progress(text)`（v3.0-5，仅扫描中更新阶段进度）、`selected_member()`、
+  `is_actionable(member)`；`evidence_label(token)` 等纯函数便于测试。
 
 ### 6.2 驾驶舱入口与后台扫描
 
@@ -159,6 +170,8 @@ progress_cb=None, max_fp=None, max_sig_pairs=None, max_groups=None) -> (groups, 
   驾驶舱 `exec()` 返回后 `_apply_cockpit_request` 分派到 `_open_cross_dup_dialog()`；
 - `_CrossDupWorker(QRunnable)` + `_CrossDupSignals`：后台调用 `find_cross_duplicates(extra_roots=[cur])`，
   结果 `(groups, meta)` 经信号回主线程；取消用 `threading.Event`；异常返回 `meta.error`；
+  v3.0-5 起 `progress` 信号 `(done, total, stage)` 经 `_ProgressRelay` 排队回主线程，
+  面板显示「读取在线曲库缓存 k/n」/「比对声纹缓存 k/n 对」；
 - `_open_cross_dup_dialog()`：
   - 扫描进行中（`mw._scan_manager.is_running` 或 `mw.scan._enumerating`）直接拒绝并提示；
   - 对话框内「扫描候选」启动 worker；「取消扫描」置 Event；「扫描中」重复触发被忽略；
@@ -201,6 +214,9 @@ progress_cb=None, max_fp=None, max_sig_pairs=None, max_groups=None) -> (groups, 
 | 情况 | 行为 |
 |---|---|
 | 跨库查询存在离线/未扫描/坏库 | 不抛异常；摘要分开统计 `已搜索 N 个在线库 / M 首；离线 X；未扫描 Y；读取失败 Z`；tooltip 明细 |
+| 跨库查询达到每库行数/耗时上限 | 返回部分结果 `partial=True`，`limit_notes` 写明曲库与上限，面板摘要与 tooltip 明示；取消时提示「跨库筛选已取消（只读，未改动任何文件）」 |
+| 跨库查询命中超过 limit | 摘要明示「结果已达上限 N 首，已截断，仅显示前 M 首」（limit 默认 100、clamp 1..500） |
+| 跨库查重达到每库行数/耗时上限 | 返回部分结果，`meta.partial=True`、`limit_notes` 说明，面板摘要明示具体原因 |
 | 无在线已扫描曲库 | 不调用 AI，提示可读原因 |
 | AI 未配置/超预算/解析失败/请求异常 | 提示可读错误并记日志，不执行跨库过滤 |
 | 当前目录无常驻状态库 | AI 翻译不缓存（不新建库/目录） |
@@ -222,13 +238,17 @@ progress_cb=None, max_fp=None, max_sig_pairs=None, max_groups=None) -> (groups, 
 python tests/test_cross_query.py   # 48 项：过滤器等价/边界/目标分类/只读/worker 线程/取消
 python tests/test_cross_dupes.py   # 22 项：hash/signature/fingerprint/weak/stale/上限/取消/坏库/只读
 python tests/test_cross_ui.py      # 43 项：CockpitDialog AI 筛选与结果、CrossDupDialog 弱显隐/按钮、控制器扫描/逐库隔离/拒绝路径/还原
-python tests/run_all.py            # 31 个测试套件全绿
-python dev/audit_slots_dynamic.py  # 56 个用户入口无异常
-python tests/test_slot_refs.py     # 槽链静态审计通过（28 类 287 方法；登记 _CrossDupWorker/_CrossDupSignals/CrossDupDialog）
+python tests/test_cross_polish.py  # 15 项：v3.0-5 每库行数/耗时上限、partial/limit_notes、进度信号、面板文案、只读
+python tests/run_all.py            # 38 个测试套件全绿
+python dev/audit_slots_dynamic.py  # 60 个用户入口无异常
+python tests/test_slot_refs.py     # 槽链静态审计通过（31 类 362 方法；登记 _ProgressRelay）
+python dev/bench_cross.py --out docs/reviews/bench_cross_v3.0-5.md
+# 3×10k 合成库：查询约 3.45s；查重默认约 21.85s / 声纹超限约 22.99s；峰值 41–97 MiB；三场景全过
 ```
 
-不变量校验：`SCHEMA_VERSION=5`、`ENGINE_VERSION=1`、`core/analyzer.py` 零改动；
-所有跨库扫描前后状态库字节/mtime 不变（测试断言只读）。
+不变量校验：`SCHEMA_VERSION=6`、`ENGINE_VERSION=1`、`core/analyzer.py` 零改动；
+所有跨库扫描前后状态库字节/mtime 不变（测试断言只读）。基准数字因机器/磁盘而异，
+夹具、判定口径与报告在 `docs/reviews/bench_cross_v3.0-5.md` 可复现对比。
 
 ## 九、相关决策与文档
 
