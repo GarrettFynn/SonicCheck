@@ -88,7 +88,7 @@
 - 当前目录没有状态库时不缓存 AI 翻译结果（不新建库）；有状态库时缓存写在当前库 `ai_cache`；
 - 弱同名仅表示歌名/文件名相同，内容未经验证，仅作参考且始终不可处置；
 - 逐库隔离会切换到目标曲库并清空当前界面结果（确认框已明示）；每库分别确认、分别记账；
-- 发版包装（PyInstaller zip）与本地冒烟已完成；tag、GitHub Release 与 AtomGit 镜像 Release/附件上传进行中。
+- 发版包装（PyInstaller zip）与本地冒烟已完成；tag 与 GitHub Release 已发布（本版 GitHub Release 因不可变发布漏传 zip 附件，保留历史；补档版 v2.5.1 已在 GitHub 与 AtomGit 国内镜像上架安装包）。
 
 ## 📥 下载
 

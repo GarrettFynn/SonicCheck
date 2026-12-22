@@ -111,11 +111,11 @@ v2.5.0 让用户「一次看多个库，只读跨库查与查重」：
 - [x] UI 冒烟（离屏）：驾驶舱 AI 语义筛选按钮/范围摘要/缓存与取消；`CrossDupDialog` 弱显隐/stale 禁用；逐库隔离只移动目标库文件、另一库不变、目标库可还原；弱/stale/越界/绝对路径/实时 stat/不可写/扫描中/安全模式均拒绝
 - [x] 不变量：`core/analyzer.py` 零改动（`git diff --stat 4cd57e2 -- core/analyzer.py` 无输出）、`SCHEMA_VERSION=5`、`ENGINE_VERSION=1`；跨库扫描只读（测试断言状态库字节/mtime 不变）
 - [x] 发送边界：AI 只发查询句 + 字段说明，不发送曲目数据/路径
-- [ ] 打包 / 推送 / 打 tag / GitHub 发布 / AtomGit 镜像与 Release 附件上传 —— **未执行，待用户另行批准**
+- [x] 打包 / 推送 / 打 tag / GitHub 发布 / AtomGit 镜像与 Release 附件上传 —— 已完成（2026-12-22；v2.5.0 发布漏传附件后按 DEC-022 补发 v2.5.1；GitHub 与 AtomGit 均有 `SonicCheck_v2.5.1_win64.zip`）
 
 **遗留与后续**
 
 - 按需核实所选候选（`verify_pair_hashes` 仅预留接口）留作后续小批（D-09 选项 A 备注）；
 - 下一版本候选 v2.6.0 回执版（D-10～D-12 待拍板）；v3.0.0 工作台版（D-13～D-18 待拍板）；
 - GitHub 误建空草稿 v2.2.0 待用户网页删除（历史遗留，与本批无关）；
-- v2.5.0 为本地开发完成状态，发版（打包、tag、Release、AtomGit 镜像同步）须另行批准。
+- v2.5.0 发版漏传附件事故记录见 DEC-022；已由 v2.5.1 补档版完成 GitHub 与 AtomGit 国内镜像发版。

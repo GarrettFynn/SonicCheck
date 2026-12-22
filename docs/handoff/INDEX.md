@@ -57,11 +57,11 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | 项 | 状态 |
 |---|---|
 | 当前已发布版本 | **v2.5.1（跨库版·补档版）**（2026-12-22，GitHub Release id `492402851` 已 Publish，`published_at 2026-12-22T07:22:28Z`；tag `v2.5.1` → `b42bbb7`；资产 `SonicCheck_v2.5.1_win64.zip`，171,955,067 bytes，SHA256 `a8153725806aa19be5b22a5a4e576e58f0aafbae3b45bea51a6b02be75ce1e51`，API 核验 state=uploaded、大小/digest 一致）；**v2.5.0** 的 GitHub Release id `492392184` 因不可变发布时漏传附件无 zip，保留作历史记录（tag `v2.5.0` 不复用）；**v2.4.0**（id `491435373`）为上一可用版 |
-| 主线版本 | **v2.5.1（已发布）**（`main_window.py` 的 `APP_VERSION` = `2.5.1`；`main` 最新 `b42bbb7` 已推 origin / github；代码与 v2.5.0 完全相同，仅版本号与发布物料更新；`SCHEMA_VERSION=5`、`ENGINE_VERSION=1`、`core/analyzer.py` 零改动） |
+| 主线版本 | **v2.5.1（已发布）**（`main_window.py` 的 `APP_VERSION` = `2.5.1`；发版提交 `b42bbb7`，其后文档收尾 `8de5b78` 及本次状态同步均已推 origin / github；代码与 v2.5.0 完全相同，仅版本号与发布物料更新；`SCHEMA_VERSION=5`、`ENGINE_VERSION=1`、`core/analyzer.py` 零改动） |
 | 本版内容 | 批 8「跨库版」：驾驶舱 AI 语义筛选（跨库自然语言只读查询）+ 跨库重复候选分层只读发现（hash > signature > fingerprint > weak_name，弱同名默认隐藏禁处置）+ 逐库确认隔离处置；不升 schema（仍 5）、`core/analyzer.py` 零改动 |
-| 推送状态 | `origin` / `github` 的 `main`（`b42bbb7`）与附注 tag `v2.5.1` 已同步；AtomGit 镜像代码/标签待 Pull 同步（2026-12-22 15:23 手动触发遇平台限流「请 63 分钟后再试」，未连点；自动同步待确认）；gitee 按拍板弃用（远端保留不动） |
+| 推送状态 | `origin` / `github` / AtomGit 的 `main`（含 `8de5b78` 文档收尾）与附注 tag `v2.5.1`（→ `b42bbb7`）已同步；AtomGit Pull 镜像在限流窗口（约 16:26）结束后单次「立即同步」成功，`git ls-remote` 核验 main = `8de5b78`、tag `v2.5.1`/`v2.5.0` 均到位；gitee 按拍板弃用（远端保留不动） |
 | GitHub Release（v2.5.1） | ✅ 已发布（id `492402851`，2026-12-22T07:22:28Z；资产 `SonicCheck_v2.5.1_win64.zip` 171,955,067 bytes、SHA256 `a8153725…75ce1e51`，API 核验 state=uploaded、digest 一致）；v2.5.0 Release id `492392184` 无 zip 附件为不可变发布事故，保留历史；v2.4.0 id `491435373` 保留；v2.5.0/v2.5.1 CI 草稿独立保留；历史误建空草稿 v2.2.0（id `490957132`）待用户网页删除 |
-| 国内镜像（AtomGit） | ✅ 仓库已建：`https://atomgit.com/probe427/SonicCheck`（同 `gitcode.com/probe427/SonicCheck`；公开；GitHub → AtomGit Pull 镜像）；v2.4.0 Release 与附件在架；**v2.5.1 代码/标签同步待限流解除后补，Release 与 `SonicCheck_v2.5.1_win64.zip` 附件待上传**（单附件上限 2GB，OpenAPI 临时令牌用完即删） |
+| 国内镜像（AtomGit） | ✅ 仓库已建：`https://atomgit.com/probe427/SonicCheck`（同 `gitcode.com/probe427/SonicCheck`；公开；GitHub → AtomGit Pull 镜像）；v2.4.0 与 **v2.5.1** Release 均已上架：v2.5.1 `release_status=latest`、target commit `b42bbb7`；附件 `SonicCheck_v2.5.1_win64.zip`（attach id `472170`，171,955,067 bytes，type=attach）已上传，直链 `https://atomgit.com/probe427/SonicCheck/releases/download/v2.5.1/SonicCheck_v2.5.1_win64.zip` 实测 HTTP 200、Content-Length 171955067；OpenAPI 临时令牌用完已删（API 返回 401）；单附件上限 2GB，今后 Release 附件仍需每次手工上传 |
 | Gitee 发行版 | **弃用，不再同步**（2026-12-21 DEC-020：国内镜像改为 AtomGit；gitee 远端与历史欠账保留不动） |
 | 下一个任务 | 无在办批次；后续候选 v2.6.0 回执版（D-10～D-12 待拍板，见 `../tasks/ROADMAP_v2.4-v3.0.md`）；按需核实跨库候选 hash/声纹留待后续小批 |
 
