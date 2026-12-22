@@ -30,6 +30,7 @@ from core.playlist import copy_matched
 from core.quality_marks import POS_SUFFIX, set_config as set_mark_config
 from core.renamer import (KIND_AUDIO, build_rename_plan, execute_copy_plan,
                           execute_plan)
+from core.portable_vault import crypto_available
 from core.scanner import find_audio_files
 from core.tag_renamer import (FMT_ARTIST_TITLE, FMT_TITLE_ARTIST,
                               build_tag_rename_plan)
@@ -116,6 +117,8 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(3000, self._check_updates_bg)
         # v2.4-1：便携换机 AI 凭据失效 → 非阻塞一次性提示（不弹窗）
         QTimer.singleShot(0, self._check_portable_ai_key)
+        # v3.0-3：便携凭据保险箱已上锁 → 非阻塞提示 + 解锁按钮
+        QTimer.singleShot(0, self._check_portable_vault_locked)
         # 首次启动自动打开使用指南（非模态，可边读边用）
         if not self._settings.value("guide_seen", False, type=bool):
             self._settings.setValue("guide_seen", True)
@@ -164,6 +167,8 @@ class MainWindow(QMainWindow):
         root.addWidget(self._build_header())
         self.portable_key_bar = self._build_portable_key_bar()
         root.addWidget(self.portable_key_bar)
+        self.vault_locked_bar = self._build_vault_locked_bar()
+        root.addWidget(self.vault_locked_bar)
 
         body = QHBoxLayout()
         body.setContentsMargins(0, 0, 0, 0)
@@ -246,6 +251,65 @@ class MainWindow(QMainWindow):
             self._on_portable_key_dismiss)
         bar.hide()
         return bar
+
+    def _build_vault_locked_bar(self) -> QFrame:
+        """v3.0-3：便携凭据保险箱已上锁时的非阻塞提示条（默认隐藏）"""
+        bar = QFrame(self)
+        bar.setObjectName("VaultLockedBar")
+        lay = QHBoxLayout(bar)
+        lay.setContentsMargins(14, 6, 14, 6)
+        lay.setSpacing(8)
+        self.lbl_vault_locked = QLabel(
+            "AI 凭据已锁定，解锁后可用（口令保护的便携凭据保险箱）", bar)
+        self.btn_vault_unlock = QPushButton("解锁", bar)
+        self.btn_vault_unlock.setToolTip("输入保险箱口令解锁 AI 凭据（仅本次会话有效）")
+        self.btn_vault_dismiss = QPushButton("暂不", bar)
+        if not crypto_available():
+            self.btn_vault_unlock.setEnabled(False)
+            self.btn_vault_unlock.setToolTip("未安装加密组件，改用换机重填")
+        lay.addWidget(self.lbl_vault_locked, 1)
+        lay.addWidget(self.btn_vault_unlock)
+        lay.addWidget(self.btn_vault_dismiss)
+        self.btn_vault_unlock.clicked.connect(self._on_vault_unlock)
+        self.btn_vault_dismiss.clicked.connect(self._on_vault_dismiss)
+        bar.hide()
+        return bar
+
+    def _check_portable_vault_locked(self) -> bool:
+        """便携配置 + 有凭据保险箱但本机无可用 key → 显示解锁提示条。"""
+        bar = getattr(self, "vault_locked_bar", None)
+        if bar is None:
+            return False
+        if not portable_root():
+            bar.hide()
+            return False
+        try:
+            locked = key_status() == "vault_locked"
+        except Exception:
+            locked = False
+        if not locked:
+            bar.hide()
+            return False
+        bar.show()
+        self.log_panel.log("AI 凭据已锁定，解锁后可用（点击提示条「解锁」输入口令）")
+        return True
+
+    def _on_vault_unlock(self) -> None:
+        ok = self.ops.on_unlock_ai_vault()
+        if ok:
+            bar = getattr(self, "vault_locked_bar", None)
+            if bar is not None:
+                bar.hide()
+
+    def _on_vault_dismiss(self) -> None:
+        bar = getattr(self, "vault_locked_bar", None)
+        if bar is not None:
+            bar.hide()
+
+    def hide_vault_locked_bar(self) -> None:
+        bar = getattr(self, "vault_locked_bar", None)
+        if bar is not None:
+            bar.hide()
 
     def _portable_notice_file(self) -> Path:
         """本机提示去重状态（不随便携目录走）"""
@@ -448,6 +512,7 @@ class MainWindow(QMainWindow):
             self._scan_manager.wait_done(3000)
         if hasattr(self, "ops"):
             self.ops.close_workbench()   # v3.0-2：主窗口关闭时一并关闭工作台
+            self.ops.lock_ai_vault()     # v3.0-3：退出清空会话内存凭据
         self._close_library()   # v2.1 批 0：落盘并关闭曲库状态库
         super().closeEvent(event)
 
@@ -530,12 +595,19 @@ class MainWindow(QMainWindow):
             if not ok:
                 self.log_panel.log_error(note)
                 return False
+            if hasattr(self, "ops"):
+                self.ops.lock_ai_vault()   # v3.0-3：关闭便携后不再保留会话 key
+            if hasattr(self, "vault_locked_bar"):
+                self.vault_locked_bar.hide()
             target = QSettings()
         for key in self._settings.allKeys():
             target.setValue(key, self._settings.value(key))
         target.sync()
         self._settings = target
         self.log_panel.log(note)
+        if enabled:
+            self._check_portable_ai_key()
+            self._check_portable_vault_locked()
         return True
 
     def on_guide(self) -> None:

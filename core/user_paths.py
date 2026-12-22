@@ -24,7 +24,8 @@ PORTABLE_MARKER = "portable.json"
 PORTABLE_POINTER = "portable_root.txt"
 
 # 启用便携模式时从当前生效目录复制到 U 盘的配置文件（目标已存在不覆盖）
-_PORTABLE_FILES = ("ai_config.json", "libraries.json", "settings.ini")
+_PORTABLE_FILES = ("ai_config.json", "libraries.json", "settings.ini",
+                   "credential_vault.json")
 
 
 def base_config_dir() -> Path:
@@ -81,8 +82,8 @@ def active_config_dir() -> Path:
 def enable_portable(root) -> tuple:
     """对指定曲库启用便携模式。返回 (是否成功, 说明)。
 
-    - 本机配置里的 ai_config / libraries / settings.ini 若 U 盘上还没有，
-      复制一份过去（不覆盖 U 盘已存在的便携配置）；
+    - 本机配置里的 ai_config / libraries / settings.ini / credential_vault
+      若 U 盘上还没有，复制一份过去（不覆盖 U 盘已存在的便携配置）；
     - 写 marker 与本机指针文件；失败不留下半启用状态（指针最后写）。
     """
     if not root:
@@ -99,12 +100,15 @@ def enable_portable(root) -> tuple:
             same = src_dir.resolve() == cfg_dir.resolve()
         except OSError:
             same = False
+        skipped = []
         if not same:
             for name in _PORTABLE_FILES:
                 src = src_dir / name
                 dst = cfg_dir / name
                 if src.is_file() and not dst.exists():
                     shutil.copy2(str(src), str(dst))
+                elif src.is_file() and dst.exists():
+                    skipped.append(name)
         marker = {"version": 1, "root": root_norm}
         (cfg_dir / PORTABLE_MARKER).write_text(
             json.dumps(marker, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -113,7 +117,11 @@ def enable_portable(root) -> tuple:
         ptr.write_text(root_norm, encoding="utf-8")
     except OSError as exc:
         return False, f"便携模式启用失败：{exc}"
-    return True, f"便携模式已启用，配置目录：{cfg_dir}"
+    note = f"便携模式已启用，配置目录：{cfg_dir}"
+    if "credential_vault.json" in skipped:
+        note += ("；U 盘已有凭据保险箱（credential_vault.json），"
+                 "未覆盖，请先确认或手动处理")
+    return True, note
 
 
 def disable_portable() -> tuple:

@@ -75,6 +75,9 @@ class SettingsDialog(QDialog):
             "经 Windows DPAPI 加密后存配置目录（默认 ~/.soniccheck/ai_config.json；"
             "便携模式随曲库放 U 盘），不上传")
         form_ai.addRow("API Key", self.edit_ai_key)
+        self.chk_ai_remember = QCheckBox(
+            "在本机记住 API Key（DPAPI 加密；不勾选则仅本次会话/保险箱可用）", self)
+        form_ai.addRow("", self.chk_ai_remember)
         self.spin_ai_budget = QSpinBox(self)
         self.spin_ai_budget.setRange(1000, 5_000_000)
         self.spin_ai_budget.setSingleStep(10000)
@@ -93,6 +96,27 @@ class SettingsDialog(QDialog):
         tip_ai.setWordWrap(True)
         form_ai.addRow(tip_ai)
         lay.addWidget(grp_ai)
+
+        # ── 便携凭据保险箱（v3.0-3）──
+        grp_vault = QGroupBox("便携凭据保险箱（AI API Key）", self)
+        form_vault = QFormLayout(grp_vault)
+        self.lbl_vault_status = QLabel(self)
+        self.lbl_vault_status.setWordWrap(True)
+        form_vault.addRow(self.lbl_vault_status)
+        self.chk_vault = QCheckBox("用口令保护 AI 凭据（便携保险箱）", self)
+        form_vault.addRow("", self.chk_vault)
+        self.edit_vault_pw = QLineEdit(self)
+        self.edit_vault_pw.setEchoMode(QLineEdit.EchoMode.Password)
+        self.edit_vault_pw2 = QLineEdit(self)
+        self.edit_vault_pw2.setEchoMode(QLineEdit.EchoMode.Password)
+        form_vault.addRow("保险箱口令", self.edit_vault_pw)
+        form_vault.addRow("确认口令", self.edit_vault_pw2)
+        tip_vault = QLabel(
+            "口令只用于本机派生加密密钥，不落盘、不上传；忘记口令无法恢复，"
+            "只能重填 API Key。仅在便携模式可用。", self)
+        tip_vault.setWordWrap(True)
+        form_vault.addRow(tip_vault)
+        lay.addWidget(grp_vault)
 
         # ── 高级 ──
         grp_adv = QGroupBox("高级", self)
@@ -131,8 +155,35 @@ class SettingsDialog(QDialog):
         self.edit_ai_url.setText(str(v.get("ai_base_url", "")))
         self.edit_ai_model.setText(str(v.get("ai_model", "")))
         self.edit_ai_key.setText(str(v.get("ai_api_key", "")))
+        self.chk_ai_remember.setChecked(bool(v.get("ai_remember_local", True)))
         self.spin_ai_budget.setValue(int(v.get("ai_max_tokens", 200_000)))
         self.spin_ai_batch.setValue(int(v.get("ai_batch_size", 25)))
+
+        vault_portable = bool(v.get("vault_portable", False))
+        vault_crypto = bool(v.get("vault_crypto_ok", True))
+        vault_enabled = bool(v.get("ai_vault_enabled", False))
+        self._vault_usable = vault_portable and vault_crypto
+        if not vault_crypto:
+            status = "保险箱不可用：未安装加密组件，改用换机重填"
+            self.chk_vault.setToolTip(status)
+            self.chk_vault.setChecked(False)
+            self.chk_vault.setEnabled(False)
+        elif not vault_portable:
+            status = "保险箱仅便携模式可用（当前为本机配置）"
+            self.chk_vault.setToolTip(status)
+            self.chk_vault.setChecked(False)
+            self.chk_vault.setEnabled(False)
+        else:
+            status = ("保险箱：已启用（口令保护）" if vault_enabled
+                      else "保险箱：未启用（可选）")
+            self.chk_vault.setChecked(vault_enabled)
+            self.chk_vault.setEnabled(True)
+        self.lbl_vault_status.setText(status)
+        self.edit_vault_pw.setPlaceholderText(
+            "留空保持当前口令；填写则修改" if vault_enabled
+            else "设置保险箱口令")
+        self.chk_vault.toggled.connect(self._sync_vault_fields)
+        self._sync_vault_fields()
 
     # ---------------- 质量标记编辑 ----------------
     def _mark_row(self, button: QPushButton, key: str) -> QWidget:
@@ -172,6 +223,12 @@ class SettingsDialog(QDialog):
         self.edit_fake.setText(
             f"{self._mark_values['mark_fake']}（{pos}）")
 
+    def _sync_vault_fields(self, _checked=None) -> None:
+        usable = bool(getattr(self, "_vault_usable", False)) \
+            and self.chk_vault.isChecked()
+        self.edit_vault_pw.setEnabled(usable)
+        self.edit_vault_pw2.setEnabled(usable)
+
     @staticmethod
     def _open_config_dir() -> None:
         import os
@@ -192,5 +249,9 @@ class SettingsDialog(QDialog):
             "ai_api_key": self.edit_ai_key.text(),
             "ai_max_tokens": self.spin_ai_budget.value(),
             "ai_batch_size": self.spin_ai_batch.value(),
+            "ai_remember_local": self.chk_ai_remember.isChecked(),
+            "ai_vault_enabled": self.chk_vault.isChecked(),
+            "ai_vault_password": self.edit_vault_pw.text(),
+            "ai_vault_password2": self.edit_vault_pw2.text(),
             **self._mark_values,
         }

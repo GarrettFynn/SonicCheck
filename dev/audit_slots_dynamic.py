@@ -84,6 +84,8 @@ def main():
         ("窗口", w.on_start_scan),
         ("窗口", w.on_stop_scan),
         ("窗口", w.on_settings),
+        # v3.0.3：便携凭据保险箱解锁入口（无 vault/取消语义，不弹真实口令框）
+        ("窗口", w.ops.on_unlock_ai_vault),
         # v3.0.2：非模态工作台（打开/复用只读面板；关闭时由 w.close 收尾）
         ("窗口", w.on_workbench),
         # v2.3.0 C：介质驾驶舱（对话框取消语义，只读健康卡，不写真实配置）

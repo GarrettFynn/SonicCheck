@@ -1,3 +1,4 @@
 PyQt6>=6.6.0
 numpy>=1.26.0
 mutagen>=1.47
+cryptography>=42.0.0

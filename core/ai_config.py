@@ -28,6 +28,7 @@ DEFAULT_MAX_TOKENS = 200_000     # 单次任务的 token 预算上限（护栏�
 DEFAULT_BATCH_SIZE = 25          # 一次请求送多少条（共享系统提示词）
 
 _KEY_FIELD = "api_key_encrypted"
+_VAULT_FILENAME = "credential_vault.json"     # portable_vault 同名文件（勿导入 cryptography）
 
 
 @dataclass
@@ -76,10 +77,11 @@ def load(path: Path = None) -> AIConfig:
 
 
 def key_status(cfg_or_path=None) -> str:
-    """诊断 AI 凭据可用性（v2.4-1，供便携换机提示用）。
+    """诊断 AI 凭据可用性（v2.4-1 / v3.0-3，供便携换机与保险箱提示用）。
 
-    返回："ok" / "missing" / "undecryptable" / "no_portable"。
-    只看原始 JSON 里的 api_key_encrypted，不读明文 key、不写日志。
+    返回："ok" / "missing" / "undecryptable" / "vault_locked" / "no_portable"。
+    只看原始 JSON 里的 api_key_encrypted 与同目录是否存在凭据保险箱，
+    不读明文 key、不导入 cryptography、不写日志。
     """
     if isinstance(cfg_or_path, AIConfig):
         return "ok" if cfg_or_path.api_key else "missing"
@@ -91,21 +93,28 @@ def key_status(cfg_or_path=None) -> str:
         p = Path(cfg_or_path)
     else:
         return "missing"
+    if p.is_dir():
+        return "missing"
+    vault_present = (p.parent / _VAULT_FILENAME).is_file()
     try:
         raw = json.loads(p.read_text(encoding='utf-8'))
     except (OSError, ValueError):
-        return "missing"
+        return "vault_locked" if vault_present else "missing"
     if not isinstance(raw, dict):
-        return "missing"
+        return "vault_locked" if vault_present else "missing"
     enc = raw.get(_KEY_FIELD)
     if not isinstance(enc, str) or not enc:
-        return "missing"
+        return "vault_locked" if vault_present else "missing"
+    # 先看原始前缀：dpapi.decrypt 对非 dpapi: 字符串原样返回，
+    # 不能把旧明文字段误判成解密失败（v3.0 审查 R-16）。
     if enc.startswith("dpapi:"):
         try:
             plain = dpapi.decrypt(enc)
         except Exception:
-            return "undecryptable"
-        return "ok" if plain else "undecryptable"
+            plain = ""
+        if plain:
+            return "ok"
+        return "vault_locked" if vault_present else "undecryptable"
     # 非 dpapi: 前缀的非空字符串按旧明文可用（不误报）
     return "ok"
 
@@ -133,17 +142,19 @@ def key_fingerprint(path: Path = None) -> str:
     return h.hexdigest()
 
 
-def save(cfg: AIConfig, path: Path = None) -> tuple:
+def save(cfg: AIConfig, path: Path = None,
+         remember_local: bool = True) -> tuple:
     """写配置。返回 (是否落盘成功, 说明)。
 
     API key 加密失败（DPAPI 不可用）时**不写 key 字段**，并在说明里
-    讲清楚——绝不退化成明文。
+    讲清楚——绝不退化成明文。`remember_local=False` 时明确不写/不刷新
+    本机 DPAPI 密文字段（仅供保险箱/本次会话使用）。
     """
     p = _resolve_path(path)
     data = asdict(cfg)
     data.pop("api_key", None)
     note = ""
-    if cfg.api_key:
+    if cfg.api_key and remember_local:
         enc = dpapi.encrypt(cfg.api_key)
         if enc is None:
             note = "API key 加密失败（DPAPI 不可用），本次未保存 key"

@@ -22,7 +22,7 @@ from pathlib import Path
 
 from PyQt6.QtCore import QObject, QRunnable, QThreadPool, Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (QCheckBox, QFileDialog, QInputDialog,
-                             QMessageBox, QProgressDialog)
+                             QLineEdit, QMessageBox, QProgressDialog)
 
 from core.ai_advisor import (build_brief_messages, build_duplicate_messages,
                              build_multimodal_verdict_messages,
@@ -38,7 +38,9 @@ from core.ai_budget import (ESTIMATE_REPLY_PER_ITEM, plan_messages_budget,
                             plan_text_budget, plan_verdict_budget)
 from core.ai_client import AIError, chat
 from core.ai_config import (DEFAULT_BASE_URL, DEFAULT_MODEL,
+                            key_status as ai_key_status,
                             load as load_ai, save as save_ai)
+from core import portable_vault as vault_ops
 from core.analyzer import ENGINE_VERSION
 from core.change_report import BATCH_KIND_LABELS, export_batch_report
 from core import receipts as receipt_ops
@@ -719,6 +721,9 @@ class FileOpsController(QObject):
         self._workbench_ai_state = {"workers": [], "cancel": None}
         self._workbench_dup_state = {
             "workers": [], "cancel": None, "running": False, "alive": True}
+        # v3.0.3（批 10 v3.0-3）：凭据保险箱只在本会话内存持有口令/key
+        self._vault_password = None
+        self._vault_key = None
         if hasattr(mw, "folder_changed"):
             mw.folder_changed.connect(self._on_workbench_folder_changed)
 
@@ -837,9 +842,222 @@ class FileOpsController(QObject):
         mw.log_panel.log(f"HTML 报告已导出（{rows} 行）: {path}")
 
     # ---------------- 设置 / 指南 / 解锁 ----------------
+    def lock_ai_vault(self) -> None:
+        """清空本会话内存中的保险箱口令/API Key（退出或关闭保险箱时）。"""
+        self._vault_password = None
+        self._vault_key = None
+
+    def _load_ai_cfg(self):
+        """读 AI 配置；若本会话已解锁保险箱且配置无 key，则叠加内存 key。"""
+        cfg = load_ai()
+        if not getattr(cfg, "api_key", "") and self._vault_key:
+            cfg.api_key = self._vault_key
+        return cfg
+
+    def _prompt_vault_password(self, title: str, label: str):
+        """口令输入小对话框；取消返回 None（绝不写日志/落盘）。"""
+        text, ok = QInputDialog.getText(
+            self.mw, title, label, QLineEdit.EchoMode.Password)
+        if not ok:
+            return None
+        return text or ""
+
+    def on_unlock_ai_vault(self) -> bool:
+        """非阻塞提示条「解锁」入口：口令最多重试 3 次，成功后仅内存持有。"""
+        mw = self.mw
+        if self._vault_key:
+            mw.log_panel.log("AI 凭据保险箱已解锁（本次会话有效）")
+            if hasattr(mw, "hide_vault_locked_bar"):
+                mw.hide_vault_locked_bar()
+            return True
+        if not vault_ops.crypto_available():
+            mw.log_panel.log_error(
+                "凭据保险箱不可用：未安装加密组件，改用换机重填")
+            return False
+        stat = vault_ops.vault_status()
+        if stat == "missing":
+            mw.log_panel.log("未找到凭据保险箱文件 credential_vault.json")
+            return False
+        if stat != "ok":
+            mw.log_panel.log_error("凭据保险箱文件损坏或不可用，无法解锁")
+            return False
+        for i in range(3):
+            pw = self._prompt_vault_password(
+                "解锁 AI 凭据", "输入凭据保险箱口令：")
+            if not pw:
+                mw.log_panel.log("已取消解锁 AI 凭据（本次按未配置 AI 降级）")
+                return False
+            try:
+                key = vault_ops.decrypt_key(pw)
+            except vault_ops.VaultAuthError:
+                left = 2 - i
+                if left > 0:
+                    mw.log_panel.log(f"保险箱口令错误（还可重试 {left} 次）")
+                else:
+                    mw.log_panel.log_error(
+                        "保险箱口令错误次数过多，本次按未配置 AI 降级")
+                continue
+            except vault_ops.VaultError as exc:
+                mw.log_panel.log_error(f"解锁 AI 凭据失败：{exc}")
+                return False
+            self._vault_password = pw
+            self._vault_key = key
+            mw.log_panel.log(
+                "AI 凭据保险箱已解锁（本次会话有效，退出后自动锁定）")
+            if hasattr(mw, "hide_vault_locked_bar"):
+                mw.hide_vault_locked_bar()
+            return True
+        return False
+
+    def _prompt_vault_for_update(self, verify_existing: bool):
+        """保存新 key 时取得会话口令；没有则重新输入并校验（最多 3 次）。"""
+        mw = self.mw
+        if self._vault_password:
+            return self._vault_password
+        for i in range(3):
+            pw = self._prompt_vault_password(
+                "更新凭据保险箱", "输入凭据保险箱口令（用于重新加密）：")
+            if not pw:
+                return None
+            if not verify_existing:
+                return pw
+            try:
+                key = vault_ops.decrypt_key(pw)
+            except vault_ops.VaultAuthError:
+                left = 2 - i
+                if left > 0:
+                    mw.log_panel.log(f"保险箱口令错误（还可重试 {left} 次）")
+                else:
+                    mw.log_panel.log_error("保险箱口令错误次数过多")
+                continue
+            except vault_ops.VaultError as exc:
+                mw.log_panel.log_error(f"校验凭据保险箱失败：{exc}")
+                return None
+            self._vault_password = pw
+            self._vault_key = key
+            return pw
+        return None
+
+    def _confirm_close_vault(self) -> bool:
+        ans = QMessageBox.question(
+            self.mw, "关闭凭据保险箱",
+            "无法用口令更新凭据保险箱。关闭保险箱并删除旧的 "
+            "credential_vault.json 吗？\n"
+            "关闭后不会留下过期密文；可改用本机 DPAPI 或重新填写 API Key。",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No)
+        return ans == QMessageBox.StandardButton.Yes
+
+    def _remove_vault_file(self) -> bool:
+        p = vault_ops.vault_path()
+        try:
+            p.unlink(missing_ok=True)
+        except OSError as exc:
+            self.mw.log_panel.log_error(f"关闭凭据保险箱失败：{exc}")
+            return False
+        self.lock_ai_vault()
+        return True
+
+    def _handle_vault_settings(self, ai_cfg, v: dict) -> bool:
+        """按设置对话框的保险箱选项同步 vault；返回是否继续保存 AI 配置。"""
+        mw = self.mw
+        new_key = str(v.get("ai_api_key") or "")
+        want_vault = bool(v.get("ai_vault_enabled", False))
+        new_pw = str(v.get("ai_vault_password") or "")
+        vault_stat = vault_ops.vault_status()
+        vault_valid = vault_stat == "ok"
+        vault_file_present = vault_ops.vault_path().is_file()
+
+        if want_vault:
+            if not portable_root():
+                mw.log_panel.log_error(
+                    "凭据保险箱仅便携模式可用；未启用保险箱")
+                return False
+            if not vault_ops.crypto_available():
+                mw.log_panel.log_error(
+                    "凭据保险箱不可用：未安装加密组件，改用换机重填；"
+                    "未写入保险箱，未保存新的 API Key")
+                return False
+            if not vault_valid and not new_pw:
+                mw.log_panel.log_error(
+                    "启用凭据保险箱需设置口令（输入两次）")
+                return False
+            target_pw = self._vault_password
+            if new_pw:
+                if vault_valid:
+                    old_pw = self._vault_password or \
+                        self._prompt_vault_password(
+                            "修改保险箱口令", "输入当前保险箱口令：")
+                    if not old_pw:
+                        mw.log_panel.log("已取消修改保险箱口令")
+                        return False
+                    try:
+                        old_key = vault_ops.decrypt_key(old_pw)
+                    except vault_ops.VaultAuthError:
+                        mw.log_panel.log_error(
+                            "当前保险箱口令错误，未保存设置")
+                        return False
+                    except vault_ops.VaultError as exc:
+                        mw.log_panel.log_error(
+                            f"校验凭据保险箱失败：{exc}")
+                        return False
+                    self._vault_password = old_pw
+                    self._vault_key = old_key
+                    if not ai_cfg.api_key:
+                        ai_cfg.api_key = old_key
+                target_pw = new_pw
+            need_write = bool(new_key) or not vault_valid or bool(new_pw)
+            if need_write:
+                if not target_pw:
+                    target_pw = self._prompt_vault_for_update(vault_valid)
+                if not target_pw:
+                    if self._confirm_close_vault():
+                        if not self._remove_vault_file():
+                            return False
+                        mw.log_panel.log(
+                            "已关闭凭据保险箱（旧凭据文件已删除）")
+                        return True
+                    mw.log_panel.log(
+                        "未保存 AI 设置：已取消更新凭据保险箱")
+                    return False
+                key_to_store = ai_cfg.api_key
+                if not key_to_store:
+                    mw.log_panel.log_error(
+                        "启用或更新凭据保险箱需要 API Key")
+                    return False
+                ok, note = vault_ops.encrypt_key(key_to_store, target_pw)
+                if not ok:
+                    mw.log_panel.log_error(f"凭据保险箱更新失败：{note}")
+                    return False
+                self._vault_password = target_pw
+                self._vault_key = key_to_store
+                mw.log_panel.log("凭据保险箱已更新（口令保护）")
+            return True
+
+        # 不启用保险箱：若已有 vault 文件，必须明确确认才删除（防陈旧密文）
+        if vault_file_present:
+            ans = QMessageBox.question(
+                mw, "关闭凭据保险箱",
+                "关闭凭据保险箱将删除口令保护的凭据文件 "
+                "credential_vault.json。\n"
+                "本机 DPAPI 保存的 key 不受影响；确定关闭吗？",
+                QMessageBox.StandardButton.Yes
+                | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if ans != QMessageBox.StandardButton.Yes:
+                mw.log_panel.log("未关闭凭据保险箱；未保存 AI 设置")
+                return False
+            if not self._remove_vault_file():
+                return False
+            mw.log_panel.log("已关闭凭据保险箱（旧凭据文件已删除）")
+        return True
+
     def on_settings(self) -> None:
         mw = self.mw
-        ai_cfg = load_ai()
+        ai_cfg = self._load_ai_cfg()
+        vault_stat = vault_ops.vault_status()
+        vault_valid = vault_stat == "ok"
+        remember_default = bool(load_ai().api_key) or not vault_valid
         current = {
             "threads": mw.left_panel.spin_threads.value(),
             "seconds": mw.left_panel.spin_seconds.value(),
@@ -857,13 +1075,24 @@ class FileOpsController(QObject):
             "ai_base_url": ai_cfg.base_url,
             "ai_model": ai_cfg.model,
             "ai_api_key": "",
+            "ai_remember_local": remember_default,
             "ai_max_tokens": ai_cfg.max_tokens,
             "ai_batch_size": ai_cfg.batch_size,
+            "ai_vault_enabled": vault_valid,
+            "vault_portable": bool(portable_root()),
+            "vault_crypto_ok": vault_ops.crypto_available(),
         }
         dialog = SettingsDialog(current, mw)
         if dialog.exec() != SettingsDialog.DialogCode.Accepted:
             return
         v = dialog.values()
+        new_pw = str(v.get("ai_vault_password") or "")
+        new_pw2 = str(v.get("ai_vault_password2") or "")
+        if (new_pw or new_pw2) and new_pw != new_pw2:
+            QMessageBox.warning(
+                mw, "凭据保险箱",
+                "两次输入的保险箱口令不一致，未保存设置")
+            return
         mw.left_panel.spin_threads.setValue(v["threads"])
         mw.left_panel.spin_seconds.setValue(v["seconds"])
         mw.left_panel.chk_safe.setChecked(v["safe"])
@@ -887,16 +1116,26 @@ class FileOpsController(QObject):
             ai_cfg.api_key = v["ai_api_key"]
         ai_cfg.max_tokens = int(v["ai_max_tokens"])
         ai_cfg.batch_size = int(v["ai_batch_size"])
-        ok, note = save_ai(ai_cfg)
+        remember_local = bool(v.get("ai_remember_local", True))
+        if not self._handle_vault_settings(ai_cfg, v):
+            return
+        ok, note = save_ai(ai_cfg, remember_local=remember_local)
         if not ok:
             mw.log_panel.log_error(note)
-        elif note:
+            return
+        if ai_cfg.api_key:
+            self._vault_key = ai_cfg.api_key   # 本次会话内存可用（退出清空）
+        if note:
             mw.log_panel.log_error(note)
         else:
-            state = "已启用" if ai_cfg.ready else "未启用（缺 key 或未勾选）"
+            state = ("已启用" if ai_cfg.ready
+                     else "未启用（缺 key 或未勾选）")
             mw.log_panel.log(
                 f"AI 设置已保存：{state}，模型 {ai_cfg.model}，"
                 f"预算上限 {ai_cfg.max_tokens} token，每批 {ai_cfg.batch_size} 条")
+            if not remember_local:
+                mw.log_panel.log(
+                    "未勾选「在本机记住」：未写入/刷新 DPAPI 密文字段")
 
     # ---------------- 介质驾驶舱（v2.3.0 C） ----------------
     def on_cockpit(self) -> None:
@@ -1092,7 +1331,7 @@ class FileOpsController(QObject):
         db = self._cross_query_cache_db(cur)
         pending_count = None
         ai_count = None
-        ai_ready = bool(getattr(load_ai(), "ready", False))
+        ai_ready = bool(getattr(self._load_ai_cfg(), "ready", False))
         if db is not None:
             try:
                 pending_count = db.count_marks("pending")
@@ -1383,10 +1622,16 @@ class FileOpsController(QObject):
         if not q:
             dlg.set_search_notice("请输入自然语言查询句")
             return
-        cfg = load_ai()
+        cfg = self._load_ai_cfg()
         if not getattr(cfg, "ready", False):
-            msg = ("AI 未配置或未启用（请在「AI 设置」填写地址/模型/Key "
-                   "并勾选启用）；未执行跨库查询")
+            if ai_key_status() == "vault_locked":
+                msg = ("AI 凭据已锁定，解锁后可用（点击顶部提示条「解锁」"
+                       "输入保险箱口令）；未执行跨库查询")
+                if hasattr(mw, "_check_portable_vault_locked"):
+                    mw._check_portable_vault_locked()
+            else:
+                msg = ("AI 未配置或未启用（请在「AI 设置」填写地址/模型/Key "
+                       "并勾选启用）；未执行跨库查询")
             dlg.set_search_notice(msg)
             mw.log_panel.log(msg)
             return
@@ -2999,11 +3244,18 @@ class FileOpsController(QObject):
         if action == "settings":
             self.on_settings()
             return
-        cfg = load_ai()
+        cfg = self._load_ai_cfg()
         if not cfg.ready:
-            mw.log_panel.log(
-                "AI 未配置或未启用：先在「AI 助手 ▾ → AI 设置…」里"
-                "填接口地址、模型与 API Key")
+            if ai_key_status() == "vault_locked":
+                if hasattr(mw, "_check_portable_vault_locked"):
+                    mw._check_portable_vault_locked()
+                mw.log_panel.log(
+                    "AI 凭据已锁定，解锁后可用：点击顶部提示条「解锁」"
+                    "输入保险箱口令（仅本次会话有效）")
+            else:
+                mw.log_panel.log(
+                    "AI 未配置或未启用：先在「AI 助手 ▾ → AI 设置…」里"
+                    "填接口地址、模型与 API Key")
             return
         db = mw._open_library()
         if db is None:
