@@ -1,6 +1,6 @@
 # 任务书：批 10（v3.0.0）—— 工作台版：可信、可携带的本地整理工作台
 
-> 状态：**v3.0-0 完成（D-13～D-18 按推荐 A 拍板、cryptography 依赖评审通过；待 v3.0-1 开工）**｜规模：**XL（v3.0-0 ～ v3.0-6）**
+> 状态：**v3.0-1 完成（只读面板抽离 + 旧对话框薄包装 + 回归测试；待 v3.0-2 开工）**｜规模：**XL（v3.0-0 ～ v3.0-6）**
 > 基线：main @ `b43e96a`（v2.6.0 已发布；`APP_VERSION=2.6.0`、`SCHEMA_VERSION=6`、`ENGINE_VERSION=1`）
 > 收尾目标：`APP_VERSION=3.0.0`、`SCHEMA_VERSION=6`（不新增业务表）、`ENGINE_VERSION=1`
 > 依赖文档：[ROADMAP_v2.4-v3.0.md](ROADMAP_v2.4-v3.0.md) §4、[DECISIONS_v2.4-v3.0.md](DECISIONS_v2.4-v3.0.md) D-13～D-18、[设计审查报告](../reviews/v2.4-v3.0-design-review.md)
@@ -162,5 +162,6 @@ v3.0.0 让 SonicCheck 成为「可信、可携带的本地整理工作台」：
 | 批次 | 提交 | 落地与验证 |
 |---|---|---|
 | v3.0-0 | 本提交 | 新建本任务书；DECISIONS D-13～D-18 按推荐 A 拍板（DEC-025）；ROADMAP / handoff / INDEX / project-memory 登记；cryptography 51.0.1 许可证（Apache-2.0 OR BSD-3-Clause）+ PyInstaller 增量 10.11 MiB 实测，记录 scrypt `maxmem=64MiB` 必需的实现约束 |
+| v3.0-1 | 本提交 | 新增 `widgets/health_panel.py` / `cross_search_panel.py` / `cross_dup_panel.py` / `receipt_panel.py` 四个纯视图面板；`CockpitDialog` / `CrossDupDialog` / `ReceiptCenterDialog` 改为薄包装并保留旧信号/属性/入口；新增 `tests/test_readonly_panels.py` 28/28；门禁 34 套件全绿、动态巡检 57 入口无异常、槽链静态审计通过；`core/analyzer.py` 零改动、`SCHEMA_VERSION=6`、`ENGINE_VERSION=1` |
 
-**关键不变量复核**：`core/analyzer.py` 零改动（尚未动代码）；`SCHEMA_VERSION=6`；`ENGINE_VERSION=1`；`APP_VERSION=2.6.0`（收尾才升 3.0.0）；未推送 / 未打 tag / 未发版。
+**关键不变量复核**：`core/analyzer.py` 零改动（v3.0-0/v3.0-1 均未触碰）；`SCHEMA_VERSION=6`；`ENGINE_VERSION=1`；`APP_VERSION=2.6.0`（收尾才升 3.0.0）；面板只读、只发信号不写文件/库；未推送 / 未打 tag / 未发版。
