@@ -1,6 +1,6 @@
 # SonicCheck v3.0.0 发布说明（工作台版）
 
-> 状态：**发版物料定稿（2026-12-22）：正式压缩包已生成并 `7z t` 校验；GitHub / AtomGit 发布进行中**。
+> 状态：**已发布（2026-12-22，GitHub Release 主发布；AtomGit 国内镜像代码/标签已同步，Release 与附件已上架）**。
 > 本版主题：**「工作台版」**——可信、可携带的本地整理工作台。
 > **不变量**：判定口径未变（`core/analyzer.py` 零改动，`ENGINE_VERSION=1`）；状态库 schema 未变
 > （`SCHEMA_VERSION=6`，不新增业务表）；一个曲库一个 `library.db`，绝不合并；AI 仍只建议不执行，
@@ -133,13 +133,17 @@
 - 工作台只做只读聚合与入口复用，不在工作台内切库/扫描/移动文件；切库仍由主窗口控制。
 - 跨库查重证据仍基于上次扫描缓存，不自动全量计算 hash/声纹；`verify_pair_hashes` 仍为预留接口（D-09 后续小批）。
 - 不包含云同步、多用户、账号体系、跨平台、多步整理任务单/自动化流水线（明确不做）。
-- GitHub / AtomGit 国内镜像尚未同步 v3.0.0；Gitee 继续弃用（DEC-020）。
+- GitHub Release 与 AtomGit 国内镜像 Release 均已上架同名同 SHA256 附件：GitHub Release id `492893033`，asset id `921968513`（state=uploaded，size/digest 一致）；AtomGit attach id `473445`（type=attach，size/digest 一致，直链 HTTP 200、Content-Length 175,824,687）；AtomGit 镜像 main `9c09480`、tag `v3.0.0` → `9c09480` 已核对。
+- Gitee 继续弃用（DEC-020），不再推送或发布。
 
 ## 📥 下载
 
 | 文件 | 说明 |
 |---|---|
 | **SonicCheck_v3.0.0_win64.zip** | Windows 10/11 64 位，解压即用，ffmpeg 已内置（175,824,687 bytes；SHA256 `55da8fec0c4ba1d8bbcf3c5e7bb0953b02467d1b4da9849825d48f08984f3b2d`） |
+
+- GitHub Release：[https://github.com/GarrettFynn/SonicCheck/releases/tag/v3.0.0](https://github.com/GarrettFynn/SonicCheck/releases/tag/v3.0.0)
+- AtomGit 国内镜像：[https://atomgit.com/probe427/SonicCheck/releases](https://atomgit.com/probe427/SonicCheck/releases)（附件直链 `https://atomgit.com/probe427/SonicCheck/releases/download/v3.0.0/SonicCheck_v3.0.0_win64.zip`）
 
 > 完整更新历史见各版 `docs/release/release_notes_*.md`；上一已发布版本 [v2.6.0 回执版](release_notes_v2.6.0.md)。
 

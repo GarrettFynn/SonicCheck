@@ -1,8 +1,8 @@
 # SonicCheck v2.4.0–v3.0.0 开发设计书（后续大版本路线）
 
-> **状态**：规划与设计稿（v2.4.0 已发布；**v2.5.1 补档版已发布（2026-12-22，代码同 v2.5.0，DEC-021/022）**；**v2.6.0 回执版已发布（2026-12-22，GitHub Release id `492579653`，tag `v2.6.0` → `0353919`；AtomGit 国内镜像 Release/附件已上架，DEC-023；落地事实见 [RECEIPTS.md](../design/RECEIPTS.md)）**；**v3.0.0 进行中（v3.0-0 D-13～D-18 按推荐 A 拍板、DEC-025，cryptography 许可证/打包评审通过；v3.0-1 四只读面板抽离 `6b60d94`；v3.0-2 工作台壳与控制器接线 `e0c93b4`；v3.0-3 便携凭据保险箱 core/解锁/设置同步 `2034d8b`；v3.0-4 AI Provider 预设/能力字段/鉴权/发送预览 + 设置面板扩展 `94b4ab6`；v3.0-5 跨库每库限额/进度/取消打磨 + `dev/bench_cross.py` 基准 `9b6fc96`；v3.0-6 收尾完成：`APP_VERSION=3.0.0`、新增 [WORKBENCH.md](../design/WORKBENCH.md) / [PORTABLE_VAULT.md](../design/PORTABLE_VAULT.md)、发布说明 [release_notes_v3.0.0.md](../release/release_notes_v3.0.0.md)、全量门禁 38 套件/60 入口/31 类 362 方法、PyInstaller 打包与启动/冻结保险箱冒烟，待发版评审；任务书 [TASK_批10_v3.0工作台版.md](TASK_批10_v3.0工作台版.md)）**）。v2.5.0 已落地事实见 [CROSS_LIBRARY.md](../design/CROSS_LIBRARY.md)。
-> **修订**：v1.1（2026-12-21 审查后修订，见[设计审查与可行性评估](../reviews/v2.4-v3.0-design-review.md)）；2026-12-22 状态更新（v2.5.1 已发布，v2.5.0 无附件事故由 v2.5.1 补档；v2.6.0 已发布）。
-> **基线**：v2.6.0 已发布（2026-12-22，GitHub Release id `492579653`，tag `v2.6.0` → `0353919`，资产 `SonicCheck_v2.6.0_win64.zip` 170,615,223 bytes；`APP_VERSION=2.6.0`、`SCHEMA_VERSION=6`、`ENGINE_VERSION=1`）；以下 v3.0+ 为规划稿。
+> **状态**：规划与设计稿（v2.4.0 已发布；**v2.5.1 补档版已发布（2026-12-22，代码同 v2.5.0，DEC-021/022）**；**v2.6.0 回执版已发布（2026-12-22，GitHub Release id `492579653`，tag `v2.6.0` → `0353919`；AtomGit 国内镜像 Release/附件已上架，DEC-023；落地事实见 [RECEIPTS.md](../design/RECEIPTS.md)）**；**v3.0.0 工作台版已发布（2026-12-22，GitHub Release id `492893033`，`published_at 2026-12-22T14:08:49Z`，tag `v3.0.0` → `9c09480`；资产 `SonicCheck_v3.0.0_win64.zip` 175,824,687 bytes，SHA256 `55da8fec…f3b2d`，asset id `921968513`；AtomGit 国内镜像 Release/附件已上架，attach id `473445`；D-13～D-18 按推荐 A 拍板、DEC-025；落地事实见 [WORKBENCH.md](../design/WORKBENCH.md) / [PORTABLE_VAULT.md](../design/PORTABLE_VAULT.md) / [release_notes_v3.0.0.md](../release/release_notes_v3.0.0.md) 与 [TASK_批10_v3.0工作台版.md](TASK_批10_v3.0工作台版.md)）**）。v2.5.0 已落地事实见 [CROSS_LIBRARY.md](../design/CROSS_LIBRARY.md)。
+> **修订**：v1.1（2026-12-21 审查后修订，见[设计审查与可行性评估](../reviews/v2.4-v3.0-design-review.md)）；2026-12-22 状态更新（v2.5.1 已发布，v2.5.0 无附件事故由 v2.5.1 补档；v2.6.0 已发布；v3.0.0 已发布）。
+> **基线**：v3.0.0 已发布（2026-12-22，GitHub Release id `492893033`，tag `v3.0.0` → `9c09480`，资产 `SonicCheck_v3.0.0_win64.zip` 175,824,687 bytes；`APP_VERSION=3.0.0`、`SCHEMA_VERSION=6`、`ENGINE_VERSION=1`）；v2.4.0–v3.0.0 路线已全部交付，后续版本待规划。
 > **配套文档**：[待拍板事项详解](DECISIONS_v2.4-v3.0.md)、[设计审查与可行性评估](../reviews/v2.4-v3.0-design-review.md)、[v2.3.0 交付评审与 v2.4.0 建议方案](../reviews/v2.3.0-review-and-v2.4-plan.xml)、[跨库查询与查重](../design/CROSS_LIBRARY.md)、[多曲库设计](../design/MULTI_LIBRARY.md)、[AI 辅助](../design/AI_ASSIST.md)、[数据模型](../design/DATA_MODEL.md)。
 > **使用方式**：每个版本开工前，从对应章节拆出正式任务书（按 `docs/guide/DOCS_CONVENTION.md`）；本文件只做跨版本协同与设计约束，不替代任务书。
 
@@ -17,7 +17,7 @@
 | **v2.4.0** | 闭环版 | 把「发现」接到「决定」 | 驾驶舱下钻；AI 重复组建议可采纳/忽略/撤销；诚实空值与换机引导；查询范围文案 | M–L（4 批） | ✅ 已发布 v2.4.0（2026-12-21，含 v2.3.0 能力） |
 | **v2.5.0** | 跨库版 | 一次看多个库，只读跨库查与查重 | 跨库自然语言查询；跨库重复候选（分层证据）；逐库处置入口 | L（6 批） | ✅ 已发布 v2.5.1 补档版（2026-12-22；D-06～D-09 按 A，DEC-021；v2.5.0 GitHub 漏传附件留历史，v2.5.1 代码完全相同） |
 | **v2.6.0** | 回执版 | 每一次决定都有回执、可回看、可撤销 | 统一决策账本 `decision_log`（schema 6）；回执中心；批次/条目级撤销；回执导出 | L（5 批） | ✅ 已发布（D-10～D-12 已拍板 A，2026-12-22，DEC-023；GitHub Release id `492579653`，tag `v2.6.0` → `0353919`；AtomGit 镜像 Release/附件已上架） |
-| **v3.0.0** | 工作台版 | 可信、可携带的本地整理工作台 | 非模态工作台；便携凭据保险箱；AI Provider 能力与发送预览 | XL（6 批） | 🔨 进行中（v3.0-5 完成：跨库每库限额/进度/取消打磨 + 基准报告，回归 15/15；v3.0-6 收尾待开工；D-13～D-18 按 A 拍板，DEC-025；任务书 TASK_批10） |
+| **v3.0.0** | 工作台版 | 可信、可携带的本地整理工作台 | 非模态工作台；便携凭据保险箱；AI Provider 能力与发送预览；跨库限额/进度/取消与基准 | XL（6 批） | ✅ 已发布（2026-12-22，GitHub Release id `492893033`，tag `v3.0.0` → `9c09480`；AtomGit 国内镜像 Release/附件已上架，attach id `473445`；D-13～D-18 按推荐 A 拍板，DEC-025；任务书 TASK_批10） |
 
 **版本依赖**：
 
@@ -769,7 +769,8 @@ CREATE INDEX IF NOT EXISTS idx_decisions_subject ON decision_log(subject);
 | **v3.0-3** | 便携凭据保险箱 core（惰性 cryptography）+ `_PORTABLE_FILES` 加入 vault + `ai_config.key_status`/控制器解锁/会话内存 key + 设置同步 + 测试（依赖拍板） | ✅ 完成：`2034d8b`（测试 54/54） |
 | **v3.0-4** | AI Provider 能力字段/预设/`is_ready`/鉴权/发送预览 + `SettingsDialog` 扩展 + 测试 | ✅ 完成：`94b4ab6`（测试 37/37，门禁 37 套件 / 60 入口 / 30 类 357 方法） |
 | **v3.0-5** | `dev/bench_cross.py` 基准与取消/上限打磨；文档与 UI 文案一致性 | ✅ 完成：`9b6fc96`（`tests/test_cross_polish.py` 15/15，门禁 38 套件 / 60 入口 / 31 类 362 方法；基准报告 `../reviews/bench_cross_v3.0-5.md`） |
-| **v3.0-6** | 收尾：版本号、设计文档新增 `WORKBENCH.md`/`PORTABLE_VAULT.md`、发布说明、全量门禁 | ✅ 完成：`APP_VERSION=3.0.0`；`WORKBENCH.md`/`PORTABLE_VAULT.md`/`release_notes_v3.0.0.md`；门禁 38 套件 / 60 入口 / 31 类 362 方法；PyInstaller 打包（258 文件 / 469,026,101 bytes，含 cryptography `_rust.pyd` 与 `_cffi_backend`）+ `--scan` 冒烟退出码 0 + 冻结保险箱 `VAULT_FROZEN_OK`；未 push / 未打 tag / 未发版 |
+| **v3.0-6** | 收尾：版本号、设计文档新增 `WORKBENCH.md`/`PORTABLE_VAULT.md`、发布说明、全量门禁 | ✅ 完成：`e6cef97` / `d3d4877`；`APP_VERSION=3.0.0`；`WORKBENCH.md`/`PORTABLE_VAULT.md`/`release_notes_v3.0.0.md`；门禁 38 套件 / 60 入口 / 31 类 362 方法；PyInstaller 打包（258 文件 / 469,026,101 bytes，含 cryptography `_rust.pyd` 与 `_cffi_backend`）+ `--scan` 冒烟退出码 0 + 冻结保险箱 `VAULT_FROZEN_OK` |
+| **发版** | 正式 zip、tag `v3.0.0`、GitHub Release + AtomGit 国内镜像 Release/附件 | ✅ 完成：`9c09480` + 附注 tag `v3.0.0`（对象 `ae5b483`）；`dist/SonicCheck_v3.0.0_win64.zip` 175,824,687 bytes，SHA256 `55da8fec…f3b2d`；GitHub Release id `492893033`（asset id `921968513`）；AtomGit Release `latest` + attach id `473445`（直链 HTTP 200、Content-Length 175824687）；推 origin/GitHub，AtomGit synced |
 
 ### 4.5 风险与回退
 

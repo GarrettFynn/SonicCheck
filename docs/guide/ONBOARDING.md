@@ -141,11 +141,15 @@ dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现�
 
 ## 五、当前状态（2026-12-22）
 
-- **当前版本（已发布）**：**v2.6.0（回执版）**（批 9；2026-12-22 GitHub Release id `492579653` 已 Publish，
+- **当前版本（已发布）**：**v3.0.0（工作台版）**（批 10；2026-12-22 GitHub Release id `492893033` 已 Publish，`published_at 2026-12-22T14:08:49Z`，
+  资产 `SonicCheck_v3.0.0_win64.zip`，175,824,687 bytes，SHA256 `55da8fec0c4ba1d8bbcf3c5e7bb0953b02467d1b4da9849825d48f08984f3b2d`，asset id `921968513`；tag `v3.0.0` → `9c09480`；AtomGit 国内镜像 Release 与同名附件已上架，attach id `473445`）：
+  非模态工作台 + 便携凭据保险箱（scrypt + AES-256-GCM，惰性 `cryptography`）+ AI Provider 能力化与发送预览 + 跨库查询/查重限额与进度打磨；
+  `APP_VERSION` = `3.0.0`、`SCHEMA_VERSION` = `6`、`ENGINE_VERSION` = `1`；发布说明见 [release/release_notes_v3.0.0.md](../release/release_notes_v3.0.0.md)
+- **上一版本（已发布）**：**v2.6.0（回执版）**（批 9；2026-12-22 GitHub Release id `492579653` 已 Publish，
   资产 `SonicCheck_v2.6.0_win64.zip`，170,615,223 bytes，SHA256 `d855a033…68f3de05`；tag `v2.6.0` → `0353919`；AtomGit 国内镜像 Release 与同名附件已上架）：
   统一决策账本 `decision_log`（schema 6）+「整理记录…」回执中心 + 批次/条目级撤销 + 回执导出 md/csv/html；
-  `APP_VERSION` = `2.6.0`、`SCHEMA_VERSION` = `6`、`ENGINE_VERSION` = `1`；发布说明见 [release/release_notes_v2.6.0.md](../release/release_notes_v2.6.0.md)
-- **上一版本（已发布）**：**v2.5.1（跨库版·补档版）**（批 8；2026-12-22 GitHub Release id `492402851` 已 Publish，
+  `APP_VERSION` = `2.6.0`；发布说明见 [release/release_notes_v2.6.0.md](../release/release_notes_v2.6.0.md)
+- **更早版本（已发布）**：**v2.5.1（跨库版·补档版）**（批 8；2026-12-22 GitHub Release id `492402851` 已 Publish，
   资产 `SonicCheck_v2.5.1_win64.zip`，171,955,067 bytes，SHA256 `a8153725…75ce1e51`；tag `v2.5.1` → `b42bbb7`）：
   跨库自然语言只读查询（驾驶舱 AI 语义筛选）+ 跨库重复候选分层只读发现 + 逐库确认隔离处置；
   `APP_VERSION` = `2.5.1`；代码与 v2.5.0 完全相同，仅升版本号补档（v2.5.0 的 GitHub Release id `492392184` 因不可变发布漏传附件无 zip，保留历史、tag 不复用）；
@@ -155,7 +159,7 @@ dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现�
   `APP_VERSION` = `2.4.0`；`main` 发布提交 `5f0d320`；GitHub Release id `491435373` 已 Publish
   （2026-12-21T15:41:52Z），资产 `SonicCheck_v2.4.0_win64.zip`（181,551,802 bytes，
   SHA256 `497b56f8…990fb1` 与本地一致）；发布说明见 [release/release_notes_v2.4.0.md](../release/release_notes_v2.4.0.md)
-- **上一版（已发布）**：**v2.2.0**（2026-12-21「把整理写进文件」，批 5）——A 标签写回（mutagen）+
+- **更早版本（已发布）**：**v2.2.0**（2026-12-21「把整理写进文件」，批 5）——A 标签写回（mutagen）+
   目录归整 + m3u8、B 新歌哨兵、D DRM 合规识别、小修包；GitHub Release 已 Publish（id `490961484`，
   资产 `SonicCheck_v2.2.0_win64.zip`，177,358,664 bytes）；Gitee 按拍板暂缓
 - **更早版本**：**v2.1.1**（2026-12-21 热修）——清掉 v2.0.2 遗留 4 条缺陷，含 v2.1.0
@@ -166,8 +170,8 @@ dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现�
   批 5 → [tasks/archive/TASK_批5_v2.2整理闭环.md](../tasks/archive/TASK_批5_v2.2整理闭环.md)；
   批 4 → [tasks/archive/TASK_批4_缺陷清理.md](../tasks/archive/TASK_批4_缺陷清理.md)；
   批 3 → [tasks/archive/TASK_批3_传输闭环.md](../tasks/archive/TASK_批3_传输闭环.md)
-- **下一个动作**：v3.0.0 工作台版已开工，v3.0-5 完成（v3.0-1 四只读面板抽离 `6b60d94`；v3.0-2 工作台壳与控制器接线 `e0c93b4`；v3.0-3 便携凭据保险箱 core/解锁/设置同步 `2034d8b`；v3.0-4 AI Provider 预设/能力字段/鉴权/发送预览 + SettingsDialog 扩展 `94b4ab6`；v3.0-5 跨库查询/查重每库限额、进度、取消与面板文案打磨 + `dev/bench_cross.py` 基准 `9b6fc96`），下一步 v3.0-6 收尾（版本号 3.0.0、`WORKBENCH.md`/`PORTABLE_VAULT.md`、发布说明、全量门禁；任务书 [tasks/TASK_批10_v3.0工作台版.md](../tasks/TASK_批10_v3.0工作台版.md)）；
-  国内镜像为 AtomGit（`https://atomgit.com/probe427/SonicCheck`，v2.6.0 已上架；Gitee 弃用不再同步）
+- **下一个动作**：v3.0.0 工作台版已于 2026-12-22 发布并完成 AtomGit 国内镜像上架（GitHub Release id `492893033`；tag `v3.0.0` → `9c09480`；任务书 [tasks/TASK_批10_v3.0工作台版.md](../tasks/TASK_批10_v3.0工作台版.md)）；当前**无在办批次**，下一版本待用户拍板；
+  国内镜像为 AtomGit（`https://atomgit.com/probe427/SonicCheck`，v3.0.0 已上架；Gitee 弃用不再同步）
 
 ## 六、接手第一天的建议动作
 
