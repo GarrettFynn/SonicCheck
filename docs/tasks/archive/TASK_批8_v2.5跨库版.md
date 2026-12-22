@@ -1,10 +1,10 @@
 # 任务书：批 8（v2.5.0）—— 跨库版：跨库查询与跨库查重（只读发现 + 逐库处置）
 
-> 状态：**已完成（本地开发完成，2026-12-22；待发布，发版另行批准）**｜规模：**L（v2.5-0 ～ v2.5-6，M1 查询 + M2 查重）**
+> 状态：**已完成并已随 v2.5.1 补档版发布（2026-12-22；GitHub Release id `492402851`；代码与 v2.5.0 完全相同，v2.5.0 因不可变发布漏传附件保留历史）**｜规模：**L（v2.5-0 ～ v2.5-6，M1 查询 + M2 查重）**
 > 基线：main @ `4cd57e2`（v2.4.0 已发布；`APP_VERSION=2.4.0`、`SCHEMA_VERSION=5`、`ENGINE_VERSION=1`）
-> 收尾后：`APP_VERSION=2.5.0`、`SCHEMA_VERSION=5`、`ENGINE_VERSION=1`；本地 main 提交链 `4cd57e2 → 8ffc0dc → 7ed0d2c → 19e7641 → 5db2631 → 860686b → d73a955 → 收尾提交`；未推送 / 未打 tag / 未打包 / 未发版。
-> 依赖文档：[ROADMAP_v2.4-v3.0.md](ROADMAP_v2.4-v3.0.md) §2、[DECISIONS_v2.4-v3.0.md](DECISIONS_v2.4-v3.0.md) D-06～D-09、[设计审查报告](../reviews/v2.4-v3.0-design-review.md)、[跨库设计](../design/CROSS_LIBRARY.md)、[发布说明草稿](../release/release_notes_v2.5.0.md)
-> 开工依据：用户 2026-12-22 对「对 v2.5.0 跨库版的 D-06～D-09 拍板」批注「**按你推荐执行开发**」，即 D-06～D-09 全部按推荐项 A 执行（DEC-021）。本批仅本地提交与自检，**不推送 / 不打 tag / 不发版**；发版另行批准。
+> 收尾后：`APP_VERSION=2.5.0`（补档版 `2.5.1` 仅升版本号）、`SCHEMA_VERSION=5`、`ENGINE_VERSION=1`；本地 main 提交链 `4cd57e2 → 8ffc0dc → 7ed0d2c → 19e7641 → 5db2631 → 860686b → d73a955 → 683e3b8 → e5ce8fc`，补档发版提交 `b42bbb7`（tag `v2.5.1`）已推 origin / github。
+> 依赖文档：[ROADMAP_v2.4-v3.0.md](ROADMAP_v2.4-v3.0.md) §2、[DECISIONS_v2.4-v3.0.md](DECISIONS_v2.4-v3.0.md) D-06～D-09、[设计审查报告](../reviews/v2.4-v3.0-design-review.md)、[跨库设计](../design/CROSS_LIBRARY.md)、[发布说明（v2.5.1 补档版）](../release/release_notes_v2.5.1.md) / [v2.5.0 历史记录](../release/release_notes_v2.5.0.md)
+> 开工依据：用户 2026-12-22 对「对 v2.5.0 跨库版的 D-06～D-09 拍板」批注「**按你推荐执行开发**」，即 D-06～D-09 全部按推荐项 A 执行（DEC-021）。
 
 ## 一、决策登记与开工门禁
 

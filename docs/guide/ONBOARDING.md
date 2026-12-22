@@ -132,27 +132,32 @@ dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现�
 打开「待处理队列」→ 顺带算重复组 → 人工处置 → 决定落库 / 移入隔离区（journal）
 ```
 
-## 五、当前状态（2026-12-21）
+## 五、当前状态（2026-12-22）
 
-- **当前版本（已发布）**：**v2.4.0**（「把发现接到决定」，批 7；含此前未单独发版的 v2.3.0 批 6 全部能力）——驾驶舱下钻到待处理队列/只读详情、
-  AI 重复组保留建议复核闭环（采用/忽略/撤销，只改保留项与标记）、诚实空值、便携换机凭据提示与查询范围文案；
+- **当前版本（已发布）**：**v2.5.1（跨库版·补档版）**（批 8；2026-12-22 GitHub Release id `492402851` 已 Publish，
+  资产 `SonicCheck_v2.5.1_win64.zip`，171,955,067 bytes，SHA256 `a8153725…75ce1e51`；tag `v2.5.1` → `b42bbb7`）：
+  跨库自然语言只读查询（驾驶舱 AI 语义筛选）+ 跨库重复候选分层只读发现 + 逐库确认隔离处置；
+  `APP_VERSION` = `2.5.1`；代码与 v2.5.0 完全相同，仅升版本号补档（v2.5.0 的 GitHub Release id `492392184` 因不可变发布漏传附件无 zip，保留历史、tag 不复用）；
+  发布说明见 [release/release_notes_v2.5.1.md](../release/release_notes_v2.5.1.md)
+- **上一可用版本**：**v2.4.0**（「把发现接到决定」，批 7；含此前未单独发版的 v2.3.0 批 6 全部能力）——
+  驾驶舱下钻到待处理队列/只读详情、AI 重复组保留建议复核闭环、诚实空值、便携换机凭据提示与查询范围文案；
   `APP_VERSION` = `2.4.0`；`main` 发布提交 `5f0d320`；GitHub Release id `491435373` 已 Publish
   （2026-12-21T15:41:52Z），资产 `SonicCheck_v2.4.0_win64.zip`（181,551,802 bytes，
-  SHA256 `497b56f8…990fb1` 与本地一致）；CI `v2.4.0-ci` 草稿独立保留；
-  发布说明见 [release/release_notes_v2.4.0.md](../release/release_notes_v2.4.0.md)
+  SHA256 `497b56f8…990fb1` 与本地一致）；发布说明见 [release/release_notes_v2.4.0.md](../release/release_notes_v2.4.0.md)
 - **上一版（已发布）**：**v2.2.0**（2026-12-21「把整理写进文件」，批 5）——A 标签写回（mutagen）+
   目录归整 + m3u8、B 新歌哨兵、D DRM 合规识别、小修包；GitHub Release 已 Publish（id `490961484`，
   资产 `SonicCheck_v2.2.0_win64.zip`，177,358,664 bytes）；Gitee 按拍板暂缓
 - **更早版本**：**v2.1.1**（2026-12-21 热修）——清掉 v2.0.2 遗留 4 条缺陷，含 v2.1.0
   全部内容（批 0~3）；GitHub Release 已 Publish
-- **已归档任务书**：批 7 → [tasks/archive/TASK_批7_v2.4闭环版.md](../tasks/archive/TASK_批7_v2.4闭环版.md)；
+- **已归档任务书**：批 8 → [tasks/archive/TASK_批8_v2.5跨库版.md](../tasks/archive/TASK_批8_v2.5跨库版.md)；
+  批 7 → [tasks/archive/TASK_批7_v2.4闭环版.md](../tasks/archive/TASK_批7_v2.4闭环版.md)；
   批 6 → [tasks/archive/TASK_批6_v2.3多库与AI加餐.md](../tasks/archive/TASK_批6_v2.3多库与AI加餐.md)；
   批 5 → [tasks/archive/TASK_批5_v2.2整理闭环.md](../tasks/archive/TASK_批5_v2.2整理闭环.md)；
   批 4 → [tasks/archive/TASK_批4_缺陷清理.md](../tasks/archive/TASK_批4_缺陷清理.md)；
   批 3 → [tasks/archive/TASK_批3_传输闭环.md](../tasks/archive/TASK_批3_传输闭环.md)
-- **下一个动作**：v2.4.0 已发版闭环；国内镜像已迁至 AtomGit（`https://atomgit.com/probe427/SonicCheck`，GitHub → AtomGit
-  Pull 镜像自动同步分支/标签/提交，Release 附件另行上传；Gitee 弃用不再同步）；下一阶段候选 v2.5.0 跨库版
-  （D-06～D-09 待拍板，见 [tasks/ROADMAP_v2.4-v3.0.md](../tasks/ROADMAP_v2.4-v3.0.md)）
+- **下一个动作**：v2.5.1 已发版闭环；国内镜像为 AtomGit（`https://atomgit.com/probe427/SonicCheck`，GitHub → AtomGit
+  Pull 镜像；v2.5.1 代码/标签同步与 Release 附件按限流窗口补齐；Gitee 弃用不再同步）；下一阶段候选 v2.6.0 回执版
+  （D-10～D-12 待拍板，见 [tasks/ROADMAP_v2.4-v3.0.md](../tasks/ROADMAP_v2.4-v3.0.md)）
 
 ## 六、接手第一天的建议动作
 
