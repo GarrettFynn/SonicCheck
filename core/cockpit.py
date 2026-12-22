@@ -13,6 +13,7 @@ from pathlib import Path
 
 from core.library_db import LibraryDB
 from core.library_registry import list_libraries, normalize_root
+from core.query_filters import (apply_filters, normalize_track_row)
 
 
 def _key(root: str) -> str:
@@ -93,6 +94,143 @@ def collect_cockpit(registry_path=None, extra_roots=None,
     order = {"在线": 0, "未扫描": 1, "读取失败": 2, "离线": 3}
     rows.sort(key=lambda r: order.get(r.get("status", ""), 9))
     return rows
+
+
+def _collect_targets(registry_path=None, extra_roots=None) -> list:
+    """注册表 + 额外当前目录去重后的 (root, name) 列表（保持登记顺序）"""
+    targets = []
+    seen = set()
+    for entry in list_libraries(registry_path):
+        root = entry["root"]
+        k = _key(root)
+        if k in seen:
+            continue
+        seen.add(k)
+        targets.append((root, entry.get("name") or Path(root).name or root))
+    for root in extra_roots or []:
+        if not root:
+            continue
+        root_norm = normalize_root(root)
+        k = _key(root_norm)
+        if not root_norm or k in seen:
+            continue
+        seen.add(k)
+        label = f"{Path(root_norm).name or root_norm}（当前）"
+        targets.append((root_norm, label))
+    return targets
+
+
+def classify_library_targets(targets) -> tuple:
+    """把 [(root, name)] 分类为 (online, offline, unscanned, errors)。
+
+    - 目录不存在 → offline
+    - 目录存在但无状态库 → unscanned（与 searched/online 分开，摘要诚实）
+    - 有库但读取失败 → errors
+    - 在线且读取成功 → online（含曲目数 tracks）
+    """
+    online, offline, unscanned, errors = [], [], [], []
+    for root, name in targets or []:
+        if not root:
+            continue
+        if not Path(root).is_dir():
+            offline.append({"root": root, "name": name})
+            continue
+        health = LibraryDB.read_health(root)
+        if not health.get("has_db"):
+            unscanned.append({"root": root, "name": name})
+            continue
+        if not health.get("ok"):
+            errors.append({"root": root, "name": name,
+                           "error": health.get("error", "读取失败")})
+            continue
+        online.append({"root": root, "name": name,
+                       "tracks": int(health.get("tracks", 0) or 0)})
+    return online, offline, unscanned, errors
+
+
+def list_query_targets(registry_path=None, extra_roots=None) -> tuple:
+    """跨库查询/查重范围分类（只读）。返回 (online, offline, unscanned, errors)。"""
+    return classify_library_targets(
+        _collect_targets(registry_path, extra_roots))
+
+
+def query_across_libraries_filtered(filters, registry_path=None,
+                                    extra_roots=None, cancel_check=None,
+                                    progress_cb=None) -> dict:
+    """按结构化 filters 只读查询所有在线已扫描曲库（v2.5.0 D-06）。
+
+    返回 {filters, results, searched, offline, unscanned, errors,
+          truncated, total_tracks, skipped_bad_json, cancelled}。
+    每首结果带 library / library_root / rel_path / path 等展示字段；
+    单库不追加库名，跨库 keyword 可命中曲库名。绝不建库/写库。
+    """
+    f = dict(filters) if isinstance(filters, dict) else {}
+    online, offline, unscanned, errors = list_query_targets(
+        registry_path, extra_roots)
+    searched = []
+    records = []
+    skipped_total = 0
+    cancelled = False
+    total_libs = len(online)
+    for idx, entry in enumerate(online):
+        if cancel_check is not None and cancel_check():
+            cancelled = True
+            break
+        try:
+            rows, bad = LibraryDB.read_tracks_for_query(
+                entry["root"], with_stats=True)
+        except sqlite3.Error as exc:
+            errors.append({"root": entry["root"], "name": entry["name"],
+                           "error": str(exc)})
+            continue
+        skipped_total += int(bad or 0)
+        valid = 0
+        for row in rows:
+            if cancel_check is not None and cancel_check():
+                cancelled = True
+                break
+            norm = normalize_track_row(
+                row, entry["root"], entry["name"],
+                include_library_in_keyword=True)
+            if norm is None:
+                skipped_total += 1
+                continue
+            norm["library"] = entry["name"]
+            norm["library_root"] = entry["root"]
+            records.append(norm)
+            valid += 1
+        searched.append({
+            "root": entry["root"],
+            "name": entry["name"],
+            "tracks": valid,
+            "hits": 0,
+        })
+        if progress_cb is not None and total_libs:
+            try:
+                progress_cb(idx + 1, total_libs)
+            except Exception:
+                pass
+        if cancelled:
+            break
+    hits, truncated = apply_filters(records, f)
+    counts = {}
+    for h in hits:
+        root = h.get("library_root", "")
+        counts[root] = counts.get(root, 0) + 1
+    for s in searched:
+        s["hits"] = counts.get(s["root"], 0)
+    return {
+        "filters": f,
+        "results": hits,
+        "searched": searched,
+        "offline": offline,
+        "unscanned": unscanned,
+        "errors": errors,
+        "truncated": bool(truncated),
+        "total_tracks": sum(int(s.get("tracks") or 0) for s in searched),
+        "skipped_bad_json": skipped_total,
+        "cancelled": bool(cancelled),
+    }
 
 
 def query_across_libraries(query: str, registry_path=None, extra_roots=None,

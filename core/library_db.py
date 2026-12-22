@@ -522,6 +522,99 @@ class LibraryDB:
             except sqlite3.Error:
                 pass
 
+    # ---------------- 跨库只读查询 / 跨库查重缓存读取（v2.5.0） ----------------
+    @classmethod
+    def read_tracks_for_query(cls, root, limit=None, with_stats: bool = False):
+        """只读读取自然语言查询所需列（不读 spectrum/fingerprint/hash）。
+
+        返回普通 dict 列表；坏 metrics JSON 行跳过。库不存在返回空列表
+        （不创建目录）；库损坏/打不开抛 sqlite3.Error 由上层分类。
+        with_stats=True 时返回 (rows, skipped_bad_json)。
+        """
+        db_file = Path(root) / DB_DIR_NAME / DB_FILE_NAME
+        if not db_file.is_file():
+            return ([], 0) if with_stats else []
+        sql = ("SELECT rel_path, is_fake, score, metrics FROM tracks"
+               " ORDER BY rel_path")
+        args = []
+        if limit is not None:
+            try:
+                if isinstance(limit, bool):
+                    raise ValueError
+                lim = int(limit)
+            except (TypeError, ValueError):
+                lim = 0
+            if lim > 0:
+                sql += " LIMIT ?"
+                args.append(lim)
+        conn = cls._connect_readonly(db_file)
+        out = []
+        bad = 0
+        try:
+            for r in conn.execute(sql, args).fetchall():
+                d = dict(r)
+                try:
+                    metrics = json.loads(d.get("metrics") or "{}")
+                except (TypeError, ValueError):
+                    bad += 1
+                    continue
+                if not isinstance(metrics, dict):
+                    bad += 1
+                    continue
+                d["metrics"] = metrics
+                out.append(d)
+        finally:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+        return (out, bad) if with_stats else out
+
+    @classmethod
+    def read_tracks_for_cross_dup(cls, root, with_stats: bool = False):
+        """只读读取跨库查重所需缓存列（不读 spectrum）。
+
+        指纹 BLOB 转 bytes，metrics JSON 解析为 dict；坏 JSON 行跳过。
+        库不存在返回空列表；损坏/打不开抛 sqlite3.Error。
+        """
+        db_file = Path(root) / DB_DIR_NAME / DB_FILE_NAME
+        if not db_file.is_file():
+            return ([], 0) if with_stats else []
+        sql = (
+            "SELECT rel_path, size, mtime, is_fake, score, quick_hash,"
+            " metrics, content_hash, hash_algo, hash_size, hash_mtime,"
+            " fingerprint, fp_size, fp_mtime, fp_version"
+            " FROM tracks ORDER BY rel_path")
+        conn = cls._connect_readonly(db_file)
+        out = []
+        bad = 0
+        try:
+            for r in conn.execute(sql).fetchall():
+                d = dict(r)
+                try:
+                    metrics = json.loads(d.get("metrics") or "{}")
+                except (TypeError, ValueError):
+                    bad += 1
+                    continue
+                if not isinstance(metrics, dict):
+                    bad += 1
+                    continue
+                d["metrics"] = metrics
+                fp = d.get("fingerprint")
+                if fp is not None and not isinstance(fp, bytes):
+                    try:
+                        fp = bytes(fp)
+                    except (TypeError, ValueError):
+                        fp = b""
+                d["fingerprint"] = fp or b""
+                out.append(d)
+        finally:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+        return (out, bad) if with_stats else out
+
     # ---------------- 声纹指纹缓存（批 1c） ----------------
     def get_fingerprint(self, rel_path: str):
         """返回 (fingerprint, size, mtime, version)；无缓存返回 None。

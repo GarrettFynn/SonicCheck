@@ -193,6 +193,122 @@ def main():
     check("坏 metrics JSON 跳过返回 None",
           qf.normalize_track_row(bad_row, "D:/LIB", "库") is None)
 
+    print("3. 跨库查询目标分类 / 只读过滤（v2.5-2）")
+    from core.library_db import LibraryDB
+    from core.library_registry import register_library
+    from core.cockpit import (list_query_targets,
+                              query_across_libraries_filtered)
+
+    tmp = Path(tempfile.mkdtemp(prefix="cross_query_"))
+    lib1 = tmp / "库一"
+    lib2 = tmp / "库二"
+    unscanned = tmp / "未扫描库"
+    badlib = tmp / "坏库"
+    for d in (lib1, lib2, unscanned, badlib):
+        d.mkdir()
+    _seed_lib(lib1, [
+        ("华语/晴天.flac", False, "晴天", "周杰伦", "叶惠美", "FLAC",
+         88.0, 11.0, 20000.0, 240.0, ""),
+        ("华语/夜曲.mp3", True, "夜曲", "周杰伦", "十一月的萧邦", "MP3",
+         55.0, 6.0, 16000.0, 200.0, ""),
+    ])
+    _seed_lib(lib2, [
+        ("专辑/晴天.flac", False, "晴天", "周杰伦", "叶惠美", "FLAC",
+         90.0, 12.0, 20100.0, 241.0, ""),
+        ("专辑/升频.flac", False, "升频", "某人", "", "FLAC",
+         70.0, 9.0, 19000.0, 120.0, "疑似升频"),
+    ])
+    (badlib / ".soniccheck").mkdir()
+    (badlib / ".soniccheck" / "library.db").write_bytes(b"not sqlite" * 80)
+    gone = tmp / "离线库"
+    gone.mkdir()
+    reg = tmp / "registry.json"
+    for root, name in ((lib1, "库一"), (lib2, "库二"),
+                       (unscanned, "未扫描库"), (badlib, "坏库"),
+                       (gone, "离线库")):
+        register_library(str(root), name, path=reg)
+    shutil.rmtree(gone)
+
+    online, offline, unsc, errs = list_query_targets(registry_path=reg)
+    check("目标分类：online=2 / unscanned=1 / offline=1 / errors=1",
+          len(online) == 2 and len(unsc) == 1
+          and len(offline) == 1 and len(errs) == 1,
+          f"online={len(online)} offline={len(offline)} "
+          f"unscanned={len(unsc)} errors={len(errs)}")
+    check("未扫描不计入在线", all(e["name"] != "未扫描库" for e in online))
+
+    before = {p: (p.stat().st_mtime_ns, p.read_bytes())
+              for p in (lib1 / ".soniccheck" / "library.db",
+                        lib2 / ".soniccheck" / "library.db")}
+    res = query_across_libraries_filtered(
+        {"is_fake": False, "min_score": 85}, registry_path=reg)
+    check("跨库过滤命中两库各 1 首",
+          len(res["results"]) == 2
+          and {r["title"] for r in res["results"]} == {"晴天"}
+          and {r["library"] for r in res["results"]} == {"库一", "库二"},
+          str(res["results"]))
+    check("摘要统计 searched/unscanned/offline/errors 分开且不混",
+          len(res["searched"]) == 2
+          and len(res["unscanned"]) == 1
+          and len(res["offline"]) == 1
+          and len(res["errors"]) == 1
+          and sum(s["tracks"] for s in res["searched"]) == 4
+          and res["truncated"] is False, str(res))
+    check("跨库 query 只读（库文件 mtime/字节不变）",
+          all((p.stat().st_mtime_ns, p.read_bytes()) == before[p]
+              for p in before))
+    rows0 = LibraryDB.read_tracks_for_query(str(lib1))
+    check("正常库只读查询返回全部有效行",
+          len(rows0) == 2
+          and any(r["rel_path"] == "华语/晴天.flac" for r in rows0)
+          and isinstance(rows0[0]["metrics"], dict), str(rows0))
+
+    res_kw = query_across_libraries_filtered(
+        {"keyword": "库二"}, registry_path=reg)
+    check("跨库 keyword 可命中库名",
+          len(res_kw["results"]) == 2
+          and all(r["library"] == "库二" for r in res_kw["results"]),
+          str(res_kw["results"]))
+    check("单库 keyword 不命中库名",
+          apply_natural_query(
+              [_item("晴天.flac", title="晴天", artist="周杰伦")],
+              {"keyword": "库二"}) == [])
+
+    res_trunc = query_across_libraries_filtered(
+        {"limit": 1}, registry_path=reg)
+    check("跨库 limit 截断返回 truncated=True",
+          len(res_trunc["results"]) == 1 and res_trunc["truncated"] is True)
+
+    res_cancel = query_across_libraries_filtered(
+        {}, registry_path=reg, cancel_check=lambda: True)
+    check("取消检查提前生效且 cancelled=True",
+          res_cancel["cancelled"] is True and res_cancel["results"] == [])
+
+    # 坏行夹具：手工写入坏 JSON 行
+    badrow_lib = tmp / "坏行库"
+    badrow_lib.mkdir()
+    _seed_lib(badrow_lib, [("ok.flac", False, "好", "人", "", "FLAC",
+                            80.0, 10.0, 19000.0, 100.0, "")])
+    conn = __import__("sqlite3").connect(
+        str(badrow_lib / ".soniccheck" / "library.db"))
+    with conn:
+        conn.execute(
+            "INSERT INTO tracks(rel_path,size,mtime,metrics,first_seen,"
+            "last_checked) VALUES(?,?,?,?,?,?)",
+            ("bad.flac", 1, 1.0, "{坏 JSON", "2026-01-01", "2026-01-01"))
+    conn.close()
+    rows, skipped = LibraryDB.read_tracks_for_query(
+        str(badrow_lib), with_stats=True)
+    check("read_tracks_for_query 跳过坏 JSON 并计数",
+          len(rows) == 1 and skipped == 1, f"rows={len(rows)} skipped={skipped}")
+    rows_cd, skipped_cd = LibraryDB.read_tracks_for_cross_dup(
+        str(badrow_lib), with_stats=True)
+    check("read_tracks_for_cross_dup 不读 spectrum 且跳过坏行",
+          len(rows_cd) == 1 and skipped_cd == 1
+          and "spectrum" not in rows_cd[0]
+          and "content_hash" in rows_cd[0]
+          and isinstance(rows_cd[0]["metrics"], dict), str(rows_cd))
+
     print(f"\n结果: {sum(1 for _, ok in PASS if ok)}/{len(PASS)} 通过")
 
 
