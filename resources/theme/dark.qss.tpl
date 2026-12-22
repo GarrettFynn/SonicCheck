@@ -453,9 +453,9 @@ QDialogButtonBox QPushButton {
 
 /* ---------------- 主窗口卡片 / 日志 ---------------- */
 #SummaryBar {
-    background-color: $bg_card;
-    border: 1px solid $line_border;
-    border-radius: $radius_card;
+    background-color: transparent;
+    border: none;
+    border-radius: 0px;
 }
 
 #LogToggle, #LogClear {
@@ -469,6 +469,327 @@ QDialogButtonBox QPushButton {
 #LogToggle:hover, #LogClear:hover {
     color: $text_primary;
     background-color: $bg_hover;
+}
+
+/* ================= P1：ui_kit 组件 / 结果显示升级 ================= */
+
+[class="CardPanel"] {
+    background-color: $bg_card;
+    border: 1px solid $line_border;
+    border-radius: $radius_card;
+}
+
+QFrame[class="Card"] {
+    background-color: $bg_card;
+    border: 1px solid $line_border;
+    border-radius: $radius_card;
+}
+
+QFrame[class="Inset"] {
+    background-color: $bg_inset;
+    border: 1px solid $line_border;
+    border-radius: $radius_control;
+}
+
+QFrame[class="EvidenceRow"] {
+    background-color: $bg_inset;
+    border: 1px solid $line_divider;
+    border-radius: $radius_small;
+}
+
+QFrame[class="HintCard"] {
+    background-color: $accent_soft;
+    border: 1px solid $accent_border;
+    border-radius: $radius_control;
+}
+
+QFrame[class="HintCard"][tone="warn"] {
+    background-color: $warn_soft_bg;
+    border-color: $warn_soft_border;
+}
+
+QFrame[class="HintCard"][tone="bad"] {
+    background-color: $sem_bad_soft_bg;
+    border-color: $sem_bad_soft_border;
+}
+
+/* 卡片标题 / 面板摘要 */
+QLabel[class="CardTitle"] {
+    color: $text_primary;
+    font-size: $font_size_title;
+    font-weight: $font_weight_semibold;
+}
+
+QLabel[class="CardSubtitle"] {
+    color: $text_secondary;
+    font-size: $font_size_secondary;
+}
+
+QLabel[class="PanelSummary"] {
+    color: $text_primary;
+    font-size: $font_size_secondary;
+    font-weight: $font_weight_semibold;
+}
+
+QLabel[class="MutedNote"] {
+    color: $text_muted;
+    font-size: $font_size_secondary;
+}
+
+/* StatCard */
+QFrame[class="StatCard"] {
+    background-color: $bg_card;
+    border: 1px solid $line_border;
+    border-radius: $radius_card;
+}
+
+QFrame[class="StatCard"][accent="true"] {
+    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 $accent_soft, stop:0.7 $bg_card, stop:1 $bg_card);
+    border-color: $accent_border;
+}
+
+QLabel[class="StatTitle"] {
+    color: $text_secondary;
+    font-size: $font_size_secondary;
+}
+
+QLabel[class="StatValue"] {
+    color: $text_primary;
+    font-size: 24px;
+    font-weight: 600;
+}
+
+QFrame[class="StatCard"][accent="true"] QLabel[class="StatValue"] {
+    color: $accent_text;
+}
+
+QLabel[class="StatSub"] {
+    color: $text_muted;
+    font-size: $font_size_small;
+}
+
+QLabel[class="StatIcon"] {
+    background-color: transparent;
+    border: none;
+}
+
+/* Badge */
+QLabel[badge="true"] {
+    background-color: $bg_raised;
+    color: $text_secondary;
+    border: 1px solid $line_border;
+    border-radius: 9px;
+    padding: 2px 8px;
+    font-size: $font_size_small;
+    font-weight: $font_weight_semibold;
+}
+
+QLabel[badge="true"][tone="ok"] {
+    background-color: $sem_ok_soft_bg;
+    border-color: $sem_ok_soft_border;
+    color: $sem_ok;
+}
+
+QLabel[badge="true"][tone="warn"] {
+    background-color: $sem_warn_soft_bg;
+    border-color: $sem_warn_soft_border;
+    color: $sem_warn;
+}
+
+QLabel[badge="true"][tone="bad"] {
+    background-color: $sem_bad_soft_bg;
+    border-color: $sem_bad_soft_border;
+    color: $sem_bad;
+}
+
+QLabel[badge="true"][tone="info"] {
+    background-color: $sem_info_soft_bg;
+    border-color: $sem_info_soft_border;
+    color: $sem_info;
+}
+
+QLabel[badge="true"][tone="neutral"] {
+    background-color: $bg_raised;
+    border-color: $line_border;
+    color: $text_secondary;
+}
+
+QLabel[badge="true"][tone="accent"] {
+    background-color: $accent_soft;
+    border-color: $accent_border;
+    color: $accent_text;
+}
+
+/* EmptyState */
+QLabel[class="EmptyTitle"] {
+    color: $text_primary;
+    font-size: $font_size_title;
+    font-weight: $font_weight_semibold;
+}
+
+QLabel[class="EmptyHint"] {
+    color: $text_secondary;
+    font-size: $font_size_secondary;
+}
+
+/* Toast */
+QFrame[class="Toast"] {
+    background-color: $bg_card;
+    border: 1px solid $line_border_strong;
+    border-radius: $radius_control;
+}
+
+QFrame[class="Toast"][tone="ok"] {
+    border-color: $sem_ok_soft_border;
+}
+
+QFrame[class="Toast"][tone="warn"] {
+    border-color: $sem_warn_soft_border;
+}
+
+QFrame[class="Toast"][tone="bad"] {
+    border-color: $sem_bad_soft_border;
+}
+
+QFrame[class="Toast"][tone="info"] {
+    border-color: $accent_border;
+}
+
+QLabel[class="ToastText"] {
+    color: $text_primary;
+    font-size: $font_size_secondary;
+}
+
+/* IconButton */
+QToolButton[class="IconButton"] {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: $radius_control;
+    padding: 0px;
+}
+
+QToolButton[class="IconButton"]:hover {
+    background-color: $bg_hover;
+    border-color: $line_border;
+}
+
+QToolButton[class="IconButton"]:pressed,
+QToolButton[class="IconButton"]:checked {
+    background-color: $bg_active;
+    border-color: $accent_border;
+}
+
+/* SegmentedControl */
+QFrame#SegmentedControl {
+    background-color: $bg_inset;
+    border: 1px solid $line_border;
+    border-radius: $radius_control;
+}
+
+QPushButton[segment="true"] {
+    background-color: transparent;
+    border: none;
+    border-radius: $radius_small;
+    padding: 4px 10px;
+    color: $text_secondary;
+    font-size: $font_size_secondary;
+}
+
+QPushButton[segment="true"]:hover {
+    color: $text_primary;
+    background-color: $bg_hover;
+}
+
+QPushButton[segment="true"]:checked {
+    color: $text_primary;
+    background-color: $bg_active;
+    font-weight: $font_weight_semibold;
+}
+
+/* 结果表：delegate 手绘行，QSS 只负责外框与表头 */
+QTableView[class="resultTable"] {
+    background-color: $bg_card;
+    alternate-background-color: $bg_card;
+    border: 1px solid $line_border;
+    border-radius: $radius_card;
+    gridline-color: $line_divider;
+}
+
+QTableView[class="resultTable"]::item {
+    padding: 0px;
+    border: none;
+    background: transparent;
+}
+
+QTableView[class="resultTable"]::item:selected,
+QTableView[class="resultTable"]::item:hover {
+    background-color: transparent;
+}
+
+/* Inspector（只读） */
+QFrame#InspectorPanel {
+    background-color: $bg_card;
+    border: 1px solid $line_border;
+    border-radius: $radius_card;
+}
+
+QLabel#InspectorHeading {
+    color: $text_muted;
+    font-size: $font_size_small;
+    font-weight: $font_weight_semibold;
+}
+
+QLabel#InspectorFilename {
+    color: $text_primary;
+    font-size: $font_size_title;
+    font-weight: $font_weight_semibold;
+}
+
+QLabel#InspectorMeta {
+    color: $text_secondary;
+    font-size: $font_size_small;
+}
+
+QLabel#InspectorSummary {
+    color: $text_secondary;
+    font-size: $font_size_small;
+}
+
+QLabel#InspectorFoot {
+    color: $text_muted;
+    font-size: $font_size_small;
+}
+
+QLabel[class="InspectorSectionHead"] {
+    color: $text_muted;
+    font-size: $font_size_small;
+    font-weight: $font_weight_semibold;
+}
+
+QLabel[class="InspectorMono"] {
+    color: $accent_text;
+    font-family: $font_mono;
+    font-size: $font_size_small;
+}
+
+QLabel[class="InspectorAxis"] {
+    color: $text_muted;
+    font-family: $font_mono;
+    font-size: 10px;
+}
+
+QWidget#EmptyState {
+    background-color: transparent;
+}
+
+QScrollArea#InspectorScroll {
+    background-color: transparent;
+    border: none;
+}
+
+QScrollArea#InspectorScroll > QWidget > QWidget {
+    background-color: transparent;
 }
 
 #LogView {

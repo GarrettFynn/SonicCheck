@@ -44,11 +44,13 @@ from threads.scan_manager import ScanManager
 from widgets.compare_dialog import MODE_COMPARE, MODE_DEDUPE, CompareDialog
 from widgets.detail_dialog import DetailDialog
 from widgets.guide_dialog import GuideDialog
+from widgets.inspector_panel import InspectorPanel
 from widgets.left_panel import LeftPanel
 from widgets.log_panel import LogPanel
 from widgets.playlist_dialog import PlaylistDialog
 from widgets.progress_bar import ProgressWidget
 from widgets.rename_dialog import RenameDialog
+from widgets.result_model import RESULT_ITEM_ROLE
 from widgets.result_table import ResultTable
 from widgets.settings_dialog import SettingsDialog
 from widgets.summary_bar import SummaryBar
@@ -185,6 +187,8 @@ class MainWindow(QMainWindow):
         right_lay.setContentsMargins(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_SM)
         right_lay.setSpacing(SPACE_SM)
         self.result_table = ResultTable(self)
+        self.inspector = InspectorPanel(self)
+        self.result_table.set_side_panel(self.inspector)
         self.progress = ProgressWidget(self)
         self.summary_bar = SummaryBar(self)
         right_lay.addWidget(self.result_table, 1)
@@ -200,6 +204,49 @@ class MainWindow(QMainWindow):
         root.addWidget(self.log_panel)
 
         self.setCentralWidget(central)
+        self._wire_inspector()
+
+    # ---------------- P1 只读 Inspector 同步（只加视图连接） ----------------
+    def _wire_inspector(self) -> None:
+        sel = self.result_table.table.selectionModel()
+        if sel is not None:
+            sel.currentRowChanged.connect(self._on_inspector_row_changed)
+            sel.selectionChanged.connect(self._on_inspector_selection_changed)
+        self.result_table.model.dataChanged.connect(self._sync_inspector)
+        self.result_table.model.modelReset.connect(self._sync_inspector)
+
+    def _on_inspector_row_changed(self, current, _previous) -> None:
+        if current is not None and current.isValid():
+            item = current.data(RESULT_ITEM_ROLE)
+            if item is not None:
+                self.inspector.set_item(item)
+                return
+        self._sync_inspector()
+
+    def _on_inspector_selection_changed(self, selected, _deselected) -> None:
+        if selected is not None:
+            for idx in selected.indexes():
+                item = idx.data(RESULT_ITEM_ROLE)
+                if item is not None:
+                    self.inspector.set_item(item)
+                    return
+        self._sync_inspector()
+
+    def _sync_inspector(self, *_args) -> None:
+        sel = self.result_table.table.selectionModel()
+        current = sel.currentIndex() if sel is not None else None
+        if current is not None and current.isValid():
+            item = current.data(RESULT_ITEM_ROLE)
+            if item is not None:
+                self.inspector.set_item(item)
+                return
+        if sel is not None:
+            for idx in sel.selectedRows():
+                item = idx.data(RESULT_ITEM_ROLE)
+                if item is not None:
+                    self.inspector.set_item(item)
+                    return
+        self.inspector.clear()
 
     def _build_header(self) -> QFrame:
         header = QFrame(self)

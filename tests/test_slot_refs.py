@@ -47,6 +47,20 @@ LOCAL_FILES = {
     'widgets/theme/qss.py': set(),
     'widgets/theme/palette.py': set(),
     'widgets/theme/icons.py': set(),
+    # P1 Modern Dark 组件集 / 结果表 delegate / Inspector
+    'widgets/ui_kit/__init__.py': set(),
+    'widgets/ui_kit/card.py': {'Card'},
+    'widgets/ui_kit/stat_card.py': {'StatCard'},
+    'widgets/ui_kit/badge.py': {'Badge'},
+    'widgets/ui_kit/score_bar.py': {'ScoreBar'},
+    'widgets/ui_kit/sparkline.py': {'Sparkline'},
+    'widgets/ui_kit/empty_state.py': {'EmptyState'},
+    'widgets/ui_kit/toast.py': {'Toast'},
+    'widgets/ui_kit/icon_button.py': {'IconButton'},
+    'widgets/ui_kit/segmented.py': {'SegmentedControl'},
+    'widgets/result_style.py': set(),
+    'widgets/result_delegate.py': {'ResultItemDelegate'},
+    'widgets/inspector_panel.py': {'InspectorPanel', 'ScoreRing'},
 }
 
 # 实例属性 → 本地类名（MainWindow/控制器里持有的组件）
@@ -58,6 +72,8 @@ INSTANCE_CLASS = {
     'summary_bar': 'SummaryBar',
     'model': 'ResultTableModel',
     'proxy': 'ResultProxyModel',
+    'delegate': 'ResultItemDelegate',
+    'inspector': 'InspectorPanel',
     'scan': 'ScanController',
     'ops': 'FileOpsController',
     '_workbench': 'WorkbenchWindow',

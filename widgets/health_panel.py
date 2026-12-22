@@ -11,7 +11,7 @@ from PyQt6.QtWidgets import (QHBoxLayout, QHeaderView, QLabel, QPushButton,
                              QTableWidget, QTableWidgetItem, QVBoxLayout,
                              QWidget)
 
-from widgets.theme import SPACE_SM
+from widgets.theme import SPACE_MD, SPACE_SM, SPACE_XS
 
 HEALTH_HEADERS = ["名称", "路径", "状态", "曲目", "假无损", "待处理", "上次校验"]
 
@@ -28,15 +28,19 @@ class HealthPanel(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.setProperty("class", "CardPanel")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self._build_ui()
 
     # ---------------- UI ----------------
     def _build_ui(self) -> None:
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setContentsMargins(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD)
         lay.setSpacing(SPACE_SM)
 
         self.summary_label = QLabel("曲库健康卡", self)
+        self.summary_label.setProperty("class", "PanelSummary")
+        self.summary_label.setWordWrap(True)
         lay.addWidget(self.summary_label)
 
         self.table = QTableWidget(0, len(HEALTH_HEADERS), self)
@@ -54,7 +58,6 @@ class HealthPanel(QWidget):
         self.table.installEventFilter(self)
         lay.addWidget(self.table, 1)
 
-        btns = QHBoxLayout()
         self.btn_open = QPushButton("打开所选", self)
         self.btn_open.setToolTip("切换主窗口到所选曲库文件夹")
         self.btn_open_pending = QPushButton("打开待处理队列", self)
@@ -70,11 +73,22 @@ class HealthPanel(QWidget):
             "跨库查重：只读扫描在线曲库状态库缓存，按 hash / 内容签名 / 声纹 / "
             "弱同名分层展示跨库重复候选；\n高置信候选可按所属曲库逐一确认"
             "移入该库隔离区（不删除、可撤销），不跨库移动")
-        for b in (self.btn_open, self.btn_open_pending, self.btn_register,
-                  self.btn_remove, self.btn_refresh, self.btn_cross_dup):
-            btns.addWidget(b)
-        btns.addStretch(1)
-        lay.addLayout(btns)
+        combos = [self.btn_open, self.btn_open_pending, self.btn_register,
+                  self.btn_remove, self.btn_refresh, self.btn_cross_dup]
+        for b in combos:
+            b.setProperty("class", "toolbar")
+        row1 = QHBoxLayout()
+        row1.setSpacing(SPACE_XS)
+        for b in (self.btn_open, self.btn_open_pending, self.btn_cross_dup):
+            row1.addWidget(b)
+        row1.addStretch(1)
+        lay.addLayout(row1)
+        row2 = QHBoxLayout()
+        row2.setSpacing(SPACE_XS)
+        for b in (self.btn_register, self.btn_remove, self.btn_refresh):
+            row2.addWidget(b)
+        row2.addStretch(1)
+        lay.addLayout(row2)
 
         self.btn_open.clicked.connect(self._emit_open)
         self.btn_open_pending.clicked.connect(

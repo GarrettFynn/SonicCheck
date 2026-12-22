@@ -13,7 +13,7 @@ from PyQt6.QtWidgets import (QCheckBox, QHBoxLayout, QHeaderView, QLabel,
 
 from core.cross_dupes import CACHE_NOTE, evidence_kind, \
     is_high_confidence_evidence
-from widgets.theme import SPACE_SM
+from widgets.theme import SPACE_MD, SPACE_SM, SPACE_XS
 
 DUP_HEADERS = ["曲库", "歌名", "歌手", "格式", "时长", "证据", "路径"]
 EVIDENCE_LABELS = {
@@ -88,6 +88,8 @@ class CrossDupPanel(QWidget):
 
     def __init__(self, parent=None, with_close: bool = False):
         super().__init__(parent)
+        self.setProperty("class", "CardPanel")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self._groups = []
         self._meta = {}
         self._scanning = False
@@ -96,17 +98,19 @@ class CrossDupPanel(QWidget):
     # ---------------- UI ----------------
     def _build_ui(self, with_close: bool = False) -> None:
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setContentsMargins(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD)
         lay.setSpacing(SPACE_SM)
 
         self.summary_label = QLabel(
             "尚未扫描。点击「扫描候选」只读检查在线已扫描曲库的状态库；"
             "不修改任何文件，不自动计算全量 hash / 声纹。", self)
+        self.summary_label.setProperty("class", "PanelSummary")
         self.summary_label.setWordWrap(True)
         lay.addWidget(self.summary_label)
 
         self.cache_note_label = QLabel(
             f"{CACHE_NOTE}（只读；弱同名仅参考，默认隐藏）", self)
+        self.cache_note_label.setProperty("class", "MutedNote")
         self.cache_note_label.setWordWrap(True)
         lay.addWidget(self.cache_note_label)
 
@@ -125,7 +129,6 @@ class CrossDupPanel(QWidget):
             hdr.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
         lay.addWidget(self.tree, 1)
 
-        btns = QHBoxLayout()
         self.btn_scan = QPushButton("扫描候选", self)
         self.btn_scan.setToolTip(
             "只读检查在线已扫描曲库的状态库缓存，按 hash / 内容签名 / 声纹 / "
@@ -142,19 +145,30 @@ class CrossDupPanel(QWidget):
             "切库并移入该库的 _待清除/（不删除，可在该库撤销）")
         for b in (self.btn_scan, self.btn_cancel, self.btn_open_lib,
                   self.btn_detail, self.btn_quarantine):
-            btns.addWidget(b)
-        btns.addStretch(1)
+            b.setProperty("class", "toolbar")
+        row1 = QHBoxLayout()
+        row1.setSpacing(SPACE_XS)
+        for b in (self.btn_scan, self.btn_cancel, self.btn_open_lib,
+                  self.btn_detail):
+            row1.addWidget(b)
+        row1.addStretch(1)
+        lay.addLayout(row1)
+        row2 = QHBoxLayout()
+        row2.setSpacing(SPACE_XS)
+        row2.addWidget(self.btn_quarantine)
+        row2.addStretch(1)
         self.chk_weak = QCheckBox("显示弱同名候选（仅参考）", self)
         self.chk_weak.setToolTip(
             "弱同名只表示歌名/文件名相同，内容未经验证；默认隐藏，"
             "即使显示也不可处置")
-        btns.addWidget(self.chk_weak)
+        row2.addWidget(self.chk_weak)
         self.btn_close = None
         if with_close:
             self.btn_close = QPushButton("关闭", self)
+            self.btn_close.setProperty("class", "toolbar")
             self.btn_close.clicked.connect(self.close_requested.emit)
-            btns.addWidget(self.btn_close)
-        lay.addLayout(btns)
+            row2.addWidget(self.btn_close)
+        lay.addLayout(row2)
 
         self.btn_scan.clicked.connect(self.scan_requested.emit)
         self.btn_cancel.clicked.connect(self.cancel_scan_requested.emit)

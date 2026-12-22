@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""离屏渲染 Modern Dark 主题走查截图（P0，仅用于视觉验收）
+"""离屏渲染 Modern Dark 主题走查截图（P0 骨架 + P1 组件升级，仅用于视觉验收）
 
 产物（dev/）：
   m2_scan_screenshot.png             真实扫描结果 1440x900（兼容旧文件名）
   m2_scan_screenshot_1280x800.png    真实扫描结果 1280x800
-  p0_state_empty_1440x900.png        空态（未选文件夹）
+  p0_state_empty_1440x900.png        空态（未选文件夹，Inspector 空态）
   p0_state_loading_1440x900.png      加载态（扫描中：已完成/分析中/等待/DRM）
   p0_state_error_1440x900.png        错误态（损坏文件分析失败）
-  p0_workbench_1440x900.png          工作台窗口
+  p0_workbench_1440x900.png          工作台窗口（卡片化只读面板）
 
-仓库不含 samples/ 时，用内置 ffmpeg 在临时目录合成 5 个样本：
-真无损 / 有损转码（假无损）/ 疑似升频 / 损坏文件 / DRM 保护。
+仓库不含 samples/ 时，用内置 ffmpeg 在临时目录合成 6 个样本：
+真无损 / 有损转码（假无损）/ 疑似升频 / 损坏文件 / DRM 保护 / 假无损（24bit 低 DR）。
 仅走截图流程，不改业务逻辑。
 """
 
@@ -36,6 +36,8 @@ from core.ffmpeg_locator import find_ffmpeg  # noqa: E402
 from main import load_stylesheet  # noqa: E402
 from main_window import APP_NAME, ORG_NAME, MainWindow  # noqa: E402
 from models.result_item import (STATUS_DRM, ResultItem)  # noqa: E402
+from widgets.result_model import RESULT_ITEM_ROLE  # noqa: E402
+from widgets.result_style import verdict_for  # noqa: E402
 from widgets.workbench_window import WorkbenchWindow  # noqa: E402
 
 
@@ -75,6 +77,12 @@ def _synth_samples() -> tuple:
     (root / "04_雨下一整晚_损坏.flac").write_bytes(b"not-a-valid-flac " * 32)
     # DRM 保护：.m4p 扩展名识别
     (root / "05_加密单曲.m4p").write_bytes(b"\x00" * 64)
+    # 假无损：恒包络调频信号（96k/24bit，DR≈3.5dB）→ 24bit 但 DR 过低
+    fm = ("aevalsrc=0.95*sin(2*PI*440*t+5*sin(2*PI*3000*t)):"
+          "s=96000:d=6")
+    _ffmpeg(["-f", "lavfi", "-i", fm, "-c:a", "flac",
+             "-sample_fmt", "s32",
+             str(root / "06_半岛铁盒_假无损.flac")])
     return root, root
 
 
@@ -133,10 +141,12 @@ def _print_rows(win: MainWindow) -> None:
     for row in range(model.rowCount()):
         name = model.index(row, 0).data()
         status = model.index(row, 4).data()
+        item = model.index(row, 0).data(RESULT_ITEM_ROLE)
+        label, tone = verdict_for(item) if item is not None else ("—", "—")
         scol = model.index(row, 4).data(Qt.ItemDataRole.ForegroundRole)
         mark = model.index(row, 5).data()
         mcol = model.index(row, 5).data(Qt.ItemDataRole.ForegroundRole)
-        print(f"  行{row}: {name} | {status} "
+        print(f"  行{row}: {name} | {status} | 绘制徽章={label}({tone}) "
               f"色={scol.name() if scol else '-'} | 标记={mark!r} "
               f"色={mcol.name() if mcol else '-'}")
 
@@ -174,6 +184,7 @@ def main() -> int:
         # 1) 真实扫描结果：1440x900 + 1280x800
         win, results = _scan_folder(app, sample_dir)
         win.result_table.table.sortByColumn(1, Qt.SortOrder.DescendingOrder)
+        win.result_table.table.selectRow(0)
         _pump(app, 4, 0.1)
         print("扫描结果列表状态与颜色：")
         _print_rows(win)
@@ -210,6 +221,8 @@ def main() -> int:
             loading.on_file_started(normal_paths[1])
         loading.log_panel.log(
             f"扫描中：正在分析 {Path(normal_paths[1]).name if len(normal_paths) >= 2 else '—'}")
+        if normal_paths:
+            loading.result_table.select_path(normal_paths[0])
         _pump(app, 4, 0.08)
         print("加载态列表状态与颜色：")
         _print_rows(loading)
@@ -227,6 +240,8 @@ def main() -> int:
         # 4) 错误态：损坏文件全失败的真实扫描
         tmp_error = _synth_error_only()
         err_win, _ = _scan_folder(app, tmp_error)
+        err_win.result_table.table.selectRow(0)
+        _pump(app, 3, 0.08)
         print("错误态列表状态与颜色：")
         _print_rows(err_win)
         _save(err_win, out_dir / "p0_state_error_1440x900.png")

@@ -49,6 +49,15 @@ SEM_BAD = "#F87171"     # 异常（对卡片 6.7:1）
 SEM_INFO = "#4C8EFF"
 WARN_SOFT_BG = "#2A2414"
 WARN_SOFT_BORDER = "#5B4A1F"
+# P1：Badge / 语义轻底色（表面混合色，文字仍用上面的语义色）
+SEM_OK_SOFT_BG = "#14312A"
+SEM_OK_SOFT_BORDER = "#1F5747"
+SEM_BAD_SOFT_BG = "#331C20"
+SEM_BAD_SOFT_BORDER = "#5C2C31"
+SEM_WARN_SOFT_BG = "#322A15"
+SEM_WARN_SOFT_BORDER = "#60501F"
+SEM_INFO_SOFT_BG = "#15243D"
+SEM_INFO_SOFT_BORDER = "#284575"
 
 # ---- 频谱绘制 ----
 SPECTRUM_BG = "#0D0F13"
@@ -127,6 +136,14 @@ TOKENS = {
     "sem_info": SEM_INFO,
     "warn_soft_bg": WARN_SOFT_BG,
     "warn_soft_border": WARN_SOFT_BORDER,
+    "sem_ok_soft_bg": SEM_OK_SOFT_BG,
+    "sem_ok_soft_border": SEM_OK_SOFT_BORDER,
+    "sem_bad_soft_bg": SEM_BAD_SOFT_BG,
+    "sem_bad_soft_border": SEM_BAD_SOFT_BORDER,
+    "sem_warn_soft_bg": SEM_WARN_SOFT_BG,
+    "sem_warn_soft_border": SEM_WARN_SOFT_BORDER,
+    "sem_info_soft_bg": SEM_INFO_SOFT_BG,
+    "sem_info_soft_border": SEM_INFO_SOFT_BORDER,
     "spectrum_bg": SPECTRUM_BG,
     "spectrum_curve": SPECTRUM_CURVE,
     "spectrum_curve2": SPECTRUM_CURVE2,

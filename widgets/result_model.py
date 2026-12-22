@@ -36,6 +36,7 @@ PATH_ROLE = Qt.ItemDataRole.UserRole + 1      # 完整路径（对外契约保�
 KIND_ROLE = Qt.ItemDataRole.UserRole + 2      # 状态种类：StatusKind
 RESULT_ITEM_ROLE = Qt.ItemDataRole.UserRole + 3   # data() 直接吐 ResultItem
 MARK_ROLE = Qt.ItemDataRole.UserRole + 4      # 批 1：该行的标记列表（proxy 筛选用）
+SPECTRUM_ROLE = Qt.ItemDataRole.UserRole + 5  # P1：解码后的频谱概要（model 侧缓存）
 
 MARK_COL = 5
 _SEVERITY_RANK = {"high": 3, "medium": 2, "low": 1}
@@ -105,6 +106,9 @@ class ResultTableModel(QAbstractTableModel):
         self._rows: list[ResultItem] = []
         self._row_by_path: dict[str, int] = {}
         self._marks_by_path: dict[str, list] = {}   # 批 1：路径 → 标记行
+        # P1：路径 → (原始 bytes 的 id, 解码后的频谱数组或 None)
+        # delegate 每次绘制只读缓存，不重复解码 / 不做 I/O。
+        self._spectrum_cache: dict[str, tuple[int, object]] = {}
 
     # ---------------- Qt 基础 ----------------
     def rowCount(self, parent=QModelIndex()):
@@ -132,6 +136,8 @@ class ResultTableModel(QAbstractTableModel):
             return item
         if role == MARK_ROLE and col == MARK_COL:
             return self._marks_by_path.get(item.filepath, [])
+        if role == SPECTRUM_ROLE and col == 0:
+            return self.spectrum_of(item)
         if role == Qt.ItemDataRole.DisplayRole:
             if col == 0:
                 return item.filename
@@ -202,10 +208,34 @@ class ResultTableModel(QAbstractTableModel):
             return None
         return None
 
+    # ---------------- 频谱缓存（P1 delegate 用） ----------------
+    def spectrum_of(self, item: ResultItem):
+        """返回该行已解码的频谱数组；旧结果无 spectrum 时返回 None。
+
+        缓存键使用文件路径 + 原始 bytes 对象身份；update_by_path 会主动失效。
+        """
+        raw = ((item.detail or {}).get('spectrum')
+               if item is not None else None)
+        if not raw:
+            return None
+        key = item.filepath or f"item:{id(item)}"
+        raw_id = id(raw)
+        hit = self._spectrum_cache.get(key)
+        if hit is not None and hit[0] == raw_id:
+            return hit[1]
+        try:
+            from core.analyzer import decode_spectrum_summary
+            points = decode_spectrum_summary(raw)
+        except Exception:
+            points = None
+        self._spectrum_cache[key] = (raw_id, points)
+        return points
+
     # ---------------- 数据操作（ResultTable 外壳调用） ----------------
     def reset_rows(self, items: list) -> None:
         self.beginResetModel()
         self._rows = list(items)
+        self._spectrum_cache.clear()
         self._reindex()
         self.endResetModel()
 
@@ -245,6 +275,7 @@ class ResultTableModel(QAbstractTableModel):
                 return False
         self._rows[idx] = item
         self._row_by_path[filepath] = idx
+        self._spectrum_cache.pop(filepath, None)
         self.dataChanged.emit(self.index(idx, 0),
                               self.index(idx, len(COLUMNS) - 1))
         return True
@@ -265,6 +296,8 @@ class ResultTableModel(QAbstractTableModel):
                 return False
         self._row_by_path.pop(old_path, None)
         self._row_by_path[new_path] = idx
+        self._spectrum_cache.pop(old_path, None)
+        self._spectrum_cache.pop(new_path, None)
         self.dataChanged.emit(self.index(idx, 0),
                               self.index(idx, len(COLUMNS) - 1))
         return True
@@ -273,6 +306,7 @@ class ResultTableModel(QAbstractTableModel):
         targets = set(paths)
         idxs = [i for i, r in enumerate(self._rows) if r.filepath in targets]
         for offset, i in enumerate(sorted(idxs, reverse=True)):
+            self._spectrum_cache.pop(self._rows[i].filepath, None)
             self.beginRemoveRows(QModelIndex(), i, i)
             del self._rows[i]
             self.endRemoveRows()

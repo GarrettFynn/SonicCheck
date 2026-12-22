@@ -13,15 +13,17 @@ begin_update/end_update 保留为空操作（model 原生高效），v2.1 删除
 import os
 from pathlib import Path
 
-from PyQt6.QtCore import QItemSelectionModel, QTimer, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QItemSelectionModel, QTimer, Qt, pyqtSignal
 from PyQt6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout,
                              QHeaderView, QLabel, QLineEdit, QPushButton,
-                             QTableView, QVBoxLayout, QWidget)
+                             QSplitter, QTableView, QVBoxLayout, QWidget)
 
 from models.result_item import ResultItem
+from widgets.result_delegate import ResultItemDelegate
 from widgets.result_model import (COLUMNS, KIND_ROLE, PATH_ROLE, RESULT_ITEM_ROLE,
                                   ResultProxyModel, ResultTableModel, StatusKind)
 from widgets.theme import SPACE_MD, SPACE_SM, SPACE_XS
+from widgets.ui_kit.empty_state import EmptyState
 
 FILTER_ALL = "全部"
 FILTER_TRUE = "只看真无损"
@@ -174,14 +176,27 @@ class ResultTable(QWidget):
         self.proxy = ResultProxyModel(self)
         self.proxy.setSourceModel(self.model)
         self.table = QTableView(self)
+        self.table.setObjectName("ResultTableView")
+        self.table.setProperty("class", "resultTable")
         self.table.setModel(self.proxy)
+        self.table.setShowGrid(False)
+        self.table.setWordWrap(False)
+        self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(
+            ResultItemDelegate.ROW_HEIGHT)
+        self.table.verticalHeader().setMinimumSectionSize(
+            ResultItemDelegate.ROW_HEIGHT)
+        self.table.horizontalHeader().setFixedHeight(36)
+        self.table.setMouseTracking(True)
+        self.table.viewport().setMouseTracking(True)
+        self.delegate = ResultItemDelegate(self.table)
+        self.table.setItemDelegate(self.delegate)
         self.table.horizontalHeader().setSectionResizeMode(
             0, QHeaderView.ResizeMode.Stretch)
         for col in range(1, len(COLUMNS)):
             self.table.horizontalHeader().setSectionResizeMode(
                 col, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.verticalHeader().setVisible(False)
-        self.table.setAlternatingRowColors(True)
+        self.table.setAlternatingRowColors(False)
         self.table.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableView.SelectionMode.ExtendedSelection)
         self.table.setEditTriggers(QTableView.EditTrigger.NoEditTriggers)
@@ -198,10 +213,86 @@ class ResultTable(QWidget):
         self.table.setContextMenuPolicy(
             Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._on_context_menu)
-        lay.addWidget(self.table, 1)
+        self.table.viewport().installEventFilter(self)
+
+        # P1：表格 + 右侧 Inspector 用可拖分栏，工具栏仍占满整行
+        self.splitter = QSplitter(Qt.Orientation.Horizontal, self)
+        self.splitter.setObjectName("ResultSplitter")
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.addWidget(self.table)
+        self.splitter.setStretchFactor(0, 1)
+        self._side_panel = None
+        lay.addWidget(self.splitter, 1)
+
+        # 空态 / 无匹配覆盖层（不占行、不创建 per-row widget）
+        self.empty_state = EmptyState(
+            "还没有曲目",
+            "选择或拖入一个音乐文件夹，扫描结果会显示在这里。",
+            "wave", self.table.viewport())
+        self.empty_state.setAttribute(
+            Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.empty_state.hide()
 
         self.combo_filter.currentTextChanged.connect(self.apply_filter)
         self.table.doubleClicked.connect(self._on_double_clicked)
+        # 空态只关心「有无行」的翻转：不逐行挂 rowsInserted/rowsRemoved，
+        # 否则 2 万行插入会触发 2 万次 Python 回调拖慢基准。
+        self.model.modelReset.connect(self._sync_empty_overlay)
+        self._sync_empty_overlay()
+
+    # ---------------- 右侧 Inspector（P1 只读） ----------------
+    def set_side_panel(self, widget, width: int = 260) -> None:
+        """把只读 Inspector 放在结果表右侧；不改变表格 API 与信号。"""
+        if widget is None:
+            return
+        self._side_panel = widget
+        self.splitter.addWidget(widget)
+        self.splitter.setStretchFactor(0, 1)
+        self.splitter.setStretchFactor(1, 0)
+        total = max(self.width(), 720)
+        side = int(width)
+        self.splitter.setSizes([max(360, total - side), side])
+
+    def eventFilter(self, obj, event) -> bool:
+        """结果表行 hover 状态 + 空态覆盖层几何（不触碰业务状态）"""
+        if obj is self.table.viewport():
+            et = event.type()
+            if et == QEvent.Type.MouseMove:
+                try:
+                    pos = event.position().toPoint()
+                except AttributeError:  # pragma: no cover - 旧 Qt 兜底
+                    pos = event.pos()
+                idx = self.table.indexAt(pos)
+                self.delegate.set_hover_row(idx.row() if idx.isValid() else -1)
+            elif et == QEvent.Type.Leave:
+                self.delegate.set_hover_row(-1)
+            elif et == QEvent.Type.Resize:
+                self._sync_empty_overlay()
+        return super().eventFilter(obj, event)
+
+    def _sync_empty_overlay(self, *_args) -> None:
+        if not hasattr(self, "empty_state"):
+            return
+        # 有行时不做几何/文案更新：插入 2 万行会逐行触发 rowsInserted，
+        # 避免在热路径上反复 setGeometry/show 拖慢结果表刷新。
+        if self.proxy.rowCount() > 0:
+            if self.empty_state.isVisible():
+                self.empty_state.hide()
+            return
+        viewport = self.table.viewport()
+        self.empty_state.setGeometry(viewport.rect())
+        filtered = (self.combo_filter.currentText() != "全部"
+                    or bool(self.edit_search.text().strip()))
+        if filtered:
+            self.empty_state.set_state(
+                "没有匹配的曲目", "调整筛选条件或搜索关键词后再试。", "search")
+        else:
+            self.empty_state.set_state(
+                "还没有曲目",
+                "选择或拖入一个音乐文件夹，扫描结果会显示在这里。", "wave")
+        if not self.empty_state.isVisible():
+            self.empty_state.show()
+        self.empty_state.raise_()
 
     def _build_ai_menu(self):
         """AI 助手下拉菜单（批 2 + v2.3.0 E 三项加餐 + v3.0-4 视觉能力）"""
@@ -299,6 +390,8 @@ class ResultTable(QWidget):
     def add_row(self, item: ResultItem) -> None:
         """新增一行（M2 起由扫描结果驱动）"""
         self.model.append_row(item)
+        if self.model.rowCount() == 1:
+            self._sync_empty_overlay()
 
     def update_row_by_path(self, filepath: str, item: ResultItem) -> bool:
         """按完整路径定位并整行更新（M2 扫描回填用）"""
@@ -344,6 +437,7 @@ class ResultTable(QWidget):
     def remove_rows_by_paths(self, paths: list) -> None:
         """按路径删除行（安全模式去重=索引清除时用）"""
         self.model.remove_by_paths(paths)
+        self._sync_empty_overlay()
 
     def _item_of(self, path: str) -> ResultItem | None:
         """按路径取 ResultItem（右键菜单读取标签用）"""
@@ -390,6 +484,7 @@ class ResultTable(QWidget):
         self.proxy.set_kind_filter(_KIND_BY_FILTER.get(text))
         self.proxy.set_only_pending(text == FILTER_PENDING)
         self.proxy.set_search_text(self.edit_search.text())
+        self._sync_empty_overlay()
 
     def select_path(self, abs_path: str) -> bool:
         """按绝对路径选中并滚动到对应行（v2.4-2 驾驶舱查歌定位）。

@@ -54,6 +54,8 @@ class ReceiptPanel(QWidget):
     def __init__(self, library_name: str = "", root_path: str = "",
                  parent=None, with_close: bool = False):
         super().__init__(parent)
+        self.setProperty("class", "CardPanel")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self._library_name = str(library_name or "")
         self._root_path = str(root_path or "")
         self._batches: list = []
@@ -61,10 +63,12 @@ class ReceiptPanel(QWidget):
         self._current_batch = None
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setContentsMargins(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD)
         lay.setSpacing(SPACE_SM)
 
         self.lbl_header = QLabel(self)
+        self.lbl_header.setProperty("class", "PanelSummary")
+        self.lbl_header.setWordWrap(True)
         self.lbl_header.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse)
         lay.addWidget(self.lbl_header)
@@ -113,6 +117,8 @@ class ReceiptPanel(QWidget):
         dlay.setContentsMargins(0, SPACE_XS, 0, 0)
         self.lbl_detail = QLabel("明细（勾选可撤销条目；不勾选=整批）",
                                  detail_box)
+        self.lbl_detail.setProperty("class", "MutedNote")
+        self.lbl_detail.setWordWrap(True)
         dlay.addWidget(self.lbl_detail)
         self.detail_table = QTableWidget(0, len(DETAIL_COLUMNS), detail_box)
         self.detail_table.setHorizontalHeaderLabels(DETAIL_COLUMNS)
@@ -143,6 +149,8 @@ class ReceiptPanel(QWidget):
         self.btn_export = QPushButton("导出回执…", self)
         self.btn_export.setToolTip("导出当前批次的回执（.md / .csv / .html）")
         self.btn_refresh = QPushButton("刷新", self)
+        for b in (self.btn_undo, self.btn_export, self.btn_refresh):
+            b.setProperty("class", "toolbar")
         bar.addWidget(self.btn_undo)
         bar.addWidget(self.btn_export)
         bar.addStretch(1)
@@ -150,6 +158,7 @@ class ReceiptPanel(QWidget):
         self.btn_close = None
         if with_close:
             self.btn_close = QPushButton("关闭", self)
+            self.btn_close.setProperty("class", "toolbar")
             self.btn_close.clicked.connect(self.close_requested.emit)
             bar.addWidget(self.btn_close)
         lay.addLayout(bar)

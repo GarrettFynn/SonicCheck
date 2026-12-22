@@ -143,13 +143,15 @@ class WorkbenchWindow(QMainWindow):
         self.splitter.setStretchFactor(0, 0)
         self.splitter.setStretchFactor(1, 1)
         self.splitter.setStretchFactor(2, 0)
-        self.splitter.setSizes([340, 720, 230])
+        self.splitter.setSizes([560, 620, 230])
         root.addWidget(self.splitter, 1)
 
         self.setCentralWidget(central)
 
     def _build_overview_tab(self) -> QWidget:
         tab = QWidget(self)
+        tab.setProperty("class", "CardPanel")
+        tab.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         lay = QVBoxLayout(tab)
         lay.setContentsMargins(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD)
         lay.setSpacing(SPACE_SM)
