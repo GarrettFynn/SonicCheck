@@ -713,6 +713,14 @@ class FileOpsController(QObject):
         self._sentinel_timer = QTimer(self)
         self._sentinel_timer.setInterval(5 * 60 * 1000)
         self._sentinel_timer.timeout.connect(self._sentinel_tick)
+        # v3.0.2（批 10 v3.0-2）：非模态工作台窗口与后台任务状态
+        self._workbench = None
+        self._workbench_alive = {"open": True}
+        self._workbench_ai_state = {"workers": [], "cancel": None}
+        self._workbench_dup_state = {
+            "workers": [], "cancel": None, "running": False, "alive": True}
+        if hasattr(mw, "folder_changed"):
+            mw.folder_changed.connect(self._on_workbench_folder_changed)
 
     # ---------------- 变更记账（v2.1 批 0） ----------------
     def _begin(self, db, kind: str) -> int:
@@ -978,20 +986,7 @@ class FileOpsController(QObject):
             refresh_rows()
 
         def on_search(query):
-            q = (query or "").strip()
-            if not q:
-                dlg.set_search_results({})
-                return
-            try:
-                res = query_across_libraries(
-                    q, extra_roots=[cur] if cur else [])
-            except Exception as exc:
-                mw.log_panel.log_error(f"跨库查歌失败：{exc}")
-                dlg.set_search_results({})
-                return
-            dlg.set_search_results(res)
-            mw.log_panel.log(
-                f"跨库查歌「{q}」：命中 {len(res.get('results', []))} 首")
+            self._execute_cross_search(dlg, query, cur)
 
         pending = {}
         alive = {"open": True}
@@ -1019,6 +1014,334 @@ class FileOpsController(QObject):
         cancel_workers()
         if pending:
             self._apply_cockpit_request(dict(pending))
+
+    # ---------------- 非模态工作台（v3.0.0 批 10 v3.0-2） ----------------
+    def _execute_cross_search(self, target, query: str, cur: str) -> None:
+        """跨库查歌（Ctrl 共享：驾驶舱 / 工作台都走同一只读查询）。"""
+        mw = self.mw
+        q = str(query or "").strip()
+        if not q:
+            target.set_search_results({})
+            return
+        try:
+            res = query_across_libraries(
+                q, extra_roots=[cur] if cur else [])
+        except Exception as exc:
+            mw.log_panel.log_error(f"跨库查歌失败：{exc}")
+            target.set_search_results({})
+            return
+        target.set_search_results(res)
+        mw.log_panel.log(
+            f"跨库查歌「{q}」：命中 {len(res.get('results', []))} 首")
+
+    def on_workbench(self) -> None:
+        """打开/激活非模态工作台（已打开则复用并刷新，不重复创建）。"""
+        from widgets.workbench_window import WorkbenchWindow
+        mw = self.mw
+        wb = self._workbench
+        if wb is None:
+            wb = WorkbenchWindow(mw)
+            self._workbench = wb
+            wb.refresh_requested.connect(self._workbench_refresh)
+            wb.open_root_requested.connect(self._workbench_open_root)
+            wb.open_pending_requested.connect(self._workbench_open_pending)
+            wb.open_track_requested.connect(self._workbench_open_track)
+            wb.register_requested.connect(self._workbench_register)
+            wb.remove_requested.connect(self._workbench_remove)
+            wb.search_requested.connect(self._workbench_search)
+            wb.ai_query_requested.connect(self._workbench_ai_query)
+            wb.cross_dup_scan_requested.connect(
+                self._workbench_cross_dup_scan)
+            wb.cross_dup_cancel_requested.connect(
+                self._workbench_cross_dup_cancel)
+            wb.cross_dup_open_library_requested.connect(
+                self._workbench_open_root)
+            wb.cross_dup_quarantine_requested.connect(
+                self._workbench_quarantine)
+            wb.receipts_undo_requested.connect(
+                self._workbench_receipts_undo)
+            wb.receipts_export_requested.connect(
+                self._workbench_receipts_export)
+            wb.receipts_refresh_requested.connect(
+                self._workbench_refresh_receipts)
+            wb.pending_queue_requested.connect(self._workbench_open_marks)
+            wb.ai_suggestions_requested.connect(
+                self._workbench_open_ai_suggestions)
+            wb.closed.connect(self._workbench_on_closed)
+        self._workbench_alive["open"] = True
+        wb.show()
+        wb.raise_()
+        wb.activateWindow()
+        self._workbench_refresh()
+
+    def _workbench_refresh(self) -> None:
+        """重读工作台只读面板与右侧摘要；不改文件、不主动建状态库。"""
+        wb = self._workbench
+        if wb is None:
+            return
+        mw = self.mw
+        cur = str(mw._current_folder or "")
+        try:
+            rows = collect_cockpit(
+                extra_roots=[cur] if cur else [], current_root=cur)
+        except Exception as exc:
+            mw.log_panel.log_error(f"工作台读取曲库健康卡失败：{exc}")
+            rows = []
+        wb.set_health_rows(rows)
+        wb.set_current_library(cur)
+        db = self._cross_query_cache_db(cur)
+        pending_count = None
+        ai_count = None
+        ai_ready = bool(getattr(load_ai(), "ready", False))
+        if db is not None:
+            try:
+                pending_count = db.count_marks("pending")
+            except sqlite3.Error:
+                pending_count = None
+            try:
+                ai_count = db.count_ai_cache("dupkeep")
+            except sqlite3.Error:
+                ai_count = None
+        wb.set_summary(
+            wb.health_panel.summary_label.text(),
+            pending_count, ai_count, ai_ready)
+        wb.set_receipts_context(Path(cur).name if cur else "", cur)
+        self._workbench_refresh_receipts(silent=True)
+
+    def _workbench_refresh_receipts(self, silent: bool = False) -> None:
+        """刷新整理记录面板（只读现有健康状态库；不新建库）。"""
+        wb = self._workbench
+        if wb is None:
+            return
+        mw = self.mw
+        cur = str(mw._current_folder or "")
+        wb.set_receipts_context(Path(cur).name if cur else "", cur)
+        db = self._cross_query_cache_db(cur)
+        if db is None:
+            wb.set_receipts([])
+            return
+        try:
+            batches = receipt_ops.list_receipt_batches(db, limit=200)
+        except Exception as exc:
+            if not silent:
+                mw.log_panel.log_error(f"读取整理记录失败: {exc}")
+            batches = []
+        wb.set_receipts(batches)
+
+    def _on_workbench_folder_changed(self, _root: str) -> None:
+        """主窗口切库后刷新工作台（工作台隐藏时也同步，避免旧数据）。"""
+        if self._workbench is not None:
+            self._workbench_refresh()
+
+    def _workbench_open_root(self, root: str) -> None:
+        if not root:
+            return
+        self._apply_cockpit_request({"kind": "open_root", "root": str(root)})
+        if self._workbench is not None:
+            self._workbench_refresh()
+
+    def _workbench_open_pending(self, root: str) -> None:
+        if not root:
+            return
+        self._apply_cockpit_request(
+            {"kind": "open_pending", "root": str(root)})
+        if self._workbench is not None:
+            self._workbench_refresh()
+
+    def _workbench_open_track(self, root: str, rel_path: str) -> None:
+        if not root or not rel_path:
+            return
+        self._apply_cockpit_request(
+            {"kind": "open_track", "root": str(root),
+             "rel_path": str(rel_path)})
+
+    def _workbench_register(self) -> None:
+        mw = self.mw
+        cur = str(mw._current_folder or "")
+        if not cur:
+            QMessageBox.information(
+                self._workbench or mw, "登记曲库",
+                "请先在主窗口选择曲库文件夹")
+            return
+        ok, note = register_library(cur)
+        if ok:
+            mw.log_panel.log(note)
+        else:
+            mw.log_panel.log_error(f"登记曲库失败：{note}")
+        self._workbench_refresh()
+
+    def _workbench_remove(self, root: str) -> None:
+        if not root:
+            return
+        mw = self.mw
+        ans = QMessageBox.question(
+            self._workbench or mw, "移除曲库",
+            f"从工作台移除登记？\n{root}\n\n"
+            "仅移除登记，不会删除任何音频或状态库文件。",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No)
+        if ans != QMessageBox.StandardButton.Yes:
+            return
+        if unregister_library(root):
+            mw.log_panel.log(f"已从工作台移除登记：{root}")
+        self._workbench_refresh()
+
+    def _workbench_search(self, query: str) -> None:
+        wb = self._workbench
+        if wb is None:
+            return
+        self._execute_cross_search(
+            wb, query, str(self.mw._current_folder or ""))
+
+    def _workbench_ai_query(self, query: str) -> None:
+        wb = self._workbench
+        if wb is None:
+            return
+        self._cockpit_ai_query(
+            wb, query, str(self.mw._current_folder or ""),
+            self._workbench_alive, self._workbench_ai_state)
+
+    def _workbench_cross_dup_scan(self) -> None:
+        wb = self._workbench
+        if wb is None:
+            return
+        self._begin_cross_dup_scan(
+            str(self.mw._current_folder or ""), self._workbench_dup_state,
+            wb.set_cross_dup_scanning, wb.set_cross_dup_notice,
+            wb.set_cross_dup_results)
+
+    def _workbench_cross_dup_cancel(self) -> None:
+        self._cancel_cross_dup_scan(self._workbench_dup_state)
+
+    def _workbench_quarantine(self, members: list) -> None:
+        if self._workbench is None:
+            return
+        self._apply_cross_dup_quarantine(list(members or []))
+        if self._workbench is not None:
+            self._workbench_refresh()
+
+    def _workbench_receipts_export(self, batch_id: int, path: str) -> None:
+        wb = self._workbench
+        if wb is None:
+            return
+        db = self._cross_query_cache_db(
+            str(self.mw._current_folder or ""))
+        if db is None:
+            self.mw.log_panel.log("曲库状态库不可用，无法导出回执")
+            return
+        self._export_receipt_to(wb, db, batch_id, path)
+
+    def _workbench_receipts_undo(self, batch_id: int,
+                                 entry_ids: list) -> None:
+        wb = self._workbench
+        if wb is None:
+            return
+        mw = self.mw
+        db = self._cross_query_cache_db(
+            str(mw._current_folder or ""))
+        if db is None:
+            mw.log_panel.log("曲库状态库不可用，无法撤销整理记录")
+            return
+
+        def refresh_marks() -> None:
+            try:
+                mw.result_table.set_marks(enrich(db, db.list_marks()))
+            except Exception:
+                pass
+            mw._refresh_restore_enabled()
+
+        self._apply_receipt_undo(
+            wb, db, batch_id, list(entry_ids or []),
+            self._workbench_refresh, refresh_marks)
+
+    def _workbench_open_marks(self) -> None:
+        self.on_marks()
+        if self._workbench is not None:
+            self._workbench_refresh()
+
+    def _workbench_open_ai_suggestions(self) -> None:
+        self.on_ai("dupkeep")
+        if self._workbench is not None:
+            self._workbench_refresh()
+
+    def _cancel_workbench_workers(self) -> None:
+        self._workbench_alive["open"] = False
+        ev = self._workbench_ai_state.get("cancel")
+        if ev is not None:
+            ev.set()
+        ev2 = self._workbench_dup_state.get("cancel")
+        if self._workbench_dup_state.get("running") and ev2 is not None:
+            ev2.set()
+
+    def _workbench_on_closed(self) -> None:
+        """工作台窗口被关闭（隐藏）时取消在途只读任务；主窗口不受影响。"""
+        self._cancel_workbench_workers()
+
+    def close_workbench(self) -> None:
+        """主窗口退出时关闭工作台并取消后台任务。"""
+        wb = self._workbench
+        if wb is None:
+            return
+        self._cancel_workbench_workers()
+        wb.close()
+
+    def _begin_cross_dup_scan(self, cur: str, state: dict,
+                              set_scanning, set_notice, set_results) -> None:
+        """跨库查重后台只读扫描（驾驶舱/工作台共享，不写库不改文件）。"""
+        mw = self.mw
+        if state.get("running"):
+            return
+        if (getattr(mw._scan_manager, "is_running", False)
+                or getattr(mw.scan, "_enumerating", False)):
+            set_notice("扫描进行中，请稍后再试（只读，未改动任何文件）")
+            mw.log_panel.log("扫描中，已拒绝跨库查重")
+            return
+        cancel = threading.Event()
+        state["cancel"] = cancel
+        state["running"] = True
+        set_scanning(True)
+        worker = _CrossDupWorker(
+            extra_roots=[cur] if cur else [], cancel=cancel)
+
+        def done(groups, meta) -> None:
+            if not state.get("alive"):
+                return
+            state["running"] = False
+            set_scanning(False)
+            if not isinstance(meta, dict):
+                set_notice("跨库查重失败：返回结果无效")
+                return
+            if meta.get("error"):
+                msg = f"跨库查重失败：{meta['error']}"
+                set_notice(msg + "（未改动任何文件）")
+                mw.log_panel.log_error(msg)
+                return
+            if meta.get("cancelled"):
+                set_notice("扫描已取消（未改动任何文件）")
+                mw.log_panel.log("跨库查重扫描已取消")
+                return
+            set_results(groups, meta)
+            gl = list(groups or [])
+            high = sum(1 for g in gl if not getattr(g, "weak", False))
+            weak = len(gl) - high
+            mw.log_panel.log(
+                f"跨库查重：高置信 {high} 组、弱同名 {weak} 组"
+                f"（默认隐藏）；已扫描 {len(meta.get('online') or [])} "
+                f"个在线库 / {int(meta.get('tracks') or 0)} 首；"
+                f"离线 {len(meta.get('offline') or [])}；未扫描 "
+                f"{len(meta.get('unscanned') or [])}；读取失败 "
+                f"{len(meta.get('errors') or [])}；"
+                "证据基于上次扫描缓存，只读未改动任何文件")
+
+        worker.signals.done.connect(done)
+        state["workers"].append(worker)
+        QThreadPool.globalInstance().start(worker)
+
+    def _cancel_cross_dup_scan(self, state: dict) -> None:
+        ev = state.get("cancel")
+        if state.get("running") and ev is not None:
+            ev.set()
+            self.mw.log_panel.log("正在取消跨库查重扫描…")
 
     def _cross_query_cache_db(self, cur: str):
         """跨库查询的 AI 翻译缓存库：仅复用当前已存在且健康的状态库。
@@ -1315,59 +1638,11 @@ class FileOpsController(QObject):
                 ev.set()
 
         def on_scan():
-            if state.get("running"):
-                return
-            if (getattr(mw._scan_manager, "is_running", False)
-                    or getattr(mw.scan, "_enumerating", False)):
-                dlg.set_notice("扫描进行中，请稍后再试（只读，未改动任何文件）")
-                mw.log_panel.log("扫描中，已拒绝跨库查重")
-                return
-            cancel = threading.Event()
-            state["cancel"] = cancel
-            state["running"] = True
-            dlg.set_scanning(True)
-            worker = _CrossDupWorker(
-                extra_roots=[cur] if cur else [], cancel=cancel)
-
-            def done(groups, meta) -> None:
-                if not state.get("alive"):
-                    return
-                state["running"] = False
-                dlg.set_scanning(False)
-                if not isinstance(meta, dict):
-                    dlg.set_notice("跨库查重失败：返回结果无效")
-                    return
-                if meta.get("error"):
-                    msg = f"跨库查重失败：{meta['error']}"
-                    dlg.set_notice(msg + "（未改动任何文件）")
-                    mw.log_panel.log_error(msg)
-                    return
-                if meta.get("cancelled"):
-                    dlg.set_notice("扫描已取消（未改动任何文件）")
-                    mw.log_panel.log("跨库查重扫描已取消")
-                    return
-                dlg.set_results(groups, meta)
-                gl = list(groups or [])
-                high = sum(1 for g in gl if not getattr(g, "weak", False))
-                weak = len(gl) - high
-                mw.log_panel.log(
-                    f"跨库查重：高置信 {high} 组、弱同名 {weak} 组"
-                    f"（默认隐藏）；已扫描 {len(meta.get('online') or [])} "
-                    f"个在线库 / {int(meta.get('tracks') or 0)} 首；"
-                    f"离线 {len(meta.get('offline') or [])}；未扫描 "
-                    f"{len(meta.get('unscanned') or [])}；读取失败 "
-                    f"{len(meta.get('errors') or [])}；"
-                    "证据基于上次扫描缓存，只读未改动任何文件")
-
-            worker.signals.done.connect(done)
-            state["workers"].append(worker)
-            QThreadPool.globalInstance().start(worker)
+            self._begin_cross_dup_scan(
+                cur, state, dlg.set_scanning, dlg.set_notice, dlg.set_results)
 
         def on_cancel():
-            ev = state.get("cancel")
-            if state.get("running") and ev is not None:
-                ev.set()
-                mw.log_panel.log("正在取消跨库查重扫描…")
+            self._cancel_cross_dup_scan(state)
 
         def on_open_library(root):
             if not root:
@@ -2454,6 +2729,101 @@ class FileOpsController(QObject):
         mw.log_panel.log(f"变更报告已导出（{rows} 条）: {real_path}")
 
     # ---------------- 整理记录 / 回执中心（v2.6.0） ----------------
+    def _export_receipt_to(self, parent, db, batch_id: int,
+                           path: str) -> None:
+        """导出回执（回执中心对话框与工作台共享）。"""
+        mw = self.mw
+        try:
+            real = receipt_ops.export_receipt(db, batch_id, path)
+        except Exception as exc:
+            mw.log_panel.log_error(f"回执导出失败: {exc}")
+            QMessageBox.warning(parent, "导出失败",
+                                f"回执导出失败：{exc}")
+            return
+        mw.log_panel.log(f"回执已导出: {real}")
+
+    def _apply_receipt_undo(self, parent, db, batch_id: int,
+                            entry_ids, refresh_cb, refresh_marks_cb) -> None:
+        """撤销回执批次条目（对话框与工作台共享；所有写操作走 receipt_ops）。"""
+        mw = self.mw
+        selected = list(entry_ids or [])
+        try:
+            jplan, dplan, skipped = (
+                receipt_ops.build_receipt_undo_plan(
+                    db, batch_id, selected or None))
+        except Exception as exc:
+            mw.log_panel.log_error(f"生成撤销计划失败: {exc}")
+            QMessageBox.warning(parent, "撤销失败",
+                                f"生成撤销计划失败：{exc}")
+            return
+        if not jplan and not dplan:
+            reasons = []
+            for s in skipped:
+                r = str(s.get("reason") or "").strip()
+                if r and r not in reasons:
+                    reasons.append(r)
+            text = f"批次 #{batch_id} 当前没有可自动撤销的条目"
+            if reasons:
+                text += "：" + "；".join(reasons[:3])
+            mw.log_panel.log(text)
+            QMessageBox.information(parent, "无可撤销条目", text)
+            refresh_cb()
+            return
+        total = len(jplan) + len(dplan)
+        scope = (f"所选 {total} 项" if selected
+                 else f"整批 {total} 项")
+        lines = [
+            f"将撤销批次 #{batch_id} 的{scope}"
+            f"（文件 {len(jplan)} 条、决定 {len(dplan)} 条）。",
+            "文件条目会把文件移回原位置；决定条目按当前状态校验后回退；",
+            "原位置被占用、文件已变动或状态已改变等条目会自动跳过——"
+            "绝不覆盖。",
+            "撤销本身也会记入整理记录，可再次撤销（= 重做）。",
+        ]
+        if skipped:
+            reasons = []
+            for s in skipped:
+                r = str(s.get("reason") or "").strip()
+                if r and r not in reasons:
+                    reasons.append(r)
+            lines.append(f"另有 {len(skipped)} 项将被跳过："
+                         + "；".join(reasons[:3]))
+        ans = QMessageBox.question(
+            parent, "确认撤销", "\n".join(lines),
+            QMessageBox.StandardButton.Yes
+            | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No)
+        if ans != QMessageBox.StandardButton.Yes:
+            return
+        original = db.get_batch(batch_id) or {
+            "id": batch_id, "kind": ""}
+        try:
+            ok, fail, skipped2, undo_batch_id = (
+                receipt_ops.execute_receipt_undo(
+                    db, batch_id, selected or None))
+        except Exception as exc:
+            mw.log_panel.log_error(f"撤销失败: {exc}")
+            QMessageBox.warning(parent, "撤销失败", f"撤销失败：{exc}")
+            refresh_cb()
+            return
+        selected_journal_ids = None
+        if selected:
+            selected_journal_ids = [
+                int(eid) for src, eid in selected
+                if str(src) == "journal"]
+        if undo_batch_id:
+            self._finish_undo_side_effects(
+                db, original, undo_batch_id, selected_journal_ids)
+        refresh_marks_cb()
+        for s in skipped2:
+            target = s.get("target") or f"条目 #{s.get('entry_id')}"
+            mw.log_panel.log(
+                f"撤销跳过: {target} ← {s.get('reason', '')}")
+        mw.log_panel.log(
+            f"回执撤销完成（批次 #{batch_id}）：成功 {ok}、"
+            f"失败 {fail}、跳过 {len(skipped2)}")
+        refresh_cb()
+
     def on_receipts(self) -> None:
         """打开回执中心：展示当前库批次/明细，支持条目级撤销与导出回执"""
         from widgets.receipt_center_dialog import ReceiptCenterDialog
@@ -2481,93 +2851,12 @@ class FileOpsController(QObject):
                 pass
 
         def on_export(batch_id, path) -> None:
-            try:
-                real = receipt_ops.export_receipt(db, batch_id, path)
-            except Exception as exc:
-                mw.log_panel.log_error(f"回执导出失败: {exc}")
-                QMessageBox.warning(dialog, "导出失败",
-                                    f"回执导出失败：{exc}")
-                return
-            mw.log_panel.log(f"回执已导出: {real}")
+            self._export_receipt_to(dialog, db, batch_id, path)
 
         def on_undo(batch_id, entry_ids) -> None:
-            selected = list(entry_ids or [])
-            try:
-                jplan, dplan, skipped = (
-                    receipt_ops.build_receipt_undo_plan(
-                        db, batch_id, selected or None))
-            except Exception as exc:
-                mw.log_panel.log_error(f"生成撤销计划失败: {exc}")
-                QMessageBox.warning(dialog, "撤销失败",
-                                    f"生成撤销计划失败：{exc}")
-                return
-            if not jplan and not dplan:
-                reasons = []
-                for s in skipped:
-                    r = str(s.get("reason") or "").strip()
-                    if r and r not in reasons:
-                        reasons.append(r)
-                text = f"批次 #{batch_id} 当前没有可自动撤销的条目"
-                if reasons:
-                    text += "：" + "；".join(reasons[:3])
-                mw.log_panel.log(text)
-                QMessageBox.information(dialog, "无可撤销条目", text)
-                refresh_tables()
-                return
-            total = len(jplan) + len(dplan)
-            scope = (f"所选 {total} 项" if selected
-                     else f"整批 {total} 项")
-            lines = [
-                f"将撤销批次 #{batch_id} 的{scope}"
-                f"（文件 {len(jplan)} 条、决定 {len(dplan)} 条）。",
-                "文件条目会把文件移回原位置；决定条目按当前状态校验后回退；",
-                "原位置被占用、文件已变动或状态已改变等条目会自动跳过——"
-                "绝不覆盖。",
-                "撤销本身也会记入整理记录，可再次撤销（= 重做）。",
-            ]
-            if skipped:
-                reasons = []
-                for s in skipped:
-                    r = str(s.get("reason") or "").strip()
-                    if r and r not in reasons:
-                        reasons.append(r)
-                lines.append(f"另有 {len(skipped)} 项将被跳过："
-                             + "；".join(reasons[:3]))
-            ans = QMessageBox.question(
-                dialog, "确认撤销", "\n".join(lines),
-                QMessageBox.StandardButton.Yes
-                | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No)
-            if ans != QMessageBox.StandardButton.Yes:
-                return
-            original = db.get_batch(batch_id) or {
-                "id": batch_id, "kind": ""}
-            try:
-                ok, fail, skipped2, undo_batch_id = (
-                    receipt_ops.execute_receipt_undo(
-                        db, batch_id, selected or None))
-            except Exception as exc:
-                mw.log_panel.log_error(f"撤销失败: {exc}")
-                QMessageBox.warning(dialog, "撤销失败", f"撤销失败：{exc}")
-                refresh_tables()
-                return
-            selected_journal_ids = None
-            if selected:
-                selected_journal_ids = [
-                    int(eid) for src, eid in selected
-                    if str(src) == "journal"]
-            if undo_batch_id:
-                self._finish_undo_side_effects(
-                    db, original, undo_batch_id, selected_journal_ids)
-            refresh_result_marks()
-            for s in skipped2:
-                target = s.get("target") or f"条目 #{s.get('entry_id')}"
-                mw.log_panel.log(
-                    f"撤销跳过: {target} ← {s.get('reason', '')}")
-            mw.log_panel.log(
-                f"回执撤销完成（批次 #{batch_id}）：成功 {ok}、"
-                f"失败 {fail}、跳过 {len(skipped2)}")
-            refresh_tables()
+            self._apply_receipt_undo(
+                dialog, db, batch_id, entry_ids,
+                refresh_tables, refresh_result_marks)
 
         dialog.undo_requested.connect(on_undo)
         dialog.export_requested.connect(on_export)

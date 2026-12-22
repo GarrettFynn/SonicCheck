@@ -1177,6 +1177,12 @@ class LibraryDB:
                         "payload": payload, "created": r["created"]})
         return out
 
+    def count_ai_cache(self, kind: str) -> int:
+        """按 kind 统计 AI 结论缓存条数（只读；工作台摘要用）。"""
+        return int(self.conn.execute(
+            "SELECT COUNT(*) FROM ai_cache WHERE kind=?",
+            (str(kind),)).fetchone()[0])
+
     def set_mark_status(self, mark_id: int, status: str) -> None:
         """人工决定：pending / keep / ignored（decided_at 记下决定时刻）"""
         with self.conn:

@@ -1,6 +1,6 @@
 # 任务书：批 10（v3.0.0）—— 工作台版：可信、可携带的本地整理工作台
 
-> 状态：**v3.0-1 完成（只读面板抽离 + 旧对话框薄包装 + 回归测试；待 v3.0-2 开工）**｜规模：**XL（v3.0-0 ～ v3.0-6）**
+> 状态：**v3.0-2 完成（工作台壳 + folder_changed + 控制器接线 + 巡检/静态 slot + UI 回归 31/31；待 v3.0-3 开工）**｜规模：**XL（v3.0-0 ～ v3.0-6）**
 > 基线：main @ `b43e96a`（v2.6.0 已发布；`APP_VERSION=2.6.0`、`SCHEMA_VERSION=6`、`ENGINE_VERSION=1`）
 > 收尾目标：`APP_VERSION=3.0.0`、`SCHEMA_VERSION=6`（不新增业务表）、`ENGINE_VERSION=1`
 > 依赖文档：[ROADMAP_v2.4-v3.0.md](ROADMAP_v2.4-v3.0.md) §4、[DECISIONS_v2.4-v3.0.md](DECISIONS_v2.4-v3.0.md) D-13～D-18、[设计审查报告](../reviews/v2.4-v3.0-design-review.md)
@@ -163,5 +163,6 @@ v3.0.0 让 SonicCheck 成为「可信、可携带的本地整理工作台」：
 |---|---|---|
 | v3.0-0 | 本提交 | 新建本任务书；DECISIONS D-13～D-18 按推荐 A 拍板（DEC-025）；ROADMAP / handoff / INDEX / project-memory 登记；cryptography 51.0.1 许可证（Apache-2.0 OR BSD-3-Clause）+ PyInstaller 增量 10.11 MiB 实测，记录 scrypt `maxmem=64MiB` 必需的实现约束 |
 | v3.0-1 | 本提交 | 新增 `widgets/health_panel.py` / `cross_search_panel.py` / `cross_dup_panel.py` / `receipt_panel.py` 四个纯视图面板；`CockpitDialog` / `CrossDupDialog` / `ReceiptCenterDialog` 改为薄包装并保留旧信号/属性/入口；新增 `tests/test_readonly_panels.py` 28/28；门禁 34 套件全绿、动态巡检 57 入口无异常、槽链静态审计通过；`core/analyzer.py` 零改动、`SCHEMA_VERSION=6`、`ENGINE_VERSION=1` |
+| v3.0-2 | 本提交 | 新增非模态 `widgets/workbench_window.py`（`WorkbenchWindow`：顶栏刷新/侧栏折叠、`QSplitter` 左健康卡 + 中四标签页 + 右可折叠快捷入口、`showEvent` 兜底刷新、`closeEvent` 发 `closed`）；`MainWindow` 新增 `folder_changed = pyqtSignal(str)`、顶栏「工作台」按钮与 `on_workbench()`、关闭时联动关闭工作台；`app_controllers.py` 新增 `on_workbench` / `_workbench_*` 接线并抽取跨库查歌/查重/回执导出撤销共享 helper，复用既有 `MarksDialog`/`SuggestionReviewDialog`；`core/library_db.py` 新增只读 `count_ai_cache(kind)`（schema 不变，SQL 仍集中 core）；`tests/test_slot_refs.py` 与 `dev/audit_slots_dynamic.py` 登记新窗口/入口；新增 `tests/test_workbench_ui.py` 31/31；全量门禁 35 套件全绿、动态巡检 58 入口无异常、槽链静态审计 30 类 341 方法通过；`core/analyzer.py` 零改动、`SCHEMA_VERSION=6`、`ENGINE_VERSION=1`、`APP_VERSION=2.6.0`（收尾才升 3.0.0） |
 
-**关键不变量复核**：`core/analyzer.py` 零改动（v3.0-0/v3.0-1 均未触碰）；`SCHEMA_VERSION=6`；`ENGINE_VERSION=1`；`APP_VERSION=2.6.0`（收尾才升 3.0.0）；面板只读、只发信号不写文件/库；未推送 / 未打 tag / 未发版。
+**关键不变量复核**：`core/analyzer.py` 零改动（v3.0-0/v3.0-1/v3.0-2 均未触碰）；`SCHEMA_VERSION=6`；`ENGINE_VERSION=1`；`APP_VERSION=2.6.0`（收尾才升 3.0.0）；面板只读、只发信号不写文件/库；`MainWindow.set_folder` 既有清空/关闭库行为不变，仅新增 `folder_changed` 通知；旧 `CockpitDialog`/`CrossDupDialog`/`ReceiptCenterDialog` 入口保留；未推送 / 未打 tag / 未发版。

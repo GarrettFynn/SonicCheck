@@ -73,6 +73,8 @@ class MainWindow(QMainWindow):
     # V20-1.1（审查修复①）：更新检查结果由后台线程 emit 此信号回主线程
     # ——QTimer 不能在无事件循环的 Python 线程里用（原实现提示永不出现）
     update_hint_ready = pyqtSignal(str)
+    # v3.0.0（批 10 v3.0-2）：切换曲库真正生效后通知（工作台监听刷新）
+    folder_changed = pyqtSignal(str)
 
     @staticmethod
     def _initial_settings() -> QSettings:
@@ -205,6 +207,10 @@ class MainWindow(QMainWindow):
         version = QLabel(f"v{APP_VERSION}", header)
         version.setObjectName("VersionLabel")
 
+        self.btn_workbench = QPushButton("工作台", header)
+        self.btn_workbench.setToolTip(
+            "跨库工作台：曲库健康卡、跨库查歌、跨库查重、整理记录与"
+            "待处理/AI 建议快捷入口（非模态，v3.0）")
         self.btn_cockpit = QPushButton("曲库驾驶舱", header)
         self.btn_cockpit.setToolTip(
             "多曲库健康卡、跨库查歌、下钻与便携模式（v2.4）")
@@ -215,6 +221,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(title)
         lay.addWidget(version)
         lay.addStretch(1)
+        lay.addWidget(self.btn_workbench)
         lay.addWidget(self.btn_cockpit)
         lay.addWidget(self.btn_settings)
         return header
@@ -339,6 +346,7 @@ class MainWindow(QMainWindow):
         self.result_table.manifest_clicked.connect(self.on_manifest)
         # v2.2.0：整理菜单（写回标签 / 归整目录 / 导出歌单 m3u8）
         self.result_table.organize_clicked.connect(self.on_organize)
+        self.btn_workbench.clicked.connect(self.on_workbench)
         self.btn_cockpit.clicked.connect(self.on_cockpit)
         self.btn_settings.clicked.connect(self.on_settings)
         # V13-2：左栏扫描参数改动即时持久化（设置面板与左栏双向同步）
@@ -438,6 +446,8 @@ class MainWindow(QMainWindow):
         if self._scan_manager.is_running:
             self._scan_manager.stop()
             self._scan_manager.wait_done(3000)
+        if hasattr(self, "ops"):
+            self.ops.close_workbench()   # v3.0-2：主窗口关闭时一并关闭工作台
         self._close_library()   # v2.1 批 0：落盘并关闭曲库状态库
         super().closeEvent(event)
 
@@ -492,10 +502,15 @@ class MainWindow(QMainWindow):
         self.log_panel.log(f"当前文件夹: {folder}")
         self._update_safe_label()
         self._refresh_restore_enabled()
+        if changed:
+            self.folder_changed.emit(folder)
 
     # ---------------- 质量标记 / 使用指南 / 安全模式 ----------------
     def on_settings(self) -> None:
         return self.ops.on_settings()
+
+    def on_workbench(self) -> None:
+        return self.ops.on_workbench()
 
     def on_cockpit(self) -> None:
         return self.ops.on_cockpit()

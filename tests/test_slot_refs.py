@@ -39,6 +39,7 @@ LOCAL_FILES = {
     'widgets/suggestion_review_dialog.py': {'SuggestionReviewDialog'},
     'widgets/cross_dup_dialog.py': {'CrossDupDialog'},
     'widgets/receipt_center_dialog.py': {'ReceiptCenterDialog'},
+    'widgets/workbench_window.py': {'WorkbenchWindow'},
 }
 
 # 实例属性 → 本地类名（MainWindow/控制器里持有的组件）
@@ -52,6 +53,7 @@ INSTANCE_CLASS = {
     'proxy': 'ResultProxyModel',
     'scan': 'ScanController',
     'ops': 'FileOpsController',
+    '_workbench': 'WorkbenchWindow',
 }
 
 
