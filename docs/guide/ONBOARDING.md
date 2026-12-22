@@ -159,7 +159,7 @@ dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现�
   批 5 → [tasks/archive/TASK_批5_v2.2整理闭环.md](../tasks/archive/TASK_批5_v2.2整理闭环.md)；
   批 4 → [tasks/archive/TASK_批4_缺陷清理.md](../tasks/archive/TASK_批4_缺陷清理.md)；
   批 3 → [tasks/archive/TASK_批3_传输闭环.md](../tasks/archive/TASK_批3_传输闭环.md)
-- **下一个动作**：v3.0.0 工作台版已开工，v3.0-2 完成（v3.0-1 四只读面板抽离 `6b60d94`；v3.0-2 工作台壳与控制器接线 `e0c93b4`），下一步 v3.0-3 便携凭据保险箱 core（任务书 [tasks/TASK_批10_v3.0工作台版.md](../tasks/TASK_批10_v3.0工作台版.md)）；
+- **下一个动作**：v3.0.0 工作台版已开工，v3.0-3 完成（v3.0-1 四只读面板抽离 `6b60d94`；v3.0-2 工作台壳与控制器接线 `e0c93b4`；v3.0-3 便携凭据保险箱 core/解锁/设置同步 `2034d8b`），下一步 v3.0-4 SettingsDialog 扩展（任务书 [tasks/TASK_批10_v3.0工作台版.md](../tasks/TASK_批10_v3.0工作台版.md)）；
   国内镜像为 AtomGit（`https://atomgit.com/probe427/SonicCheck`，v2.6.0 已上架；Gitee 弃用不再同步）
 
 ## 六、接手第一天的建议动作
