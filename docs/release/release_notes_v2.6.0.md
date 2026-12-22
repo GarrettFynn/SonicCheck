@@ -1,6 +1,6 @@
 # SonicCheck v2.6.0 发布说明（回执版）
 
-> 状态：**草稿 / 未发布（2026-12-22 实现完成，v2.6-0～v2.6-5 本地提交；未 push、未打 tag、未发版，待用户明确批准后发布）**。
+> 状态：**发版中（2026-12-22；本地打包与冒烟通过，推送 / tag / 发布进行中）**。
 > 本版主题：**「回执版」**——每一次决定都有回执、可回看、可撤销。
 > **不变量**：判定口径未变（`core/analyzer.py` 零改动，`ENGINE_VERSION` 仍为 1）；`tracks` / `journal` 表结构未变；
 > 一个曲库一个 `library.db`，绝不合并。**状态库 schema 升级为 6**（新增 `decision_log` 表），旧库首次打开自动迁移。
@@ -94,11 +94,12 @@
 - 未收尾批次（异常中断遗留）在回执中心显示「未收尾」，仅对 `ok` 且可逆的条目生效；
 - 状态库只读时仅支持只读查看，迁移/撤销/导出写入会失败并提示；
 - 回执导出为当前库往返读写，撞名自动 `(n)` 不覆盖；
-- 本版本尚未打包 zip、未发布 GitHub Release、未同步 AtomGit 镜像。
+- 本地打包与冒烟（2026-12-22）已完成：PyInstaller 构建成功，FFmpeg 合成 12 秒 FLAC 冒烟退出码 0、CSV 一行正确；7z 压缩包 `7z t` 通过。
 
 ## 📥 下载
 
-尚未发布，无安装包附件。当前可下载版本仍为 **v2.5.1 补档版**：`SonicCheck_v2.5.1_win64.zip`
-（见 [release_notes_v2.5.1.md](release_notes_v2.5.1.md)）。
+| 文件 | 说明 |
+|---|---|
+| **SonicCheck_v2.6.0_win64.zip** | Windows 10/11 64 位，解压即用，ffmpeg 已内置（170,615,223 bytes；SHA256 `d855a0338e1049751ac67a48d14e4d0d8a6b3f62b3f08b225ac0c24b68f3de05`） |
 
-> 完整更新历史见各版 `docs/release/release_notes_*.md`。
+> 完整更新历史见各版 `docs/release/release_notes_*.md`；上一已发布版本 [v2.5.1 补档版](release_notes_v2.5.1.md)。
