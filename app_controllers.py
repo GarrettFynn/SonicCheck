@@ -15,6 +15,7 @@ FileOpsController：导出/重命名/去重/还原/歌单/设置/解锁等文件
 import json
 import os
 import sqlite3
+import stat
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -58,8 +59,10 @@ from core.ffmpeg_locator import find_ffmpeg, find_ffprobe
 from core.fingerprint import (FINGERPRINT_VERSION, fingerprint_file,
                               fingerprint_matches)
 from core.html_report import export_html_report
-from core.incremental import (DECISION_REUSE, cache_kwargs, decide,
+from core.incremental import (DECISION_REUSE, MTIME_TOL, cache_kwargs, decide,
                               item_from_cache)
+from core.cross_dupes import (find_cross_duplicates,
+                              is_high_confidence_evidence)
 from core.journal import (ACTION_COPY, ACTION_MOVE, ACTION_ORGANIZE,
                           ACTION_RENAME, ACTION_RESTORE, ACTION_TAG_RENAME,
                           ACTION_TAG_WRITE, ACTION_UNLOCK, build_undo_plan,
@@ -95,6 +98,7 @@ from models.result_item import (STATUS_ANALYZING, STATUS_DONE, STATUS_DRM,
 from threads.scan_manager import ScanManager
 from widgets.compare_dialog import MODE_COMPARE, MODE_DEDUPE, CompareDialog
 from widgets.cockpit_dialog import CockpitDialog
+from widgets.cross_dup_dialog import CrossDupDialog
 from widgets.detail_dialog import DetailDialog
 from widgets.marks_dialog import MarksDialog
 from widgets.organize_dialog import OrganizePreviewDialog
@@ -297,6 +301,37 @@ class _CrossQueryWorker(QRunnable):
                 "cancelled": self.cancel.is_set(),
             }
         self.signals.done.emit(res)
+
+
+class _CrossDupSignals(QObject):
+    done = pyqtSignal(list, dict)     # groups, meta
+
+
+class _CrossDupWorker(QRunnable):
+    """跨库重复候选发现（v2.5.0）：后台只读各在线曲库状态库缓存。
+
+    结果（groups, meta）经信号回主线程后由 CrossDupDialog 展示；取消用
+    threading.Event。不写库、不移动文件、不计算全量 hash/声纹。
+    """
+
+    def __init__(self, extra_roots=None, cancel: threading.Event = None,
+                 registry_path=None):
+        super().__init__()
+        self.extra_roots = list(extra_roots or [])
+        self.cancel = cancel or threading.Event()
+        self.registry_path = registry_path
+        self.signals = _CrossDupSignals()
+
+    def run(self) -> None:
+        try:
+            groups, meta = find_cross_duplicates(
+                registry_path=self.registry_path,
+                extra_roots=self.extra_roots,
+                cancel_check=self.cancel.is_set)
+        except Exception as exc:
+            groups, meta = [], {
+                "error": str(exc), "cancelled": self.cancel.is_set()}
+        self.signals.done.emit(list(groups or []), dict(meta or {}))
 
 
 class _EnumWorker(QRunnable):
@@ -917,6 +952,11 @@ class FileOpsController(QObject):
                             "rel_path": rel_path})
             dlg.accept()
 
+        def on_cross_dup():
+            # v2.5.0：驾驶舱模态关闭后再打开独立 CrossDupDialog，避免嵌套模态
+            pending.update({"kind": "cross_dup"})
+            dlg.accept()
+
         def on_portable(checked):
             if checked:
                 if not cur:
@@ -966,6 +1006,7 @@ class FileOpsController(QObject):
         dlg.open_requested.connect(on_open)
         dlg.open_pending_requested.connect(on_open_pending)
         dlg.open_track_requested.connect(on_open_track)
+        dlg.cross_dup_requested.connect(on_cross_dup)
         dlg.portable_toggled.connect(on_portable)
         dlg.search_requested.connect(on_search)
         dlg.ai_query_requested.connect(
@@ -1170,6 +1211,10 @@ class FileOpsController(QObject):
         """驾驶舱关闭后执行下钻请求（v2.4-2，只读校验后切库/定位/详情）。"""
         mw = self.mw
         kind = str(req.get("kind") or "")
+        if kind == "cross_dup":
+            # v2.5.0：驾驶舱关闭后才打开独立跨库查重对话框
+            self._open_cross_dup_dialog()
+            return
         root = str(req.get("root") or "")
         if not root:
             return
@@ -1243,6 +1288,314 @@ class FileOpsController(QObject):
             DetailDialog(item, mw).exec()
             mw.log_panel.log(f"已打开只读曲目详情：{rel_path}")
             return
+
+    # ---------------- 跨库查重（v2.5.0，D-07/D-08） ----------------
+    def _open_cross_dup_dialog(self) -> None:
+        """打开独立跨库查重对话框：只读扫描 + 关闭后逐库处置。"""
+        mw = self.mw
+        if (getattr(mw._scan_manager, "is_running", False)
+                or getattr(mw.scan, "_enumerating", False)):
+            msg = "扫描中，请稍后再进行跨库查重"
+            mw.log_panel.log(msg)
+            QMessageBox.information(mw, "跨库查重", msg)
+            return
+        cur = mw._current_folder or ""
+        dlg = CrossDupDialog(mw)
+        pending = {}
+        state = {"workers": [], "cancel": None, "running": False,
+                 "alive": True}
+
+        def stop_workers():
+            state["alive"] = False
+            ev = state.get("cancel")
+            if ev is not None:
+                ev.set()
+
+        def on_scan():
+            if state.get("running"):
+                return
+            if (getattr(mw._scan_manager, "is_running", False)
+                    or getattr(mw.scan, "_enumerating", False)):
+                dlg.set_notice("扫描进行中，请稍后再试（只读，未改动任何文件）")
+                mw.log_panel.log("扫描中，已拒绝跨库查重")
+                return
+            cancel = threading.Event()
+            state["cancel"] = cancel
+            state["running"] = True
+            dlg.set_scanning(True)
+            worker = _CrossDupWorker(
+                extra_roots=[cur] if cur else [], cancel=cancel)
+
+            def done(groups, meta) -> None:
+                if not state.get("alive"):
+                    return
+                state["running"] = False
+                dlg.set_scanning(False)
+                if not isinstance(meta, dict):
+                    dlg.set_notice("跨库查重失败：返回结果无效")
+                    return
+                if meta.get("error"):
+                    msg = f"跨库查重失败：{meta['error']}"
+                    dlg.set_notice(msg + "（未改动任何文件）")
+                    mw.log_panel.log_error(msg)
+                    return
+                if meta.get("cancelled"):
+                    dlg.set_notice("扫描已取消（未改动任何文件）")
+                    mw.log_panel.log("跨库查重扫描已取消")
+                    return
+                dlg.set_results(groups, meta)
+                gl = list(groups or [])
+                high = sum(1 for g in gl if not getattr(g, "weak", False))
+                weak = len(gl) - high
+                mw.log_panel.log(
+                    f"跨库查重：高置信 {high} 组、弱同名 {weak} 组"
+                    f"（默认隐藏）；已扫描 {len(meta.get('online') or [])} "
+                    f"个在线库 / {int(meta.get('tracks') or 0)} 首；"
+                    f"离线 {len(meta.get('offline') or [])}；未扫描 "
+                    f"{len(meta.get('unscanned') or [])}；读取失败 "
+                    f"{len(meta.get('errors') or [])}；"
+                    "证据基于上次扫描缓存，只读未改动任何文件")
+
+            worker.signals.done.connect(done)
+            state["workers"].append(worker)
+            QThreadPool.globalInstance().start(worker)
+
+        def on_cancel():
+            ev = state.get("cancel")
+            if state.get("running") and ev is not None:
+                ev.set()
+                mw.log_panel.log("正在取消跨库查重扫描…")
+
+        def on_open_library(root):
+            if not root:
+                return
+            pending.update({"kind": "open_library", "root": str(root)})
+            dlg.accept()
+
+        def on_quarantine(members):
+            members = list(members or [])
+            if not members:
+                return
+            pending.update({"kind": "quarantine", "members": members})
+            dlg.accept()
+
+        dlg.scan_requested.connect(on_scan)
+        dlg.cancel_scan_requested.connect(on_cancel)
+        dlg.open_library_requested.connect(on_open_library)
+        dlg.quarantine_requested.connect(on_quarantine)
+        dlg.finished.connect(lambda _r: stop_workers())
+        dlg.exec()
+        stop_workers()
+        if not pending:
+            return
+        if pending.get("kind") == "open_library":
+            self._apply_cockpit_request(
+                {"kind": "open_root", "root": pending.get("root", "")})
+        elif pending.get("kind") == "quarantine":
+            self._apply_cross_dup_quarantine(pending.get("members") or [])
+
+    @staticmethod
+    def _cross_dup_target_writable(root: str) -> tuple:
+        """目标曲库可写探测：目录/状态库权限 + SQLite BEGIN IMMEDIATE 回滚。"""
+        try:
+            root_res = Path(root).resolve()
+        except OSError as exc:
+            return False, f"无法解析曲库路径: {exc}"
+        if not root_res.is_dir():
+            return False, "目标曲库目录不存在或离线"
+        db_dir = root_res / ".soniccheck"
+        db_file = db_dir / "library.db"
+        if not db_file.is_file():
+            return False, "目标曲库状态库不存在"
+        for p in (root_res, db_dir, db_file):
+            try:
+                mode = os.stat(p).st_mode
+            except OSError as exc:
+                return False, f"无法检查写入权限（{p.name}）: {exc}"
+            if not (mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH)):
+                return False, f"不可写：{p}"
+            if not os.access(str(p), os.W_OK):
+                return False, f"不可写：{p}"
+        conn = None
+        try:
+            conn = sqlite3.connect(str(db_file), timeout=5,
+                                   isolation_level=None)
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("ROLLBACK")
+        except sqlite3.Error as exc:
+            return False, f"状态库不可写（SQLite 探测失败）: {exc}"
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except sqlite3.Error:
+                    pass
+        return True, ""
+
+    def _apply_cross_dup_quarantine(self, members: list) -> None:
+        """逐库隔离（D-07）：高置信/非 weak/非 stale/界内/在线可写才处置。
+
+        逐库确认后才切库并复用 _run_quarantine；绝不跨库移动，其他曲库
+        不受影响；每库独立 batch/restore map。任何成员校验失败则整批拒绝。
+        """
+        mw = self.mw
+        members = list(members or [])
+        if not members:
+            return
+        if mw.safe_mode_on:
+            msg = "安全模式开启，跨库查重不执行移动"
+            mw.log_panel.log(msg)
+            QMessageBox.information(mw, "跨库查重", msg)
+            return
+        if (getattr(mw._scan_manager, "is_running", False)
+                or getattr(mw.scan, "_enumerating", False)):
+            msg = "扫描进行中，已拒绝跨库查重隔离处置"
+            mw.log_panel.log_error(msg)
+            QMessageBox.information(mw, "跨库查重", msg)
+            return
+
+        rejects = []
+        grouped = {}
+        for raw in members:
+            if not isinstance(raw, dict):
+                rejects.append("成员数据无效")
+                continue
+            root = str(raw.get("library_root") or "")
+            rel = str(raw.get("rel_path") or "")
+            label = str(raw.get("library") or "") or (
+                Path(root).name if root else "")
+            tag = f"{label}/{rel}" if rel else label or "未知成员"
+            if not root or not rel:
+                rejects.append(f"{tag}: 缺少曲库或相对路径")
+                continue
+            if raw.get("group_weak") or not is_high_confidence_evidence(
+                    raw.get("evidence")):
+                rejects.append(f"{tag}: 弱同名或非高置信证据，禁止处置")
+                continue
+            if raw.get("stale"):
+                rejects.append(f"{tag}: 文件已变化，请重新扫描")
+                continue
+            try:
+                root_res = Path(root).resolve()
+            except OSError as exc:
+                rejects.append(f"{tag}: 无法解析曲库路径: {exc}")
+                continue
+            info = inspect_library(str(root_res))
+            if info.get("status") != "在线":
+                rejects.append(
+                    f"{root}: 目标曲库不可用（{info.get('status') or '离线'}）")
+                continue
+            rel_p = Path(rel)
+            if rel_p.is_absolute() or getattr(rel_p, "drive", ""):
+                rejects.append(f"{tag}: 路径越界，拒绝处置")
+                continue
+            raw_target = root_res / rel_p
+            try:
+                if raw_target.is_symlink():
+                    rejects.append(f"{tag}: 路径为符号链接，拒绝处置")
+                    continue
+                target = raw_target.resolve()
+                target.relative_to(root_res)
+            except (OSError, ValueError):
+                rejects.append(f"{tag}: 路径越界，拒绝处置")
+                continue
+            if target == root_res or not target.is_file():
+                rejects.append(f"{tag}: 文件不存在或已变化，请重新扫描")
+                continue
+            try:
+                row = LibraryDB.read_track(str(root_res), rel)
+            except sqlite3.Error as exc:
+                rejects.append(f"{tag}: 读取曲目记录失败: {exc}")
+                continue
+            if row is None:
+                rejects.append(f"{tag}: 曲目记录不存在，请重新扫描")
+                continue
+            try:
+                st = os.stat(target)
+                db_size = int(row.get("size") or 0)
+                db_mtime = float(row.get("mtime") or 0.0)
+            except (OSError, TypeError, ValueError):
+                rejects.append(f"{tag}: 文件已变化，请重新扫描")
+                continue
+            if st.st_size != db_size or abs(st.st_mtime - db_mtime) > MTIME_TOL:
+                rejects.append(f"{tag}: 文件已变化，请重新扫描")
+                continue
+            key = os.path.normcase(str(root_res))
+            if key not in grouped:
+                grouped[key] = {
+                    "root": str(root_res), "label": label or root_res.name,
+                    "paths": [], "members": [],
+                }
+            grouped[key]["paths"].append(str(raw_target))
+            grouped[key]["members"].append(raw)
+
+        if rejects:
+            msg = "跨库查重处置已拒绝：\n" + "\n".join(rejects)
+            mw.log_panel.log_error(msg)
+            QMessageBox.warning(mw, "跨库查重", msg)
+            return
+
+        # 先全量探测可写性：任一目标库不可写则整批拒绝，不动任何文件
+        for g in grouped.values():
+            ok, why = self._cross_dup_target_writable(g["root"])
+            if not ok:
+                msg = (f"目标曲库不可写，已拒绝：{g['label']}\n{why}\n"
+                       "未移动任何文件")
+                mw.log_panel.log_error(msg)
+                QMessageBox.warning(mw, "跨库查重", msg)
+                return
+
+        moved_total = 0
+        cancelled_any = False
+        for g in grouped.values():
+            root = g["root"]
+            label = g["label"]
+            files = list(g["paths"])
+            rel_lines = "\n".join(
+                f"  • {m.get('rel_path', '')}" for m in g["members"])
+            text = (
+                f"将把以下 {len(files)} 个文件移入 {label}/"
+                f"{CLEAR_DIR_NAME}/；不删除，可在该库撤销；其他曲库不受影响。\n\n"
+                f"{rel_lines}\n\n"
+                "注意：确认后将切换到该曲库并清空当前界面结果；"
+                "其他曲库的文件与状态库不会被改动。"
+            )
+            ans = QMessageBox.question(
+                mw, "跨库查重 — 逐库确认", text,
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if ans != QMessageBox.StandardButton.Yes:
+                cancelled_any = True
+                mw.log_panel.log(f"已取消跨库隔离（{label}）")
+                continue
+
+            mw.set_folder(root)
+            try:
+                same = (os.path.normcase(str(Path(mw._current_folder).resolve()))
+                        == os.path.normcase(root))
+            except (OSError, TypeError):
+                same = False
+            if not same:
+                msg = f"切换目标曲库失败，已拒绝隔离：{root}"
+                mw.log_panel.log_error(msg)
+                QMessageBox.warning(mw, "跨库查重", msg)
+                continue
+            db = mw._open_library()
+            info = inspect_library(root)
+            if db is None or info.get("status") != "在线":
+                msg = (f"目标曲库状态库不可用，已拒绝隔离：{label}\n"
+                       "未移动任何文件")
+                mw.log_panel.log_error(msg)
+                QMessageBox.warning(mw, "跨库查重", msg)
+                continue
+            self._run_quarantine(files)
+            moved_total += len(files)
+
+        mw._refresh_restore_enabled()
+        mw.log_panel.log(
+            f"跨库查重逐库处置完成：确认移入隔离区 {moved_total} 个文件"
+            + ("（部分取消）" if cancelled_any else "")
+            + "；每库独立记账，可在各自曲库「还原清除」或「撤销上一批」")
 
     def on_guide(self) -> None:
         from widgets.guide_dialog import GuideDialog

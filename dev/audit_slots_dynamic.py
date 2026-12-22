@@ -137,6 +137,9 @@ def main():
         ("控制器", lambda: w.ops._apply_cockpit_request(
             {"kind": "open_track", "root": str(d),
              "rel_path": "missing.flac"})),
+        # v2.5：跨库查重对话框（取消语义）+ 逐库隔离（空列表直接返回）
+        ("控制器", w.ops._open_cross_dup_dialog),
+        ("控制器", lambda: w.ops._apply_cross_dup_quarantine([])),
         ("窗口", w._refresh_summary),
         ("窗口", w._refresh_restore_enabled),
         ("窗口", w._update_safe_label),

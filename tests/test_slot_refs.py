@@ -26,6 +26,7 @@ LOCAL_FILES = {
                            '_MatchWorker', '_MatchSignals',
                            '_AIWorker', '_AISignals',
                            '_CrossQueryWorker', '_CrossQuerySignals',
+                           '_CrossDupWorker', '_CrossDupSignals',
                            '_EnumWorker', '_EnumSignals',
                            '_ManifestWorker', '_ManifestSignals',
                            '_VerifyWorker', '_VerifySignals'},
@@ -36,6 +37,7 @@ LOCAL_FILES = {
     'widgets/summary_bar.py': {'SummaryBar'},
     'widgets/result_model.py': {'ResultTableModel', 'ResultProxyModel'},
     'widgets/suggestion_review_dialog.py': {'SuggestionReviewDialog'},
+    'widgets/cross_dup_dialog.py': {'CrossDupDialog'},
 }
 
 # 实例属性 → 本地类名（MainWindow/控制器里持有的组件）

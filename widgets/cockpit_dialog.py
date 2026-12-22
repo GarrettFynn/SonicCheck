@@ -26,6 +26,8 @@ class CockpitDialog(QDialog):
     search_requested = pyqtSignal(str)     # 跨库查歌关键词
     # v2.5.0：跨库自然语言查询（查询句 → AI 翻译 filters → 本地只读过滤）
     ai_query_requested = pyqtSignal(str)
+    # v2.5.0：跨库查重（关闭驾驶舱后由控制器打开独立 CrossDupDialog）
+    cross_dup_requested = pyqtSignal()
     # v2.4-2：驾驶舱下钻（只发信号，切库/打开由控制器在对话框关闭后做）
     open_pending_requested = pyqtSignal(str)        # 曲库根
     open_track_requested = pyqtSignal(str, str)     # 曲库根, rel_path
@@ -73,8 +75,13 @@ class CockpitDialog(QDialog):
         self.btn_remove = QPushButton("移除所选", self)
         self.btn_remove.setToolTip("仅移除登记，不删除音频或状态库文件")
         self.btn_refresh = QPushButton("刷新", self)
+        self.btn_cross_dup = QPushButton("跨库查重…", self)
+        self.btn_cross_dup.setToolTip(
+            "跨库查重：只读扫描在线曲库状态库缓存，按 hash / 内容签名 / 声纹 / "
+            "弱同名分层展示跨库重复候选；\n高置信候选可按所属曲库逐一确认"
+            "移入该库隔离区（不删除、可撤销），不跨库移动")
         for b in (self.btn_open, self.btn_open_pending, self.btn_register,
-                  self.btn_remove, self.btn_refresh):
+                  self.btn_remove, self.btn_refresh, self.btn_cross_dup):
             btns.addWidget(b)
         btns.addStretch(1)
         self.chk_portable = QCheckBox("便携模式（配置随当前曲库走）", self)
@@ -128,6 +135,7 @@ class CockpitDialog(QDialog):
         self.btn_remove.clicked.connect(self._emit_remove)
         self.btn_refresh.clicked.connect(self.refresh_requested.emit)
         self.btn_register.clicked.connect(self.register_requested.emit)
+        self.btn_cross_dup.clicked.connect(self.cross_dup_requested.emit)
         self.chk_portable.toggled.connect(self.portable_toggled.emit)
         self.btn_search.clicked.connect(self._emit_search)
         self.btn_ai_query.clicked.connect(self._emit_ai_query)
