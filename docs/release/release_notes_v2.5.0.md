@@ -1,6 +1,6 @@
-# SonicCheck v2.5.0 发布说明（草稿）
+# SonicCheck v2.5.0 发布说明
 
-> 状态：**草稿 — 本地开发完成（2026-12-22），未打包 / 未推送 / 未打 tag / 未发布；发版待用户另行批准**。
+> 状态：**发版中（2026-12-22；本地打包与冒烟通过，推送 / tag / 发布进行中）**。
 > 本版主题：**「跨库版」**——一次看多个库，**跨库自然语言只读查询** + **跨库重复候选只读发现与逐库处置**。
 > **不变量**：判定口径未变（`core/analyzer.py` 零改动，`ENGINE_VERSION` 仍为 1），
 > 状态库 schema 未变（`SCHEMA_VERSION` 仍为 5）；一个曲库一个 `library.db`，绝不合并；
@@ -87,8 +87,12 @@
 - 当前目录没有状态库时不缓存 AI 翻译结果（不新建库）；有状态库时缓存写在当前库 `ai_cache`；
 - 弱同名仅表示歌名/文件名相同，内容未经验证，仅作参考且始终不可处置；
 - 逐库隔离会切换到目标曲库并清空当前界面结果（确认框已明示）；每库分别确认、分别记账；
-- 发版包装（PyInstaller zip）、tag、GitHub Release / AtomGit 镜像与 Release 上传尚未执行，待用户批准。
+- 发版包装（PyInstaller zip）与本地冒烟已完成；tag、GitHub Release 与 AtomGit 镜像 Release/附件上传进行中。
 
 ## 📥 下载
 
-待发布批准后打包并补充安装包名称、大小与 SHA256。
+| 文件 | 说明 |
+|---|---|
+| **SonicCheck_v2.5.0_win64.zip** | Windows 10/11 64 位，解压即用，ffmpeg 已内置（171,955,944 bytes；SHA256 `f4e8ad474d610a8ae76393585ada91c755924a57fb09532ce4ee1e378ddc3f4b`） |
+
+> 完整更新历史见各版 `docs/release/release_notes_*.md`。
