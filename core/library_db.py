@@ -19,6 +19,7 @@ core 模块保持 Qt-free（sqlite3 为标准库）。
 """
 
 import json
+import logging
 import os
 import shutil
 import sqlite3
@@ -28,9 +29,19 @@ from pathlib import Path
 DB_DIR_NAME = ".soniccheck"
 DB_FILE_NAME = "library.db"
 DECISION_KIND = "dupkeep_decision"
-SCHEMA_VERSION = 5   # v2：marks（批 1a）；v3：tracks 指纹列（批 1c）；
+SCHEMA_VERSION = 6   # v2：marks（批 1a）；v3：tracks 指纹列（批 1c）；
                      # v4：ai_cache（批 2，AI 结论缓存）；
-                     # v5：tracks 内容 hash 列（批 3，传输清单）
+                     # v5：tracks 内容 hash 列（批 3，传输清单）；
+                     # v6：decision_log 决策账本（v2.6，回执版）
+_LOG = logging.getLogger(__name__)
+
+
+class MigrationError(RuntimeError):
+    """schema 迁移失败（含迁移前备份失败）。
+
+    故意不继承 sqlite3.DatabaseError：open() 只把 DatabaseError 当坏库
+    隔离重建，迁移失败必须中止并保留原库/.bak，绝不能流入重建。
+    """
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -124,6 +135,27 @@ CREATE TABLE IF NOT EXISTS ai_cache (
     payload TEXT NOT NULL DEFAULT '{}',
     created TEXT    NOT NULL
 );
+
+-- 统一决策账本（v2.6，schema 6）：append-only。
+-- 所有人工决定（标记保留/忽略/恢复、AI 重复组建议采用/忽略）与撤销/重做
+-- 都留一行；撤销不改删原行内容，只把原行 undone=1 并写一条反向 undo/redo 行
+-- （undo_of 指向被反向的条目 id）。回执中心合并 batches + journal + 本表。
+CREATE TABLE IF NOT EXISTS decision_log (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id    INTEGER NOT NULL DEFAULT 0,
+    ts          TEXT    NOT NULL,
+    kind        TEXT    NOT NULL,   -- mark_keep/mark_ignore/mark_pending/ai_dupkeep_adopt/ai_dupkeep_ignore/undo/redo
+    subject     TEXT    NOT NULL,   -- 决定对象：mark id 或 group_key
+    rel_path    TEXT    NOT NULL DEFAULT '',
+    before_json TEXT    NOT NULL DEFAULT '{}',
+    after_json  TEXT    NOT NULL DEFAULT '{}',
+    undone      INTEGER NOT NULL DEFAULT 0,
+    undo_of     INTEGER NOT NULL DEFAULT 0,
+    note        TEXT    NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_decisions_batch ON decision_log(batch_id);
+CREATE INDEX IF NOT EXISTS idx_decisions_subject ON decision_log(subject);
 """
 
 
@@ -176,6 +208,16 @@ class LibraryDB:
             self._ensure_schema()
         except sqlite3.DatabaseError:
             self._quarantine_and_rebuild()
+        except BaseException:
+            # 迁移失败等非坏库异常：中止打开，放掉句柄（Windows 文件锁），
+            # 原库/.bak 保持不动，绝不隔离重建
+            if self._conn is not None:
+                try:
+                    self._conn.close()
+                except sqlite3.Error:
+                    pass
+                self._conn = None
+            raise
         return self
 
     def _connect(self) -> sqlite3.Connection:
@@ -197,49 +239,250 @@ class LibraryDB:
         return conn
 
     def _ensure_schema(self) -> None:
-        with self._conn:
-            self._conn.executescript(_SCHEMA)
-            row = self._conn.execute(
-                "SELECT value FROM meta WHERE key='schema_version'").fetchone()
-            if row is None:
-                self._conn.execute(
-                    "INSERT INTO meta(key, value) VALUES('schema_version', ?)",
-                    (str(SCHEMA_VERSION),))
-            elif int(row["value"]) > SCHEMA_VERSION:
-                # 库比程序新（用户降级）：不猜结构，直接当损坏处理重建
-                raise sqlite3.DatabaseError(
-                    f"库 schema {row['value']} 高于程序支持的 {SCHEMA_VERSION}")
-            elif int(row["value"]) < SCHEMA_VERSION:
-                # 旧库：_SCHEMA 全是 IF NOT EXISTS（新表/索引已补齐），
-                # 已存在的老表要加列则走 _migrate。迁移只增不改：老表
-                # 结构与老数据一律不动。
-                self._migrate(int(row["value"]))
+        conn = self.conn
+        if not self._table_exists(conn, "meta"):
+            with conn:
+                self._exec_schema_conn(conn)
+                conn.execute(
+                    "INSERT OR REPLACE INTO meta(key, value)"
+                    " VALUES('schema_version', ?)", (str(SCHEMA_VERSION),))
+            return
+        row = conn.execute(
+            "SELECT value FROM meta WHERE key='schema_version'").fetchone()
+        if row is None:
+            with conn:
+                self._exec_schema_conn(conn)
+                conn.execute(
+                    "INSERT OR REPLACE INTO meta(key, value)"
+                    " VALUES('schema_version', ?)", (str(SCHEMA_VERSION),))
+            return
+        try:
+            version = int(row["value"])
+        except (TypeError, ValueError) as exc:
+            raise sqlite3.DatabaseError(f"schema_version 非法: {row['value']!r}") from exc
+        if version > SCHEMA_VERSION:
+            # 库比程序新（用户降级）：不猜结构，直接当损坏处理重建
+            raise sqlite3.DatabaseError(
+                f"库 schema {version} 高于程序支持的 {SCHEMA_VERSION}")
+        if version < SCHEMA_VERSION:
+            self._upgrade_schema(version)
+        else:
+            # 同版本：只补 IF NOT EXISTS 的表/索引，不动数据
+            with conn:
+                self._exec_schema_conn(conn)
 
-    def _migrate(self, from_version: int) -> None:
-        """旧库升级（幂等）：只加列，不改不删。"""
+    @staticmethod
+    def _table_exists(conn, name: str) -> bool:
+        return conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+            (name,)).fetchone() is not None
+
+    @staticmethod
+    def _exec_schema_conn(conn) -> None:
+        """逐条执行 _SCHEMA（不用 executescript——它会隐式提交，
+        破坏 5→6 迁移的单事务原子性）。"""
+        for stmt in _SCHEMA.split(";"):
+            stmt = stmt.strip()
+            if stmt:
+                conn.execute(stmt)
+
+    def _migrate_columns_conn(self, conn, from_version: int) -> None:
+        """旧库加列（幂等）：只加列，不改不删（必须在迁移事务内调用）。"""
         if from_version < 3:
-            cols = {r[1] for r in self.conn.execute(
+            cols = {r[1] for r in conn.execute(
                 "PRAGMA table_info(tracks)").fetchall()}
             for name, ddl in (("fingerprint", "BLOB"),
                               ("fp_size", "INTEGER NOT NULL DEFAULT 0"),
                               ("fp_mtime", "REAL NOT NULL DEFAULT 0"),
                               ("fp_version", "INTEGER NOT NULL DEFAULT 0")):
                 if name not in cols:
-                    self.conn.execute(
+                    conn.execute(
                         f"ALTER TABLE tracks ADD COLUMN {name} {ddl}")
         if from_version < 5:
-            cols = {r[1] for r in self.conn.execute(
+            cols = {r[1] for r in conn.execute(
                 "PRAGMA table_info(tracks)").fetchall()}
             for name, ddl in (("content_hash", "TEXT NOT NULL DEFAULT ''"),
                               ("hash_size", "INTEGER NOT NULL DEFAULT 0"),
                               ("hash_mtime", "REAL NOT NULL DEFAULT 0"),
                               ("hash_algo", "TEXT NOT NULL DEFAULT ''")):
                 if name not in cols:
-                    self.conn.execute(
+                    conn.execute(
                         f"ALTER TABLE tracks ADD COLUMN {name} {ddl}")
-        self.conn.execute(
-            "UPDATE meta SET value=? WHERE key='schema_version'",
-            (str(SCHEMA_VERSION),))
+
+    def _upgrade_schema(self, from_version: int) -> None:
+        """旧库升级（v2.6：5→6 迁移前强制备份 + 单事务；失败中止）。
+
+        备份失败或迁移失败抛 MigrationError（非 sqlite3.DatabaseError），
+        open() 不会把它送进 _quarantine_and_rebuild()；失败时 version 不变、
+        原库与 .bak 保留。
+        """
+        if from_version < 6:
+            self.backup(strict=True)
+        conn = self.conn
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            self._exec_schema_conn(conn)
+            self._migrate_columns_conn(conn, from_version)
+            if from_version < 6:
+                self._migrate_legacy_decisions_conn(conn)
+            conn.execute(
+                "UPDATE meta SET value=? WHERE key='schema_version'",
+                (str(SCHEMA_VERSION),))
+            conn.commit()
+        except Exception as exc:
+            try:
+                conn.rollback()
+            except sqlite3.Error:
+                pass
+            raise MigrationError(
+                f"曲库状态库 schema {from_version}→{SCHEMA_VERSION} 迁移失败"
+                f"（已回滚，原库与备份保留）: {exc}") from exc
+
+    @staticmethod
+    def _legacy_decision_entry(key: str, model: str, payload, created: str):
+        """把 v2.4 ai_cache 决策 payload 归一成账本条目；损坏/未知返回 None。"""
+        if not isinstance(payload, dict):
+            return None
+        decision = payload.get("decision")
+        if decision not in ("adopted", "ignored"):
+            return None
+        version = payload.get("version")
+        now = _now()
+        if version == 2:
+            hist = payload.get("history", [])
+            if not isinstance(hist, list):
+                return None
+            for h in hist:
+                if not isinstance(h, dict):
+                    return None
+                if h.get("decision") not in (None, "none", "adopted", "ignored"):
+                    return None
+            for k in ("override_keep_rel", "keep_filename",
+                      "suggestion_key", "model", "reason", "decided_at"):
+                if k in payload and payload.get(k) is not None \
+                        and not isinstance(payload.get(k), str):
+                    return None
+            if "confidence" in payload:
+                c = payload.get("confidence")
+                if isinstance(c, bool) or not isinstance(c, (int, float)):
+                    return None
+            top_snap = payload.get("marks_snapshot")
+            if top_snap is not None and not isinstance(top_snap, list):
+                return None
+            before = {
+                "decision": "none", "override_keep_rel": "",
+                "keep_filename": "", "marks_snapshot": None,
+            }
+            if hist:
+                h = hist[-1]
+                before = {
+                    "decision": str(h.get("decision") or "none"),
+                    "override_keep_rel": str(h.get("override_keep_rel") or ""),
+                    "keep_filename": str(h.get("keep_filename") or ""),
+                    "marks_snapshot": h.get("marks_snapshot")
+                    if isinstance(h.get("marks_snapshot"), list) else None,
+                }
+            # v2 顶层 marks_snapshot 是最近一次操作前/恢复用快照，保留在 before_json
+            if isinstance(top_snap, list):
+                before["marks_snapshot"] = top_snap
+            after = {
+                "decision": decision,
+                "override_keep_rel": str(payload.get("override_keep_rel") or ""),
+                "keep_filename": str(payload.get("keep_filename") or ""),
+                "marks_snapshot": top_snap if isinstance(top_snap, list) else None,
+                "suggestion_key": str(payload.get("suggestion_key") or ""),
+                "model": str(model or payload.get("model") or ""),
+                "confidence": float(payload.get("confidence") or 0.0),
+                "reason": str(payload.get("reason") or ""),
+                "decided_at": str(payload.get("decided_at") or "") or created or now,
+                "migrated": True,
+            }
+        elif version in (1, None):
+            for k in ("override_keep_rel", "keep_filename", "suggestion_key",
+                      "model", "reason", "decided_at"):
+                if k in payload and payload.get(k) is not None \
+                        and not isinstance(payload.get(k), str):
+                    return None
+            if "confidence" in payload:
+                c = payload.get("confidence")
+                if isinstance(c, bool) or not isinstance(c, (int, float)):
+                    return None
+            before = {
+                "decision": "none", "override_keep_rel": "",
+                "keep_filename": "", "marks_snapshot": None,
+            }
+            prev = payload.get("previous")
+            if isinstance(prev, dict):
+                before = {
+                    "decision": str(prev.get("decision") or "none"),
+                    "override_keep_rel": str(prev.get("override_keep_rel") or ""),
+                    "keep_filename": str(prev.get("keep_filename") or ""),
+                    "marks_snapshot": prev.get("marks_snapshot")
+                    if isinstance(prev.get("marks_snapshot"), list) else None,
+                }
+            after = {
+                "decision": decision,
+                "override_keep_rel": str(payload.get("override_keep_rel") or ""),
+                "keep_filename": str(payload.get("keep_filename") or ""),
+                "marks_snapshot": None,
+                "suggestion_key": str(payload.get("suggestion_key") or ""),
+                "model": str(model or payload.get("model") or ""),
+                "confidence": float(payload.get("confidence") or 0.0),
+                "reason": str(payload.get("reason") or ""),
+                "decided_at": str(payload.get("decided_at") or "") or created or now,
+                "migrated": True,
+            }
+        else:
+            return None
+        prefix = "dupkeep_decision:"
+        subject = key[len(prefix):] if key.startswith(prefix) else str(
+            payload.get("group_key") or key)
+        if not subject:
+            return None
+        kind = ("ai_dupkeep_adopt" if decision == "adopted"
+                else "ai_dupkeep_ignore")
+        ts = after.get("decided_at") or created or now
+        return subject, kind, before, after, ts, created or now
+
+    def _migrate_legacy_decisions_conn(self, conn) -> None:
+        """把 v2.4 ai_cache(kind='dupkeep_decision') 有效决策迁入 decision_log。
+
+        损坏/未知 decision 不迁、保留原 key、记日志、不阻塞打开；有效项
+        归入同一个 backup=False 的 decide 批次（直接 INSERT，不触发备份）。
+        """
+        rows = conn.execute(
+            "SELECT key, model, payload, created FROM ai_cache WHERE kind=?",
+            (DECISION_KIND,)).fetchall()
+        migrated = []
+        for r in rows:
+            key = str(r["key"] or "")
+            try:
+                payload = json.loads(r["payload"] or "")
+            except (TypeError, ValueError):
+                _LOG.warning("旧决策 payload JSON 损坏，保留不迁移: %s", key)
+                continue
+            parsed = self._legacy_decision_entry(
+                key, str(r["model"] or ""), payload, str(r["created"] or ""))
+            if parsed is None:
+                _LOG.warning("旧决策 payload 非法/未知 decision，保留不迁移: %s", key)
+                continue
+            migrated.append((key, parsed))
+        if not migrated:
+            return
+        now = _now()
+        started = min((p[1][5] for p in migrated), default=now) or now
+        cur = conn.execute(
+            "INSERT INTO batches(kind, started, finished, summary)"
+            " VALUES('decide', ?, ?, ?)",
+            (started, now, "迁移 v2.4 重复组建议决策"))
+        batch_id = int(cur.lastrowid)
+        for key, (subject, kind, before, after, ts, _created) in migrated:
+            self._insert_decision_conn(
+                conn, batch_id, kind, subject, "", before, after,
+                note="由 v2.4 ai_cache 迁移", ts=ts)
+            conn.execute(
+                "DELETE FROM ai_cache WHERE key=? AND kind=?",
+                (key, DECISION_KIND))
 
     def _quarantine_and_rebuild(self) -> None:
         """坏库改名留存（.corrupt-时间戳），再重建一个空库。"""
@@ -283,15 +526,27 @@ class LibraryDB:
             raise RuntimeError("曲库状态库未打开")
         return self._conn
 
-    def backup(self) -> None:
-        """留一份 .bak（每批开始调用一次；损坏时可人工改名救回）。"""
+    def backup(self, strict: bool = False) -> None:
+        """留一份 .bak（每批开始调用一次；损坏时可人工改名救回）。
+
+        strict=True 用于 schema 迁移前：备份失败必须抛 MigrationError 中止
+        迁移，不允许静默继续。
+        """
         if self._conn is None or not self.db_path.exists():
+            if strict:
+                raise MigrationError("迁移前备份失败：状态库文件不存在")
             return
         try:
             self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-            shutil.copy2(str(self.db_path), str(self.db_path) + ".bak")
-        except (sqlite3.Error, OSError):
-            pass  # 备份失败不阻塞主流程
+            dst = Path(str(self.db_path) + ".bak")
+            shutil.copy2(str(self.db_path), str(dst))
+            if not dst.is_file() or dst.stat().st_size != self.db_path.stat().st_size:
+                raise OSError("备份文件校验失败")
+        except Exception as exc:
+            if strict:
+                raise MigrationError(f"迁移前备份失败: {exc}") from exc
+            # 备份失败不阻塞普通文件操作（旧行为）
+            pass
 
     # ---------------- tracks ----------------
     def get_track(self, rel_path: str):
@@ -750,8 +1005,12 @@ class LibraryDB:
         return [dict(r) for r in rows]
 
     # ---------------- batches ----------------
-    def begin_batch(self, kind: str, summary: str = "") -> int:
-        self.backup()
+    def begin_batch(self, kind: str, summary: str = "",
+                    backup: bool = True) -> int:
+        # 文件操作批次默认先整库备份；decide（人工决定）显式 backup=False，
+        # 不产生/不改 .bak（v2.6）。
+        if backup:
+            self.backup()
         with self.conn:
             cur = self.conn.execute(
                 "INSERT INTO batches(kind, started, summary) VALUES(?,?,?)",
@@ -802,13 +1061,24 @@ class LibraryDB:
                 "UPDATE journal SET undone=1, undo_of=? WHERE id=?",
                 (int(undo_journal_id), int(journal_id)))
 
-    def undoable_entries(self, batch_id: int) -> list:
-        """该批中「成功、可逆、尚未撤销」的条目（按 id 倒序，撤销从后往前）"""
+    def undoable_entries(self, batch_id: int, entry_ids: list = None) -> list:
+        """该批中「成功、可逆、尚未撤销」的条目（按 id 倒序，撤销从后往前）。
+
+        entry_ids=None 表示整批；传入列表时只返回其中命中的可撤销条目。
+        """
+        if entry_ids is not None:
+            ids = [int(x) for x in dict.fromkeys(entry_ids)]
+            if not ids:
+                return []
         rows = self.conn.execute(
             "SELECT * FROM journal WHERE batch_id=? AND ok=1"
             " AND reversible=1 AND undone=0 ORDER BY id DESC",
             (int(batch_id),)).fetchall()
-        return [dict(r) for r in rows]
+        out = [dict(r) for r in rows]
+        if entry_ids is not None:
+            allowed = set(ids)
+            out = [e for e in out if int(e["id"]) in allowed]
+        return out
 
     def last_undoable_batch(self):
         """最近一个仍有可撤销条目的批次（没有则 None）"""
@@ -985,13 +1255,12 @@ class LibraryDB:
                  _now()))
 
     def clear_ai_cache(self, include_decisions: bool = False) -> int:
-        """清 AI 结论缓存；默认保留 dupkeep_decision（v2.4 决策）"""
+        """清空全部 ai_cache（v2.6 起决策已迁 decision_log，本表回归纯缓存）。
+
+        include_decisions 仅为旧调用兼容保留，不再有保留决策键的特判。
+        """
         with self.conn:
-            if include_decisions:
-                cur = self.conn.execute("DELETE FROM ai_cache")
-            else:
-                cur = self.conn.execute(
-                    "DELETE FROM ai_cache WHERE kind <> ?", (DECISION_KIND,))
+            cur = self.conn.execute("DELETE FROM ai_cache")
             return int(cur.rowcount)
 
     # ---------------- v2.4 重复保留决策：单连接单事务组合方法 ----------------
@@ -1125,10 +1394,436 @@ class LibraryDB:
     def undo_dupkeep_decision(self, key: str, model: str, payload: dict,
                               restore_group_key: str = "",
                               mark_snapshot: list = None) -> None:
-        """撤销决策：单事务 upsert 决策行；有快照时先原子恢复 marks。"""
+        """撤销决策：单事务 upsert 决策行；有快照时先原子恢复 marks。
+
+        旧 v2.4 接口（仅兼容保留）；v2.6 起决策写入 decision_log。
+        """
         with self.conn:
             if mark_snapshot is not None:
                 self._restore_marks_snapshot_conn(
                     self.conn, mark_snapshot, restore_group_key, None)
             self._upsert_ai_cache_conn(
                 self.conn, key, DECISION_KIND, model, payload)
+
+    # ---------------- v2.6 统一决策账本 decision_log ----------------
+    _ORIGINAL_DECISION_KINDS = (
+        "mark_keep", "mark_ignore", "mark_pending",
+        "ai_dupkeep_adopt", "ai_dupkeep_ignore")
+
+    @staticmethod
+    def _parse_decision_row(row) -> dict:
+        if row is None:
+            return None
+        d = dict(row)
+        for k, out in (("before_json", "before"), ("after_json", "after")):
+            try:
+                parsed = json.loads(d.get(k) or "{}")
+            except (TypeError, ValueError):
+                parsed = {}
+            d[out] = parsed if isinstance(parsed, dict) else {}
+        d["undone"] = 1 if int(d.get("undone") or 0) else 0
+        d["undo_of"] = int(d.get("undo_of") or 0)
+        d["id"] = int(d["id"])
+        d["batch_id"] = int(d["batch_id"] or 0)
+        return d
+
+    def _insert_decision_conn(self, conn, batch_id: int, kind: str,
+                              subject: str, rel_path: str = "",
+                              before: dict = None, after: dict = None,
+                              note: str = "", undo_of: int = 0,
+                              ts: str = None) -> int:
+        """事务内追加一条决策回执（不得自行提交；测试可注入异常）。"""
+        cur = conn.execute(
+            "INSERT INTO decision_log(batch_id, ts, kind, subject, rel_path,"
+            " before_json, after_json, undone, undo_of, note)"
+            " VALUES(?,?,?,?,?,?,?,0,?,?)",
+            (int(batch_id), ts or _now(), str(kind), str(subject),
+             str(rel_path or ""),
+             json.dumps(before or {}, ensure_ascii=False, default=str),
+             json.dumps(after or {}, ensure_ascii=False, default=str),
+             int(undo_of), str(note or "")))
+        return int(cur.lastrowid)
+
+    def append_decision(self, batch_id: int, kind: str, subject: str,
+                        rel_path: str = "", before: dict = None,
+                        after: dict = None, note: str = "",
+                        undo_of: int = 0, ts: str = None) -> int:
+        with self.conn:
+            return self._insert_decision_conn(
+                self.conn, batch_id, kind, subject, rel_path, before, after,
+                note, undo_of, ts)
+
+    def get_decision(self, entry_id: int) -> dict:
+        row = self.conn.execute(
+            "SELECT * FROM decision_log WHERE id=?",
+            (int(entry_id),)).fetchone()
+        return self._parse_decision_row(row)
+
+    def _get_decision_conn(self, conn, entry_id: int) -> dict:
+        row = conn.execute(
+            "SELECT * FROM decision_log WHERE id=?",
+            (int(entry_id),)).fetchone()
+        return self._parse_decision_row(row)
+
+    def list_decisions(self, batch_id: int = None, subject: str = None,
+                       kind: str = None, undone: int = None,
+                       order_desc: bool = False,
+                       limit: int = None) -> list:
+        conds, args = [], []
+        if batch_id is not None:
+            conds.append("batch_id=?")
+            args.append(int(batch_id))
+        if subject is not None:
+            conds.append("subject=?")
+            args.append(str(subject))
+        if kind is not None:
+            if isinstance(kind, (list, tuple, set)):
+                ks = [str(k) for k in kind]
+                if not ks:
+                    return []
+                conds.append("kind IN (%s)" % ",".join("?" for _ in ks))
+                args.extend(ks)
+            else:
+                conds.append("kind=?")
+                args.append(str(kind))
+        if undone is not None:
+            conds.append("undone=?")
+            args.append(1 if undone else 0)
+        sql = "SELECT * FROM decision_log"
+        if conds:
+            sql += " WHERE " + " AND ".join(conds)
+        sql += " ORDER BY id " + ("DESC" if order_desc else "ASC")
+        if limit is not None:
+            sql += " LIMIT ?"
+            args.append(int(limit))
+        rows = self.conn.execute(sql, args).fetchall()
+        return [self._parse_decision_row(r) for r in rows]
+
+    def mark_decision_undone(self, entry_id: int, undo_entry_id: int) -> None:
+        with self.conn:
+            self.conn.execute(
+                "UPDATE decision_log SET undone=1, undo_of=? WHERE id=?",
+                (int(undo_entry_id), int(entry_id)))
+
+    def latest_active_original_decision(self, subject: str) -> dict:
+        rows = self.conn.execute(
+            "SELECT * FROM decision_log WHERE subject=? AND undone=0"
+            " AND kind IN ('ai_dupkeep_adopt','ai_dupkeep_ignore')"
+            " ORDER BY id DESC LIMIT 1", (str(subject),)).fetchall()
+        return self._parse_decision_row(rows[0]) if rows else None
+
+    def effective_dupkeep_override(self, group_key: str) -> str:
+        row = self.conn.execute(
+            "SELECT after_json FROM decision_log WHERE subject=? AND undone=0"
+            " AND kind='ai_dupkeep_adopt' ORDER BY id DESC LIMIT 1",
+            (str(group_key),)).fetchone()
+        if row is None:
+            return ""
+        try:
+            data = json.loads(row["after_json"] or "{}")
+        except (TypeError, ValueError):
+            return ""
+        return str((data or {}).get("override_keep_rel") or "")
+
+    def apply_mark_decisions_with_log(self, batch_id: int, mark_ids: list,
+                                      status: str) -> dict:
+        """写 decision_log + 更新 marks，单连接单事务；任何失败整批回滚。"""
+        kind_map = {"keep": "mark_keep", "ignored": "mark_ignore",
+                    "pending": "mark_pending"}
+        if status not in kind_map:
+            raise ValueError(f"非法标记状态: {status!r}")
+        kind = kind_map[status]
+        ids = []
+        for mid in mark_ids or []:
+            try:
+                mid = int(mid)
+            except (TypeError, ValueError):
+                continue
+            if mid not in ids:
+                ids.append(mid)
+        entries, skipped = [], []
+        with self.conn:
+            conn = self.conn
+            for mid in ids:
+                row = conn.execute(
+                    "SELECT * FROM marks WHERE id=?", (mid,)).fetchone()
+                if row is None:
+                    skipped.append(mid)
+                    continue
+                old_status = str(row["status"] or "pending")
+                old_decided = str(row["decided_at"] or "")
+                rel = str(row["rel_path"] or "")
+                now = _now()
+                conn.execute(
+                    "UPDATE marks SET status=?, decided_at=? WHERE id=?",
+                    (status, now, mid))
+                before = {"mark_id": mid, "status": old_status,
+                          "decided_at": old_decided, "rel_path": rel,
+                          "kind": str(row["kind"] or "")}
+                after = {"mark_id": mid, "status": status,
+                         "decided_at": now, "rel_path": rel,
+                         "kind": str(row["kind"] or "")}
+                did = self._insert_decision_conn(
+                    conn, batch_id, kind, str(mid), rel,
+                    before, after,
+                    note=f"标记 {mid}: {old_status} → {status}")
+                entries.append({"decision_id": did, "mark_id": mid,
+                                "rel_path": rel, "kind": kind})
+        return {"updated": len(entries), "entry_ids":
+                [e["decision_id"] for e in entries],
+                "entries": entries, "skipped": skipped}
+
+    def apply_dupkeep_adopt_with_log(self, batch_id: int, subject: str,
+                                     before: dict, after: dict,
+                                     group_key: str, scope_rels: list,
+                                     mark_rows: list) -> int:
+        """采用 AI 保留建议：单事务替换 marks + 追加 ai_dupkeep_adopt 回执。"""
+        with self.conn:
+            self._replace_duplicate_marks_conn(
+                self.conn, group_key, scope_rels, mark_rows)
+            return self._insert_decision_conn(
+                self.conn, batch_id, "ai_dupkeep_adopt", subject,
+                str(after.get("keep_filename") or ""), before, after,
+                note="采用 AI 保留建议")
+
+    def apply_dupkeep_ignore_with_log(self, batch_id: int, subject: str,
+                                      before: dict, after: dict) -> int:
+        """忽略 AI 保留建议：单事务追加 ai_dupkeep_ignore 回执（不动 marks）。"""
+        with self.conn:
+            return self._insert_decision_conn(
+                self.conn, batch_id, "ai_dupkeep_ignore", subject,
+                str(after.get("keep_filename") or ""), before, after,
+                note="忽略 AI 保留建议")
+
+    @staticmethod
+    def _mark_kind(kind: str) -> bool:
+        return kind in ("mark_keep", "mark_ignore", "mark_pending")
+
+    def _decision_state_matches_after_conn(self, conn, row: dict) -> tuple:
+        """检查对象当前状态是否仍等于该条目的 after_json。"""
+        kind = row["kind"]
+        subject = row["subject"]
+        if self._mark_kind(kind):
+            try:
+                mid = int(subject)
+            except (TypeError, ValueError):
+                return False, "标记编号非法"
+            m = conn.execute(
+                "SELECT status FROM marks WHERE id=?", (mid,)).fetchone()
+            if m is None:
+                return False, "标记已不存在"
+            want = str(row["after"].get("status") or "")
+            if str(m["status"] or "") != want:
+                return False, f"标记状态已变为 {m['status']}，不能自动撤销"
+            return True, ""
+        if kind == "ai_dupkeep_adopt":
+            if not isinstance(row["before"].get("marks_snapshot"), list):
+                return False, "缺少标记快照，拒绝自动撤销"
+            latest = self.latest_active_original_decision(subject)
+            if latest is None or int(latest["id"]) != int(row["id"]):
+                return False, "决定已被后续操作改变（跳过）"
+            eff_row = conn.execute(
+                "SELECT after_json FROM decision_log WHERE subject=?"
+                " AND undone=0 AND kind='ai_dupkeep_adopt'"
+                " ORDER BY id DESC LIMIT 1", (subject,)).fetchone()
+            try:
+                eff = str((json.loads(eff_row["after_json"] or "{}")
+                           if eff_row else {}).get("override_keep_rel") or "")
+            except (TypeError, ValueError):
+                eff = ""
+            want = str(row["after"].get("override_keep_rel") or "")
+            if eff != want:
+                return False, f"当前保留项已变为 {eff or '空'}，不能自动撤销"
+            return True, ""
+        if kind == "ai_dupkeep_ignore":
+            latest = self.latest_active_original_decision(subject)
+            if latest is None or int(latest["id"]) != int(row["id"]):
+                return False, "决定已被后续操作改变（跳过）"
+            return True, ""
+        return False, "未知决定类型"
+
+    def decision_undo_check(self, entry_id: int) -> tuple:
+        row = self.get_decision(entry_id)
+        if row is None:
+            return False, "决策条目不存"
+        if row["undone"]:
+            return False, "该决定已撤销"
+        if row["kind"] in self._ORIGINAL_DECISION_KINDS:
+            return self._decision_state_matches_after_conn(self.conn, row)
+        if row["kind"] == "undo":
+            return self.decision_redo_check(entry_id)
+        if row["kind"] == "redo":
+            undo_row = self.get_decision(row["undo_of"])
+            original_id = int(undo_row["undo_of"]) if undo_row else 0
+            orig = self.get_decision(original_id) if original_id else None
+            if orig is None:
+                return False, "找不到对应的原始决定"
+            if orig["undone"]:
+                return False, "原始决定已撤销"
+            return self._decision_state_matches_after_conn(self.conn, orig)
+        return False, "未知决定类型"
+
+    def decision_redo_check(self, entry_id: int) -> tuple:
+        row = self.get_decision(entry_id)
+        if row is None:
+            return False, "决策条目不存"
+        if row["undone"]:
+            return False, "该撤销条目已再次撤销"
+        if row["kind"] != "undo":
+            return False, "只有撤销条目可通过重做反向撤销"
+        orig = self.get_decision(row["undo_of"])
+        if orig is None:
+            return False, "找不到对应的原始决定"
+        # 当前状态必须仍等于撤销后的状态（undo.after = original.before）
+        kind = orig["kind"]
+        subject = orig["subject"]
+        if self._mark_kind(kind):
+            try:
+                mid = int(subject)
+            except (TypeError, ValueError):
+                return False, "标记编号非法"
+            m = self.conn.execute(
+                "SELECT status FROM marks WHERE id=?", (mid,)).fetchone()
+            if m is None:
+                return False, "标记已不存在"
+            want = str(row["after"].get("status") or "")
+            if str(m["status"] or "") != want:
+                return False, f"标记状态已变为 {m['status']}，不能自动重做"
+            return True, ""
+        if kind == "ai_dupkeep_adopt":
+            if not isinstance(orig["after"].get("marks_rows"), list):
+                return False, "缺少重做所需标记快照，拒绝自动重做"
+            if self.latest_active_original_decision(subject) is not None:
+                return False, "已有新的决定，不能自动重做"
+            return True, ""
+        if kind == "ai_dupkeep_ignore":
+            if self.latest_active_original_decision(subject) is not None:
+                return False, "已有新的决定，不能自动重做"
+            return True, ""
+        return False, "该决定不可自动重做"
+
+    def _undo_original_decision_conn(self, conn, undo_batch_id: int,
+                                     row: dict) -> None:
+        kind, subject, rel = row["kind"], row["subject"], row["rel_path"]
+        before, after = row["after"], row["before"]
+        if self._mark_kind(kind):
+            mid = int(subject)
+            conn.execute(
+                "UPDATE marks SET status=?, decided_at=? WHERE id=?",
+                (str(after.get("status") or "pending"),
+                 str(after.get("decided_at") or ""), mid))
+        elif kind == "ai_dupkeep_adopt":
+            snap = after.get("marks_snapshot")
+            if not isinstance(snap, list):
+                raise RuntimeError("缺少标记快照")
+            self._restore_marks_snapshot_conn(conn, snap, subject, None)
+        undo_id = self._insert_decision_conn(
+            conn, undo_batch_id, "undo", subject, rel, before, after,
+            note=f"撤销 {kind}", undo_of=row["id"])
+        conn.execute(
+            "UPDATE decision_log SET undone=1, undo_of=? WHERE id=?",
+            (undo_id, row["id"]))
+
+    def undo_decision_entry(self, undo_batch_id: int,
+                            entry_id: int) -> tuple:
+        """撤销一条原始决定（单连接单事务）；状态不一致/缺快照拒绝。"""
+        row = self.get_decision(entry_id)
+        if row is None:
+            return False, "决策条目不存"
+        if row["undone"]:
+            return False, "该决定已撤销"
+        if row["kind"] == "undo":
+            return self.redo_decision_entry(undo_batch_id, entry_id)
+        if row["kind"] not in self._ORIGINAL_DECISION_KINDS + ("redo",):
+            return False, "未知决定类型"
+        ok, err = self.decision_undo_check(entry_id)
+        if not ok:
+            return False, err
+        if row["kind"] == "redo":
+            undo_row = self.get_decision(row["undo_of"])
+            orig = (self.get_decision(undo_row["undo_of"])
+                    if undo_row and undo_row.get("undo_of") else None)
+            if orig is None:
+                return False, "找不到对应的原始决定"
+            try:
+                with self.conn:
+                    conn = self.conn
+                    # 再撤销原决定：恢复 original.before 状态
+                    if self._mark_kind(orig["kind"]):
+                        conn.execute(
+                            "UPDATE marks SET status=?, decided_at=? WHERE id=?",
+                            (str(orig["before"].get("status") or "pending"),
+                             str(orig["before"].get("decided_at") or ""),
+                             int(orig["subject"])))
+                    elif orig["kind"] == "ai_dupkeep_adopt":
+                        snap = orig["before"].get("marks_snapshot")
+                        if not isinstance(snap, list):
+                            raise RuntimeError("缺少标记快照")
+                        self._restore_marks_snapshot_conn(
+                            conn, snap, orig["subject"], None)
+                    new_undo = self._insert_decision_conn(
+                        conn, undo_batch_id, "undo", orig["subject"],
+                        orig["rel_path"], orig["after"], orig["before"],
+                        note="再次撤销", undo_of=orig["id"])
+                    conn.execute(
+                        "UPDATE decision_log SET undone=1, undo_of=? WHERE id=?",
+                        (new_undo, orig["id"]))
+                    conn.execute(
+                        "UPDATE decision_log SET undone=1, undo_of=? WHERE id=?",
+                        (new_undo, row["id"]))
+                return True, ""
+            except Exception as exc:
+                return False, f"撤销失败（已回滚）: {exc}"
+        try:
+            with self.conn:
+                self._undo_original_decision_conn(
+                    self.conn, undo_batch_id, row)
+            return True, ""
+        except Exception as exc:
+            return False, f"撤销失败（已回滚）: {exc}"
+
+    def redo_decision_entry(self, undo_batch_id: int,
+                            entry_id: int) -> tuple:
+        """撤销一条 undo 行 = 重做原决定（append-only 写 redo 行）。"""
+        row = self.get_decision(entry_id)
+        if row is None:
+            return False, "决策条目不存"
+        if row["undone"]:
+            return False, "该撤销条目已再次撤销"
+        if row["kind"] != "undo":
+            return False, "只有撤销条目可重做"
+        ok, err = self.decision_redo_check(entry_id)
+        if not ok:
+            return False, err
+        orig = self.get_decision(row["undo_of"])
+        kind, subject, rel = orig["kind"], orig["subject"], orig["rel_path"]
+        try:
+            with self.conn:
+                conn = self.conn
+                if self._mark_kind(kind):
+                    conn.execute(
+                        "UPDATE marks SET status=?, decided_at=? WHERE id=?",
+                        (str(orig["after"].get("status") or "pending"),
+                         str(orig["after"].get("decided_at") or ""),
+                         int(subject)))
+                elif kind == "ai_dupkeep_adopt":
+                    mark_rows = orig["after"].get("marks_rows")
+                    if not isinstance(mark_rows, list):
+                        raise RuntimeError("缺少重做所需标记快照")
+                    scope = orig["after"].get("marks_scope_rels") or []
+                    self._restore_marks_snapshot_conn(
+                        conn, mark_rows, subject, scope)
+                # 重新激活原决定；撤销行标记已再次撤销
+                conn.execute(
+                    "UPDATE decision_log SET undone=0 WHERE id=?",
+                    (orig["id"],))
+                redo_id = self._insert_decision_conn(
+                    conn, undo_batch_id, "redo", subject, rel,
+                    row["after"], row["before"],
+                    note=f"重做 {kind}", undo_of=row["id"])
+                conn.execute(
+                    "UPDATE decision_log SET undone=1, undo_of=? WHERE id=?",
+                    (redo_id, row["id"]))
+            return True, ""
+        except Exception as exc:
+            return False, f"重做失败（已回滚）: {exc}"

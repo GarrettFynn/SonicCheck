@@ -151,7 +151,9 @@ def main():
           {"content_hash", "hash_size", "hash_mtime", "hash_algo"} <= cols)
     ver = db2.conn.execute(
         "SELECT value FROM meta WHERE key='schema_version'").fetchone()[0]
-    check("版本号推进到 5", ver == "5", ver)
+    from core.library_db import SCHEMA_VERSION
+    check(f"版本号推进到当前 SCHEMA_VERSION({SCHEMA_VERSION})",
+          ver == str(SCHEMA_VERSION), ver)
     check("老数据原样保留", db2.get_track("old.flac")["score"] == 80.0)
     db2.close()
     db.close()
