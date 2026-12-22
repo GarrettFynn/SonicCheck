@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""重复组「AI 保留建议」决策状态机（v2.4.0，Qt-free）
+"""重复组「AI 保留建议」决策状态机（v2.6，Qt-free）
 
-存储沿用 ai_cache(kind='dupkeep_decision', key='dupkeep_decision:<group_key>')，
-payload 为 v2：
-- decision: adopted / ignored / none
-- override_keep_rel / keep_filename
-- history: 逐级撤销栈（每项带该状态对应的 marks_snapshot，上限 32）
-- marks_snapshot: 最近一次操作前该组范围 duplicate 标记快照（9 字段，不含 id）
-- 建议元信息：suggestion_key / model / confidence / reason / decided_at
+v2.6 起决策不再写 ai_cache，改存统一决策账本 `decision_log`（schema 6）：
+- 每次采用/忽略追加一条 `ai_dupkeep_adopt` / `ai_dupkeep_ignore`；
+- `before_json` 保存操作前状态与完整 9 字段 marks 快照（撤销恢复用）；
+- `after_json` 保存新状态、建议元信息、摘要与重做所需 marks_rows；
+- 撤销由 LibraryDB 单事务写反向 `undo` 行并恢复 marks；`undo` 行可再撤销=重做。
 
+建议缓存（AI 原始回复）仍走 ai_cache(kind='dupkeep')，与决策账本分离。
 所有写库都走 LibraryDB 的单连接单事务组合方法；本模块不直接拼 SQL、
-不调用 begin_batch/backup、不移动/改名/删除任何音频文件。
+不移动/改名/删除任何音频文件。
 """
 
 import copy
@@ -19,6 +18,7 @@ import sqlite3
 from collections import Counter
 from datetime import datetime
 
+from core import decisions as decision_log
 from core.marks import (KIND_DUPLICATE, build_duplicate_marks, group_key_of)
 from core.library_db import to_rel
 
@@ -137,42 +137,97 @@ def _normalize_decision_payload(payload):
     return d
 
 
+def _normalize_history_state(row: dict) -> dict:
+    b = row.get("before") if isinstance(row.get("before"), dict) else {}
+    decision = str(b.get("decision") or "none")
+    if decision not in _DECISIONS:
+        decision = "none"
+    snap = b.get("marks_snapshot")
+    return {
+        "decision": decision,
+        "override_keep_rel": str(b.get("override_keep_rel") or ""),
+        "keep_filename": str(b.get("keep_filename") or ""),
+        "marks_snapshot": _copy_snapshot(snap) if isinstance(snap, list) else None,
+    }
+
+
 def load_decision(db, group_key: str):
-    """读某组决策 payload v2；不存在/旧版/损坏返回 None 且不删除。"""
+    """从 decision_log 重建当前决策视图（兼容 v2 字段结构）。
+
+    - decision / override：由仍有效（undone=0）的原始决定重建；effective override
+      取最新未撤销 adopt（ignore 不改变 override）；
+    - history：仍有效的原始决定各自的 before 状态（逐级撤销栈）；
+    - marks_snapshot：最近一条有效账本事件 after 中的当前快照（用于展示/恢复）。
+    无任何账本记录返回 None。
+    """
     try:
-        row = db.get_ai_cache(decision_key(group_key))
+        rows = db.list_decisions(subject=str(group_key))
     except sqlite3.Error:
         raise
-    if row is None:
+    if not rows:
         return None
-    if row.get("kind") and row.get("kind") != DECISION_KIND:
-        return None
-    return _normalize_decision_payload(row.get("payload"))
+    active = [r for r in rows
+              if r["kind"] in ("ai_dupkeep_adopt", "ai_dupkeep_ignore")
+              and not int(r["undone"])]
+    active_events = [r for r in rows if not int(r["undone"])]
+    latest_event = active_events[-1] if active_events else rows[-1]
+    if active:
+        last = active[-1]
+        decision = ("adopted" if last["kind"] == "ai_dupkeep_adopt"
+                    else "ignored")
+        override = decision_log.effective_dupkeep_override(db, group_key)
+        adopt_active = [r for r in active
+                        if r["kind"] == "ai_dupkeep_adopt"]
+        src = adopt_active[-1] if adopt_active else last
+        keep_filename = str((src.get("after") or {}).get("keep_filename") or "")
+    else:
+        after = latest_event.get("after") if isinstance(
+            latest_event.get("after"), dict) else {}
+        decision = str(after.get("decision") or "none")
+        if decision not in _DECISIONS:
+            decision = "none"
+        override = decision_log.effective_dupkeep_override(db, group_key)
+        keep_filename = str(after.get("keep_filename") or "")
+    history = [_normalize_history_state(r)
+               for r in active[-HISTORY_LIMIT:]]
+    ev_after = latest_event.get("after") if isinstance(
+        latest_event.get("after"), dict) else {}
+    top = ev_after.get("marks_snapshot")
+    top_snapshot = _copy_snapshot(top) if isinstance(top, list) else None
+    meta_src = ev_after if any(
+        k in ev_after for k in ("suggestion_key", "model", "reason",
+                                "confidence", "decided_at")) else (
+        active[-1].get("after") if active else {})
+    if not isinstance(meta_src, dict):
+        meta_src = {}
+    try:
+        conf = float(meta_src.get("confidence", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        conf = 0.0
+    return {
+        "version": DECISION_VERSION,
+        "decision": decision,
+        "override_keep_rel": override,
+        "keep_filename": keep_filename,
+        "history": history,
+        "marks_snapshot": top_snapshot,
+        "suggestion_key": str(meta_src.get("suggestion_key") or ""),
+        "model": str(meta_src.get("model") or ""),
+        "confidence": conf,
+        "reason": str(meta_src.get("reason") or ""),
+        "decided_at": str(meta_src.get("decided_at")
+                          or latest_event.get("ts") or ""),
+    }
 
 
 def active_override(db, group_key: str) -> str:
-    """仅 adopted 且 override 非空时返回保留项相对路径，否则空串。"""
-    dec = load_decision(db, group_key)
-    if dec and dec.get("decision") == "adopted" \
-            and dec.get("override_keep_rel"):
-        return str(dec["override_keep_rel"])
-    return ""
+    """该组当前生效（最新未撤销 adopt）的保留项相对路径；没有返回空串。"""
+    return decision_log.effective_dupkeep_override(db, group_key)
 
 
 def load_overrides(db) -> dict:
-    """全部生效中的 override：{group_key: keep_rel}。"""
-    out = {}
-    for row in db.list_dupkeep_decisions():
-        key = str(row.get("key") or "")
-        if not key.startswith(DECISION_KEY_PREFIX):
-            continue
-        dec = _normalize_decision_payload(row.get("payload"))
-        if not dec or dec.get("decision") != "adopted":
-            continue
-        rel = str(dec.get("override_keep_rel") or "")
-        if rel:
-            out[key[len(DECISION_KEY_PREFIX):]] = rel
-    return out
+    """全部生效中的 override：{group_key: keep_rel}（ignore 不改 override）。"""
+    return decision_log.list_effective_dupkeep_overrides(db)
 
 
 def apply_overrides(db, groups: list) -> int:
@@ -427,8 +482,25 @@ def build_decision_payload(prev, decision: str, override_keep_rel: str = "",
     }
 
 
+def _prev_state(prev, marks_snapshot: list) -> dict:
+    """把操作前视图整理成 before_json（撤销恢复依赖 marks_snapshot）。"""
+    prev = prev or {}
+    return {
+        "decision": str(prev.get("decision") or "none"),
+        "override_keep_rel": str(prev.get("override_keep_rel") or ""),
+        "keep_filename": str(prev.get("keep_filename") or ""),
+        "marks_snapshot": _copy_snapshot(marks_snapshot)
+        if isinstance(marks_snapshot, list) else None,
+        "suggestion_key": str(prev.get("suggestion_key") or ""),
+        "model": str(prev.get("model") or ""),
+        "confidence": float(prev.get("confidence", 0.0) or 0.0),
+        "reason": str(prev.get("reason") or ""),
+        "decided_at": str(prev.get("decided_at") or ""),
+    }
+
+
 def adopt_suggestion(db, group, suggestion: dict, root: str):
-    """采用建议：校验 → 快照 → 协调 marks → 原子写决策；不动文件。"""
+    """采用建议：校验 → 开 decide 批次(backup=False) → 单事务换 marks+记账本。"""
     if not isinstance(suggestion, dict) or \
             suggestion.get("version") != SUGGESTION_VERSION:
         return False, "旧版或无效建议，不可采用；请重新运行建议"
@@ -477,23 +549,60 @@ def adopt_suggestion(db, group, suggestion: dict, root: str):
             "created": old["created"] if old is not None else "",
             "decided_at": old["decided_at"] if old is not None else "",
         })
-    payload = build_decision_payload(
-        prev, "adopted", keep_rel, keep_item.filename,
-        marks_snapshot=snapshot_before, suggestion=norm,
-        top_snapshot=snapshot_before)
+    before = _prev_state(prev, snapshot_before)
+    sug_key = str(norm.get("cache_key") or
+                  (prev.get("suggestion_key") if prev else "") or "")
+    model = str(norm.get("model") or
+                (prev.get("model") if prev else "") or "")
     try:
-        db.apply_dupkeep_adopt(
-            decision_key(gk), str(payload.get("model") or ""), payload,
-            gk, scope_rels, mark_rows)
+        conf = float(norm.get("confidence")
+                     if norm.get("confidence") is not None
+                     else (prev.get("confidence", 0.0) if prev else 0.0))
+    except (TypeError, ValueError):
+        conf = 0.0
+    reason = str(norm.get("reason")
+                 if "reason" in norm
+                 else (prev.get("reason", "") if prev else ""))
+    after = {
+        "decision": "adopted",
+        "override_keep_rel": keep_rel,
+        "keep_filename": keep_item.filename,
+        "marks_snapshot": copy.deepcopy(snapshot_before),
+        "marks_rows": copy.deepcopy(mark_rows),
+        "marks_scope_rels": list(scope_rels),
+        "suggestion_key": sug_key,
+        "model": model,
+        "confidence": conf,
+        "reason": reason,
+        "decided_at": _now(),
+    }
+    summary = f"AI 保留建议：采用（保留 {keep_item.filename}）"
+    try:
+        batch_id = db.begin_batch("decide", summary, backup=False)
     except Exception as exc:
         group.keep_override = old_override
         return False, f"采用失败：{exc}"
+    try:
+        db.apply_dupkeep_adopt_with_log(
+            batch_id, gk, before, after, gk, scope_rels, mark_rows)
+    except Exception as exc:
+        group.keep_override = old_override
+        try:
+            db.end_batch(batch_id, f"采用失败：{exc}")
+        except Exception:
+            pass
+        return False, f"采用失败：{exc}"
+    try:
+        db.end_batch(batch_id, f"已采用：保留 {keep_item.filename}"
+                               "（未移动任何文件）")
+    except Exception:
+        pass
     return True, (f"已采用：保留 {keep_item.filename}，"
                   "重复标记已更新（未移动任何文件）")
 
 
 def ignore_suggestion(db, group_key: str, suggestion: dict = None):
-    """忽略建议：只改 decision 并压 history；不动保留项与 marks。"""
+    """忽略建议：decide 批次(backup=False) 写 ai_dupkeep_ignore；不动 marks。"""
     try:
         prev = load_decision(db, group_key)
     except sqlite3.Error as exc:
@@ -515,66 +624,93 @@ def ignore_suggestion(db, group_key: str, suggestion: dict = None):
     old_override = str(prev.get("override_keep_rel") or "") if prev else ""
     old_keep_fn = str(prev.get("keep_filename") or "") if prev else ""
     top = copy.deepcopy(prev.get("marks_snapshot")) if prev else None
-    payload = build_decision_payload(
-        prev, "ignored", old_override, old_keep_fn,
-        marks_snapshot=snapshot_now, suggestion=suggestion,
-        top_snapshot=top)
+    before = _prev_state(prev, snapshot_now)
+    sug = suggestion if isinstance(suggestion, dict) else {}
+    sug_key = str(sug.get("cache_key") or sug.get("suggestion_key") or
+                  (prev.get("suggestion_key") if prev else "") or "")
+    model = str(sug.get("model") or
+                (prev.get("model") if prev else "") or "")
+    if "confidence" in sug and sug.get("confidence") is not None:
+        try:
+            conf = float(sug.get("confidence"))
+        except (TypeError, ValueError):
+            conf = 0.0
+    else:
+        conf = float(prev.get("confidence", 0.0) or 0.0) if prev else 0.0
+    reason = str(sug.get("reason")) if ("reason" in sug) else str(
+        prev.get("reason", "") if prev else "")
+    after = {
+        "decision": "ignored",
+        "override_keep_rel": old_override,
+        "keep_filename": old_keep_fn,
+        "marks_snapshot": _copy_snapshot(top) if isinstance(top, list) else None,
+        "suggestion_key": sug_key,
+        "model": model,
+        "confidence": conf,
+        "reason": reason,
+        "decided_at": _now(),
+    }
+    summary = f"AI 保留建议：忽略（组 {group_key[:8]}）"
     try:
-        db.save_dupkeep_decision(
-            decision_key(group_key), str(payload.get("model") or ""), payload)
+        batch_id = db.begin_batch("decide", summary, backup=False)
     except Exception as exc:
         return False, f"忽略失败：{exc}"
+    try:
+        db.apply_dupkeep_ignore_with_log(
+            batch_id, group_key, before, after)
+    except Exception as exc:
+        try:
+            db.end_batch(batch_id, f"忽略失败：{exc}")
+        except Exception:
+            pass
+        return False, f"忽略失败：{exc}"
+    try:
+        db.end_batch(batch_id, "已忽略该组建议（未改动保留项与标记）")
+    except Exception:
+        pass
     return True, "已忽略该组建议（未改动保留项与标记）"
 
 
 def undo_suggestion(db, group_key: str):
-    """撤销上一步决策：adopted 按快照原子恢复 marks；ignored 只回退状态。"""
+    """撤销该组最近一条有效原始决定（decide 批次 backup=False）。
+
+    采用：按 before_json.marks_snapshot 单事务恢复 marks；忽略：只回退状态。
+    状态被后续改变/缺快照由 LibraryDB 校验并给出原因。
+    """
     try:
-        cur = load_decision(db, group_key)
+        active = decision_log.list_active_decisions(db, group_key)
     except sqlite3.Error as exc:
         return False, f"撤销失败：{exc}"
-    if not cur or not cur.get("history"):
+    if not active:
         return False, "没有可撤销的决策"
-    hist = copy.deepcopy(cur.get("history") or [])
-    popped = hist.pop()
-    if not isinstance(popped, dict):
-        return False, "决策历史损坏，无法撤销"
-    old_decision = popped.get("decision")
-    if old_decision not in _DECISIONS:
-        old_decision = "none"
-    old_override = str(popped.get("override_keep_rel") or "")
-    old_keep_fn = str(popped.get("keep_filename") or "")
-    restoring = cur.get("decision") == "adopted"
-    mark_snapshot = None
-    if restoring:
-        if "marks_snapshot" not in popped \
-                or not isinstance(popped.get("marks_snapshot"), list):
-            return False, "缺少标记快照，拒绝撤销；请重新运行建议"
-        mark_snapshot = _copy_snapshot(popped.get("marks_snapshot"))
-        new_top = copy.deepcopy(mark_snapshot)
-    else:
-        snap = popped.get("marks_snapshot")
-        new_top = _copy_snapshot(snap) if isinstance(snap, list) else None
-    payload = {
-        "version": DECISION_VERSION,
-        "decision": old_decision,
-        "override_keep_rel": old_override,
-        "keep_filename": old_keep_fn,
-        "history": hist,
-        "marks_snapshot": new_top,
-        "suggestion_key": str(cur.get("suggestion_key") or ""),
-        "model": str(cur.get("model") or ""),
-        "confidence": cur.get("confidence", 0.0),
-        "reason": str(cur.get("reason") or ""),
-        "decided_at": _now(),
-    }
+    entry = active[-1]
     try:
-        db.undo_dupkeep_decision(
-            decision_key(group_key), str(payload.get("model") or ""), payload,
-            restore_group_key=group_key if restoring else "",
-            mark_snapshot=mark_snapshot if restoring else None)
+        ok, err = db.decision_undo_check(entry["id"])
+    except sqlite3.Error as exc:
+        return False, f"撤销失败：{exc}"
+    if not ok:
+        if "缺少标记快照" in (err or ""):
+            return False, "缺少标记快照，拒绝撤销；请重新运行建议"
+        return False, err or "没有可撤销的决策"
+    summary = f"AI 保留建议：撤销（组 {group_key[:8]}）"
+    try:
+        batch_id = db.begin_batch("decide", summary, backup=False)
     except Exception as exc:
         return False, f"撤销失败：{exc}"
+    try:
+        ok2, err2 = db.undo_decision_entry(batch_id, entry["id"])
+    except Exception as exc:
+        ok2, err2 = False, str(exc)
+    if not ok2:
+        try:
+            db.end_batch(batch_id, f"撤销失败：{err2}")
+        except Exception:
+            pass
+        return False, f"撤销失败：{err2}"
+    try:
+        db.end_batch(batch_id, "已撤销上一步决策")
+    except Exception:
+        pass
     return True, "已撤销上一步决策"
 
 

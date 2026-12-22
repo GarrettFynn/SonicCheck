@@ -137,7 +137,7 @@ def main():
     ok, msg = DD.adopt_suggestion(db_c, gd, sug_c, str(r_dup))
     check("绕过 UI 采用同名冲突建议 → 被拒且不写决策",
           ok is False and "同名冲突" in msg
-          and db_c.list_dupkeep_decisions() == [], msg)
+          and db_c.list_decisions() == [], msg)
     db_c.close()
 
     # validate 旧版/失效
@@ -282,8 +282,11 @@ def main():
           and "b.flac" in by_rel["c.flac"]["suggestion"])
     check("旧 group_key 行被清理",
           not any(r["group_key"] == "old_key_1" for r in now_rows))
-    check("采用不产生 batches/journal/.bak（决策路径零副作用）",
-          db.list_batches() == []
+    check("采用生成 decide 批次并写账本，不写 journal/.bak",
+          len(db.list_batches()) == 1
+          and db.list_batches()[0]["kind"] == "decide"
+          and len(db.list_decisions(
+              batch_id=db.list_batches()[0]["id"])) == 1
           and db.conn.execute("SELECT COUNT(*) FROM journal")
           .fetchone()[0] == 0
           and not list(r2.glob("**/*.bak")))
@@ -325,21 +328,20 @@ def main():
     check("history 为空再撤销 → 拒绝",
           ok is False and msg == "没有可撤销的决策", msg)
 
-    # 缺快照拒绝
+    # 缺快照拒绝（v2.6：直接在 decision_log 写入无快照的采用回执）
     gk_missing = "missing_snap"
-    bad_dec = {
-        "version": 2, "decision": "adopted", "override_keep_rel": "a.flac",
-        "keep_filename": "a.flac",
-        "history": [{"decision": "none", "override_keep_rel": "",
-                     "keep_filename": ""}],
-        "marks_snapshot": None,
-        "suggestion_key": "", "model": "", "confidence": 0.0,
-        "reason": "", "decided_at": "2026-12-21 00:00:00",
-    }
-    db.save_dupkeep_decision(DD.decision_key(gk_missing), "", bad_dec)
+    b_missing = db.begin_batch("decide", "缺快照测试", backup=False)
+    db.append_decision(
+        b_missing, "ai_dupkeep_adopt", gk_missing, "a.flac",
+        before={"decision": "none", "override_keep_rel": "",
+                "keep_filename": "", "marks_snapshot": None},
+        after={"decision": "adopted", "override_keep_rel": "a.flac",
+               "keep_filename": "a.flac", "marks_snapshot": None},
+        note="测试缺快照")
+    db.end_batch(b_missing, "缺快照测试")
     marks_bad_before = _marks_full(db)
     ok, msg = DD.undo_suggestion(db, gk_missing)
-    check("当前 adopted 历史项缺 marks_snapshot → 拒绝且不改状态",
+    check("当前 adopted 决定缺 marks_snapshot → 拒绝且不改状态",
           ok is False
           and msg == "缺少标记快照，拒绝撤销；请重新运行建议"
           and _marks_full(db) == marks_bad_before
@@ -508,7 +510,7 @@ def main():
           and stale_after[0]["current_keep"] == "c.flac",
           str(stale_after))
 
-    print("8. 组合事务回滚（注入 _upsert_ai_cache_conn 异常）")
+    print("8. 组合事务回滚（注入 decision_log 写入异常）")
     r6 = tmp / "c6"
     r6.mkdir()
     a6 = _item(r6, "a.flac", 90.0)
@@ -520,19 +522,19 @@ def main():
     s6, _ = DD.build_suggestion(g6, str(r6), "b.flac", 0.8, "选 b",
                                 cache_key="dupkeep:6", model="m6")
     marks6_before = _marks_full(db6)
-    orig_upsert = LibraryDB._upsert_ai_cache_conn
+    orig_insert = LibraryDB._insert_decision_conn
 
-    def boom_upsert(self, conn, key, kind, model, payload):
-        raise sqlite3.OperationalError("注入写缓存失败")
+    def boom_insert(self, *args, **kwargs):
+        raise sqlite3.OperationalError("注入写账本失败")
 
-    LibraryDB._upsert_ai_cache_conn = boom_upsert
+    LibraryDB._insert_decision_conn = boom_insert
     try:
         ok, msg = DD.adopt_suggestion(db6, g6, s6, str(r6))
     finally:
-        LibraryDB._upsert_ai_cache_conn = orig_upsert
+        LibraryDB._insert_decision_conn = orig_insert
     check("采用中途失败：返回可读错误且整体回滚",
           ok is False and "采用失败" in msg
-          and "注入写缓存失败" in msg
+          and "注入写账本失败" in msg
           and _marks_full(db6) == marks6_before
           and DD.load_decision(db6, gk6) is None, msg)
     # 正常采用后，撤销时注入失败也必须回滚 marks 恢复
@@ -540,11 +542,11 @@ def main():
     marks_post = _marks_full(db6)
     dec_post = json.dumps(DD.load_decision(db6, gk6), sort_keys=True,
                           ensure_ascii=False)
-    LibraryDB._upsert_ai_cache_conn = boom_upsert
+    LibraryDB._insert_decision_conn = boom_insert
     try:
         ok_u, msg_u = DD.undo_suggestion(db6, gk6)
     finally:
-        LibraryDB._upsert_ai_cache_conn = orig_upsert
+        LibraryDB._insert_decision_conn = orig_insert
     check("撤销中途失败：marks 与决策整体回滚",
           ok is True and ok_u is False and "撤销失败" in msg_u
           and _marks_full(db6) == marks_post
@@ -587,17 +589,22 @@ def main():
           and json.dumps(DD.load_decision(db7, gk7), sort_keys=True,
                          ensure_ascii=False) == dec7_post, msg_u)
 
-    print("10. clear_ai_cache 默认保护决策")
+    print("10. clear_ai_cache 清空全部缓存，不误删账本决策")
     db7.set_ai_cache("q:1", "query", "m", {"a": 1})
-    db7.set_ai_cache(DD.decision_key(gk7), DD.DECISION_KIND, "m",
-                     DD.load_decision(db7, gk7))
+    db7.set_ai_cache("q:2", "verdict", "m", {"b": 2})
+    dec7_before = json.dumps(DD.load_decision(db7, gk7), sort_keys=True,
+                             ensure_ascii=False)
     n = db7.clear_ai_cache()
-    check("默认清非决策缓存，决策行保留",
-          n == 1 and db7.get_ai_cache("q:1") is None
-          and DD.load_decision(db7, gk7) is not None)
+    check("clear_ai_cache 清空全部 ai_cache 行",
+          n == 2 and db7.get_ai_cache("q:1") is None
+          and db7.get_ai_cache("q:2") is None)
+    check("清缓存后账本决策仍在",
+          DD.load_decision(db7, gk7) is not None
+          and json.dumps(DD.load_decision(db7, gk7), sort_keys=True,
+                         ensure_ascii=False) == dec7_before)
     n2 = db7.clear_ai_cache(include_decisions=True)
-    check("include_decisions=True 全清并返回删除行数",
-          n2 == 1 and db7.list_dupkeep_decisions() == [])
+    check("include_decisions 兼容参数不再影响账本决策",
+          n2 == 0 and DD.load_decision(db7, gk7) is not None)
     db7.close()
 
     print("11. read_track 只读与损坏抛错")
@@ -643,7 +650,7 @@ def main():
         raised = True
     check("SQLite 损坏 → 抛 sqlite3.Error", raised)
 
-    print("12. 决策路径零副作用（begin_batch/backup spy、批次/日志/文件）")
+    print("12. 决策路径：decide 批次 backup=False，无 .bak/journal，音频不变")
     r9 = tmp / "c9"
     r9.mkdir()
     a9 = _item(r9, "a.flac", 90.0)
@@ -659,13 +666,17 @@ def main():
                   for p in (a9.filepath, b9.filepath)
                   for p in [Path(p)]}
     calls = []
+    orig_begin = db9.begin_batch
 
-    def boom(*args, **kwargs):
-        calls.append(1)
-        raise AssertionError("决策路径不得调用 begin_batch/backup")
+    def spy_begin(kind, summary="", backup=True):
+        calls.append((kind, backup))
+        return orig_begin(kind, summary, backup=backup)
 
-    db9.begin_batch = boom
-    db9.backup = boom
+    def boom_backup(*args, **kwargs):
+        raise AssertionError("决策路径不得触发全库备份")
+
+    db9.begin_batch = spy_begin
+    db9.backup = boom_backup
     ok1, _ = DD.adopt_suggestion(db9, g9, s9, str(r9))
     ok2, _ = DD.ignore_suggestion(db9, gk9, s9)
     ok3, _ = DD.undo_suggestion(db9, gk9)
@@ -674,10 +685,13 @@ def main():
                    (p.read_bytes(), p.stat().st_mtime_ns, p.stat().st_size)
                    for p in (a9.filepath, b9.filepath)
                    for p in [Path(p)]}
-    check("采用/忽略/撤销均不调用 begin_batch/backup",
-          calls == [] and ok1 and ok2 and ok3 and ok4)
-    check("batches/journal 无新增行、无 .bak、音频文件不变",
-          db9.list_batches() == []
+    check("采用/忽略/撤销各开 decide 批次且 backup=False、不调 backup",
+          calls == [("decide", False)] * 4 and ok1 and ok2 and ok3 and ok4,
+          str(calls))
+    batches9 = db9.list_batches()
+    check("4 个 decide 批次、无 journal/.bak、音频文件不变",
+          len(batches9) == 4
+          and all(b["kind"] == "decide" for b in batches9)
           and db9.conn.execute("SELECT COUNT(*) FROM journal")
           .fetchone()[0] == 0
           and not list(r9.glob("**/*.bak"))

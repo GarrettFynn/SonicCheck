@@ -258,6 +258,26 @@ def main():
     check("目标撞名自动加序号（绝不覆盖）",
           Path(plan2[0].new_path).name == "q1 (1).flac")
 
+    print("8. v2.6 标记决定回执（单事务/撤销恢复）")
+    with tempfile.TemporaryDirectory() as td8:
+        db8 = LibraryDB(td8).open()
+        d_id = db8.upsert_mark("m.flac", KIND_LOW_SCORE, SEV_LOW, "低分")
+        old8 = next(m for m in db8.list_marks() if m["id"] == d_id)
+        b8 = db8.begin_batch("decide", "待处理队列：保留 1 条", backup=False)
+        res8 = db8.apply_mark_decisions_with_log(b8, [d_id], "keep")
+        now8 = next(m for m in db8.list_marks() if m["id"] == d_id)
+        check("标记决定写回执并更新 marks",
+              res8["updated"] == 1
+              and now8["status"] == STATUS_KEEP
+              and db8.get_decision(res8["entry_ids"][0])["kind"] == "mark_keep")
+        bu8 = db8.begin_batch("undo", "撤销标记", backup=False)
+        ok8, err8 = db8.undo_decision_entry(bu8, res8["entry_ids"][0])
+        back8 = next(m for m in db8.list_marks() if m["id"] == d_id)
+        check("撤销标记决定恢复旧 status/decided_at",
+              ok8 and back8["status"] == old8["status"]
+              and back8["decided_at"] == old8["decided_at"], err8)
+        db8.close()
+
     print(f"\n✓ 全部 {len(PASS)} 项通过")
 
 

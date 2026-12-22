@@ -1525,26 +1525,29 @@ class LibraryDB:
             return ""
         return str((data or {}).get("override_keep_rel") or "")
 
-    def apply_mark_decisions_with_log(self, batch_id: int, mark_ids: list,
-                                      status: str) -> dict:
-        """写 decision_log + 更新 marks，单连接单事务；任何失败整批回滚。"""
+    def apply_mark_decisions_batch(self, batch_id: int,
+                                   decisions: list) -> dict:
+        """批量写 decision_log + 更新 marks，单连接单事务；失败整批回滚。
+
+        decisions: [(mark_id, status), ...]；status 为 keep/ignored/pending。
+        """
         kind_map = {"keep": "mark_keep", "ignored": "mark_ignore",
                     "pending": "mark_pending"}
-        if status not in kind_map:
-            raise ValueError(f"非法标记状态: {status!r}")
-        kind = kind_map[status]
-        ids = []
-        for mid in mark_ids or []:
+        norm = []
+        for item in decisions or []:
             try:
+                mid, status = item
                 mid = int(mid)
             except (TypeError, ValueError):
                 continue
-            if mid not in ids:
-                ids.append(mid)
+            if status not in kind_map:
+                raise ValueError(f"非法标记状态: {status!r}")
+            norm.append((mid, status))
         entries, skipped = [], []
         with self.conn:
             conn = self.conn
-            for mid in ids:
+            for mid, status in norm:
+                kind = kind_map[status]
                 row = conn.execute(
                     "SELECT * FROM marks WHERE id=?", (mid,)).fetchone()
                 if row is None:
@@ -1572,6 +1575,12 @@ class LibraryDB:
         return {"updated": len(entries), "entry_ids":
                 [e["decision_id"] for e in entries],
                 "entries": entries, "skipped": skipped}
+
+    def apply_mark_decisions_with_log(self, batch_id: int, mark_ids: list,
+                                      status: str) -> dict:
+        """写 decision_log + 更新 marks，单连接单事务；任何失败整批回滚。"""
+        return self.apply_mark_decisions_batch(
+            batch_id, [(mid, status) for mid in (mark_ids or [])])
 
     def apply_dupkeep_adopt_with_log(self, batch_id: int, subject: str,
                                      before: dict, after: dict,

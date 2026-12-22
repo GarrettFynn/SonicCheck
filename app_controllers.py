@@ -55,6 +55,7 @@ from core.dupkeep_decisions import (adopt_suggestion, apply_overrides,
                                     build_review_rows, build_suggestion,
                                     ignore_suggestion, undo_suggestion,
                                     validate_suggestion)
+from core.decisions import apply_mark_decisions_batch
 from core.ffmpeg_locator import find_ffmpeg, find_ffprobe
 from core.fingerprint import (FINGERPRINT_VERSION, fingerprint_file,
                               fingerprint_matches)
@@ -75,7 +76,7 @@ from core.manifest import (ManifestError, load_snapshot, manifest_summary,
                          read_manifest, write_manifest, write_manifest_csv)
 from core.verifier import format_report, format_summary
 from core.marks import (DEFAULT_LOW_SCORE, STATUS_IGNORED, STATUS_KEEP,
-                        build_marks, decide_marks, dismiss_marks_of, enrich,
+                        build_marks, dismiss_marks_of, enrich,
                         group_key_of, pending_marks, sync_marks)
 from core.organizer import (DEFAULT_TEMPLATE, build_organize_plan,
                             execute_organize_plan, export_m3u8,
@@ -2452,13 +2453,23 @@ class FileOpsController(QObject):
         if dialog.exec() != MarksDialog.DialogCode.Accepted:
             return
         d = dialog.decision
-        try:
-            if d.keep:
-                decide_marks(db, d.keep, STATUS_KEEP)
-            if d.ignored:
-                decide_marks(db, d.ignored, STATUS_IGNORED)
-        except sqlite3.Error as exc:
-            mw.log_panel.log_error(f"标记决定落库失败: {exc}")
+        decided_pairs = ([(mid, STATUS_KEEP) for mid in d.keep]
+                         + [(mid, STATUS_IGNORED) for mid in d.ignored])
+        batch_id = None
+        if decided_pairs:
+            summary = (f"待处理队列：保留 {len(d.keep)} 条 / "
+                       f"忽略 {len(d.ignored)} 条")
+            try:
+                batch_id = db.begin_batch("decide", summary, backup=False)
+                apply_mark_decisions_batch(db, batch_id, decided_pairs)
+                db.end_batch(batch_id, summary)
+            except Exception as exc:
+                if batch_id is not None:
+                    try:
+                        db.end_batch(batch_id, f"标记决定失败：{exc}")
+                    except Exception:
+                        pass
+                mw.log_panel.log_error(f"标记决定落库失败: {exc}")
         if d.quarantine:
             self._run_quarantine(d.quarantine)
         try:

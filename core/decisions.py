@@ -82,6 +82,12 @@ def apply_mark_decisions_with_log(db: LibraryDB, batch_id: int,
     return db.apply_mark_decisions_with_log(batch_id, mark_ids, status)
 
 
+def apply_mark_decisions_batch(db: LibraryDB, batch_id: int,
+                               decisions: list) -> dict:
+    """一个 decide 批次内同时写多组标记决定（如 keep + ignore），单事务。"""
+    return db.apply_mark_decisions_batch(batch_id, decisions)
+
+
 def undo_decision_entry(db: LibraryDB, undo_batch_id: int,
                         entry_id: int) -> tuple:
     return db.undo_decision_entry(undo_batch_id, entry_id)
