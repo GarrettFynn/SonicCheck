@@ -118,15 +118,18 @@ def record_one(db: LibraryDB, batch_id: int, action: str, src: str, dst: str,
                              ok=ok, error=error, reversible=reversible)
 
 
-def build_undo_plan(db: LibraryDB, batch_id: int) -> tuple:
-    """按 journal 倒序生成反向操作。
+def build_undo_plan(db: LibraryDB, batch_id: int,
+                    entry_ids: list = None) -> tuple:
+    """按 journal 倒序生成反向操作（可选只针对选中条目）。
 
+    entry_ids=None 或空列表 = 整批（旧行为完全不变）。
     返回 (plan, skipped)：skipped 为 (路径, 原因)——文件已不在记录位置、
     原位置已被占用、记录缺路径。冲突项一律跳过，不覆盖不删除。
     """
     plan: list = []
     skipped: list = []
-    for e in db.undoable_entries(batch_id):
+    ids = list(entry_ids) if entry_ids else None
+    for e in db.undoable_entries(batch_id, ids):
         if e.get("action") == ACTION_TAG_WRITE:
             orig, backup = e["src"], e["dst"]
             if not orig or not backup:
@@ -165,12 +168,14 @@ def build_undo_plan(db: LibraryDB, batch_id: int) -> tuple:
     return plan, skipped
 
 
-def execute_undo(db: LibraryDB, batch_id: int, undo_batch_id: int) -> tuple:
+def execute_undo(db: LibraryDB, batch_id: int, undo_batch_id: int,
+                 entry_ids: list = None) -> tuple:
     """执行撤销计划：反向移动 + 写 undo 条目 + 原条标 undone。
 
+    entry_ids=None/空 = 整批；传列表时只撤销选中条目（未选中不动）。
     返回 (成功, 失败, skipped)。单条失败不中断整批（与 execute_ops 同口径）。
     """
-    plan, skipped = build_undo_plan(db, batch_id)
+    plan, skipped = build_undo_plan(db, batch_id, entry_ids=entry_ids)
     ok_cnt = 0
     fail_cnt = 0
     for op in plan:

@@ -66,8 +66,9 @@ from core.cross_dupes import (find_cross_duplicates,
                               is_high_confidence_evidence)
 from core.journal import (ACTION_COPY, ACTION_MOVE, ACTION_ORGANIZE,
                           ACTION_RENAME, ACTION_RESTORE, ACTION_TAG_RENAME,
-                          ACTION_TAG_WRITE, ACTION_UNLOCK, build_undo_plan,
-                          execute_undo, record_one, record_ops)
+                          ACTION_TAG_WRITE, ACTION_UNDO, ACTION_UNLOCK,
+                          build_undo_plan, execute_undo, record_one,
+                          record_ops)
 from core.fsutil import unique_path
 from core.library_db import LibraryDB, to_abs, to_rel
 from core.library_registry import (register_library, touch_library,
@@ -2324,6 +2325,36 @@ class FileOpsController(QObject):
             mw.log_panel.log("未匹配清单已复制到剪贴板")
 
     # ---------------- 变更历史（v2.1 批 0） ----------------
+    def _finish_undo_side_effects(self, db, original_batch: dict,
+                                  undo_batch_id: int,
+                                  selected_journal_ids: list = None) -> None:
+        """撤销副作用共享 helper（主窗口撤销上一批 & 回执中心共用）。
+
+        - 原批次 kind=='restore'：只把本次实际成功撤销的条目补回还原清单；
+          条目级撤销时 selected_journal_ids 限定只补选中且成功的条目；
+        - 刷新「还原清除」按钮状态。
+        """
+        if original_batch.get("kind") == "restore":
+            sel = (set(int(x) for x in selected_journal_ids)
+                   if selected_journal_ids is not None else None)
+            moved = []
+            for e in db.journal_of_batch(undo_batch_id):
+                if not e.get("ok"):
+                    continue
+                if e.get("action") != ACTION_UNDO:
+                    continue
+                if sel is not None and int(e.get("undo_of") or 0) not in sel:
+                    continue
+                src, dst = e.get("src"), e.get("dst")
+                if src and dst:
+                    moved.append((src, dst))
+            if moved:
+                record_restore_map(
+                    str(Path(self.mw._current_folder) / CLEAR_DIR_NAME), moved)
+        refresh = getattr(self.mw, "_refresh_restore_enabled", None)
+        if callable(refresh):
+            refresh()
+
     def on_undo_batch(self) -> None:
         """撤销最近一批仍可撤销的变更（journal 反向操作，不删任何记录）"""
         mw = self.mw
@@ -2375,16 +2406,7 @@ class FileOpsController(QObject):
             mw.log_panel.log_error(f"撤销过程中记账失败: {exc}")
             return
 
-        if batch["kind"] == "restore":
-            # 撤销「还原清除」= 文件回到 _待清除/：把映射补回还原清单，
-            # 否则「还原清除」会认为这些文件已不存在
-            moved = [(e["src"], e["dst"])
-                     for e in db.journal_of_batch(undo_batch_id) if e["ok"]]
-            if moved:
-                record_restore_map(
-                    str(Path(mw._current_folder) / CLEAR_DIR_NAME), moved)
-
-        mw._refresh_restore_enabled()
+        self._finish_undo_side_effects(db, batch, undo_batch_id)
         mw.log_panel.log(
             f"已撤销批次 #{batch['id']}（{kind}）：成功 {ok_cnt} 个，"
             f"失败 {fail_cnt} 个；表格可能已过期，建议重新扫描")

@@ -16,6 +16,7 @@ import html
 from pathlib import Path
 
 from core.csv_exporter import _esc_formula
+from core.decisions import decision_label, decision_summary
 from core.journal import ACTION_LABELS
 from core.library_db import LibraryDB
 
@@ -30,6 +31,7 @@ BATCH_KIND_LABELS = {
     "unlock": "格式解锁",
     "tag_write": "写回标签",
     "organize": "目录归整",
+    "decide": "人工决定",
     "undo": "撤销",
 }
 
@@ -38,14 +40,17 @@ _CSV_HEADER = ["批次", "时间", "动作", "源路径", "目标路径", "原�
 
 
 def batch_stats(db: LibraryDB, batch_id: int) -> dict:
-    """批次统计（UI 预览与报告共用）"""
+    """批次统计（UI 预览与报告共用）：journal + decision_log 都计入。"""
     entries = db.journal_of_batch(batch_id)
+    decisions = db.list_decisions(batch_id=batch_id)
     return {
-        "total": len(entries),
-        "ok": sum(1 for e in entries if e["ok"]),
+        "total": len(entries) + len(decisions),
+        "ok": sum(1 for e in entries if e["ok"]) + len(decisions),
         "failed": sum(1 for e in entries if not e["ok"]),
-        "reversible": sum(1 for e in entries if e["reversible"] and e["ok"]),
-        "undone": sum(1 for e in entries if e["undone"]),
+        "reversible": (sum(1 for e in entries if e["reversible"] and e["ok"])
+                       + len(decisions)),
+        "undone": (sum(1 for e in entries if e["undone"])
+                   + sum(1 for d in decisions if d["undone"])),
         "manual": sum(1 for e in entries
                       if e["ok"] and not e["reversible"]),
     }
@@ -65,6 +70,19 @@ def _detail_rows(db: LibraryDB, batch_id: int) -> list:
             e["error"],
             "是" if e["reversible"] else "否（需人工处理）",
             "已撤销" if e["undone"] else "",
+        ])
+    for d in db.list_decisions(batch_id=batch_id):
+        rows.append([
+            str(batch_id),
+            d["ts"],
+            decision_label(d["kind"]),
+            d["rel_path"],
+            d["subject"],
+            d["note"] or decision_summary(d),
+            "是",
+            "",
+            "是",
+            "已撤销" if d["undone"] else "",
         ])
     return rows
 
