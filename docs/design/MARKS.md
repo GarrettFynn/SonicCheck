@@ -135,7 +135,7 @@
 | 打开「待处理队列」（`on_marks`） | 顺带算重复组（`find_duplicate_groups`，**不带声纹**） | O(n²) 签名比对，用户主动触发 |
 | 「去重清除」完成 | 重复标记同样入库 | 已有流程 |
 | 扫描刷新 / 待处理队列（v2.4） | `refresh_marks(with_groups=True)` 在 `find_duplicate_groups` 后先 `apply_overrides(db, groups)`（已采用保留项生效）再 `build_marks`；失败仅记日志 | 规则同上，不改变 `build_marks` 口径 |
-| AI 保留建议「采用」（v2.4） | `adopt_suggestion` 单事务替换该组重复标记（clear 成员指向新 keep）+ upsert 决策；撤销按 `history` 快照恢复原 `status/created/decided_at` | 不移动/删除/改名任何文件 |
+| 待处理队列决定 / AI 保留建议（v2.6） | 队列保留/忽略走一个 `backup=False` 的 `decide` 批次 + `apply_mark_decisions_batch` 单事务写 `decision_log` 并更新 marks；AI `adopt_suggestion` 单事务替换该组重复标记 + 写 `ai_dupkeep_adopt`，撤销按账本快照恢复原 `status/created/decided_at` | 不移动/删除/改名任何文件；回执可在「整理记录…」查看/撤销 |
 
 **为什么重复组不在扫描后自动算**：那要 O(n²) 签名比对，会拖慢每次扫描；
 留到用户主动打开队列时按需计算（批 1c 已把声纹比对移出主线程）。
@@ -151,9 +151,10 @@
   为全部成员；按 `list_marks_by_group(group_key, "duplicate", scope_rels)` 读旧行，
   合并保留旧 `status/created/decided_at`，最后只调用 `replace_duplicate_marks`（单事务）；
   不在循环里调用提交型方法，不拼 SQL；
-- 采用/忽略/撤销及快照规则见 [DATA_MODEL.md](DATA_MODEL.md) 的 `dupkeep_decision` payload 与
-  [AI_ASSIST.md](AI_ASSIST.md) 能力五；旧组 `marks` 残留按 `group_key OR rel_path IN scope_rels`
-  一并清理，撤销快照恢复人工 `keep/ignored/pending` 与 `decided_at`。
+- 采用/忽略/撤销及快照规则见 [DATA_MODEL.md](DATA_MODEL.md) 的 `decision_log` 与
+  [AI_ASSIST.md](AI_ASSIST.md) 能力五、[RECEIPTS.md](RECEIPTS.md)；v2.6 起决策存 `decision_log`；
+  旧组 `marks` 残留按 `group_key OR rel_path IN scope_rels` 一并清理，撤销快照恢复人工
+  `keep/ignored/pending` 与 `decided_at`。
 
 ## 七、边界与失败模式
 
@@ -172,19 +173,20 @@
 |---|---|
 | 新增标记类型 | `core/marks.py` 的 `KIND_*` + `KIND_LABELS` + `build_marks` 分支 + 队列显示 |
 | 改阈值 | QSettings `settings/low_score_threshold`（默认 60） |
-| 改处置动作 | `MarksDecision` + `app_controllers.on_marks` + **必须走 journal** |
+| 改处置动作 | `MarksDecision` + `app_controllers.on_marks`（v2.6 起一个 `decide` 批次写 `decision_log` 回执；隔离仍走 journal） |
 | 改标记列 | `widgets/result_model.py`（注意 `MARK_COL` 与 `dataChanged` 范围） |
 | 新增隔离区来源 | 复用 `core/deduper._plan_moves`，不要另写一套 |
 
 ## 九、验证方式
 
 ```bash
-python tests/test_marks.py    # 32 项：生成口径、组标识、决策记忆、清理、迁移、隔离区计划
+python tests/test_marks.py    # 34 项：生成口径、组标识、决策记忆、清理、迁移、隔离区计划、决定回执
 python tests/test_sentinel.py # 20 项：新歌标记入队 / prune 保护 / dry-run / CLI
 python tests/test_drm.py      # 18 项：DRM 标记同步 / 清理 / 报告提示
-python tests/test_dupkeep_decisions.py # 73 项：重复组标记协调 / 快照恢复 / 旧组残留清理（v2.4）
-python tests/run_all.py       # 28 套件
-python dev/audit_slots_dynamic.py   # 54 入口（含 on_marks 入口）
+python tests/test_dupkeep_decisions.py # 74 项：重复组标记协调 / 快照恢复 / 账本 / 旧组残留清理（v2.4/v2.6）
+python tests/test_receipts.py # 63 项：decision_log / 回执中心核心 / 条目级撤销（v2.6）
+python tests/run_all.py       # 33 套件
+python dev/audit_slots_dynamic.py   # 57 入口（含 on_marks / on_receipts 入口）
 ```
 
 端到端（需 ffmpeg）：扫描 → 队列处置（保留 / 忽略 / 隔离区）→ 撤销回原位，

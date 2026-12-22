@@ -1,6 +1,6 @@
 # 任务书：批 9（v2.6.0）—— 回执版：统一决策账本与回执中心
 
-> 状态：**进行中（2026-12-22 拍板开工，未发版）**｜规模：**L（v2.6-0 ～ v2.6-5）**
+> 状态：**实现完成（2026-12-22，v2.6-0～v2.6-5 本地提交完成；未 push、未打 tag、未发版）**｜规模：**L（v2.6-0 ～ v2.6-5）**
 > 基线：main @ `8524177`（v2.5.1 已发布；`APP_VERSION=2.5.1`、`SCHEMA_VERSION=5`、`ENGINE_VERSION=1`）
 > 收尾目标：`APP_VERSION=2.6.0`、`SCHEMA_VERSION=6`、`ENGINE_VERSION=1`
 > 依赖文档：[ROADMAP_v2.4-v3.0.md](ROADMAP_v2.4-v3.0.md) §3、[DECISIONS_v2.4-v3.0.md](DECISIONS_v2.4-v3.0.md) D-10～D-12、[设计审查报告](../reviews/v2.4-v3.0-design-review.md)
@@ -117,4 +117,13 @@ v2.6.0 让「每一次决定都有回执、可回看、可撤销」：
 
 ## 八、落地记录
 
-（每批完成后回填提交与验证结果）
+| 批次 | 提交 | 落地与验证 |
+|---|---|---|
+| v2.6-0 | `c38742b` | 新建本任务书；DECISIONS D-10～D-12 拍板 A（DEC-023）；ROADMAP / project-memory 登记 |
+| v2.6-1 | `fa21dd4` | `core/library_db.py`：`SCHEMA_VERSION=6`、`MigrationError`、`decision_log` + 索引、`open()` 仅 `DatabaseError` 走隔离重建、`backup(strict=True)`、`_upgrade_schema` 单事务 5→6 迁移（旧 `dupkeep_decision` 有效项入 `decide` 批次并删旧键、损坏保留、幂等）、`begin_batch(..., backup=True)`、`undoable_entries(entry_ids)`、`clear_ai_cache()` 清空全部、账本/单事务组合/撤销重做方法；新建 `core/decisions.py`、`tests/test_receipts.py`；`test_manifest` v4→当前迁移 |
+| v2.6-2 | `0262655` | `core/dupkeep_decisions.py` 改读账本（`load_decision` 重建 v2 视图、`active_override`/`load_overrides`、adopt/ignore/undo 走 `backup=False` decide 批次、无快照拒绝）；`on_marks` 一个 `decide` 批次 `apply_mark_decisions_batch`；`test_dupkeep_decisions.py` 74/74、`test_marks.py` 34/34 |
+| v2.6-3 | `9bb7646` | `core/journal.py` 可选 `entry_ids`；`core/change_report.py` `decide` 标签与 decision 统计/明细；新建 `core/receipts.py`（聚合/筛选/撤销计划与执行/导出）；`app_controllers.py` 修复 `ACTION_UNDO` 导入并抽 `_finish_undo_side_effects`；`tests/test_receipts.py` 63/63 |
+| v2.6-4 | `0188f49` | 新建 `widgets/receipt_center_dialog.py`（纯视图：筛选/勾选/撤销/导出信号）；`result_table.py` 加「整理记录…」；`main_window.py` 接线；`app_controllers.on_receipts`（预览确认、执行、共享 helper、刷新）；巡检/slot 登记；`tests/test_receipts_ui.py` 32/32 |
+| v2.6-5 | 收尾 commit | `APP_VERSION=2.6.0`；新建 `docs/design/RECEIPTS.md`；更新 `DATA_MODEL.md`/`ARCHITECTURE.md`/`STATE_LIBRARY.md`/`MARKS.md`/`AI_ASSIST.md`/ROADMAP/DECISIONS/README/handoff/发布说明草稿；全量门禁 `tests/run_all.py`、`dev/audit_slots_dynamic.py`、`tests/test_slot_refs.py`；internal 回写 project-memory/INDEX |
+
+**关键不变量复核**：`core/analyzer.py` 零改动；`tracks`/`journal` 表结构未变；`ENGINE_VERSION=1`；`SCHEMA_VERSION=6`；`APP_VERSION=2.6.0`；`decide`/纯决定 `undo` 不备份；`MigrationError` 不继承 `DatabaseError`；未 push / 未打 tag / 未发版。

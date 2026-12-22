@@ -261,6 +261,7 @@ on_ai(action)
 | AI 返回同名冲突（v2.4） | `conflict=True, keep_rel=""` 可缓存；复核行 `status_key=conflict`、采用/忽略按钮禁用；绕过 UI 调 `adopt_suggestion` 被拒且不写决策 |
 | 模态复核期间重复组已变化（v2.4） | 警告「重复组已变化，请重新运行建议」，不写决策；关闭后按状态库刷新主表 |
 | 复核对话框打开期间切库/扫描（v2.4） | 异步回调先校验 `mw._library is db and mw._current_folder == db.root`，不符记「曲库已切换，丢弃过期 AI 建议」并返回 |
+| 撤销 AI 保留建议而账本决策缺 `marks_snapshot`（v2.6） | 拒绝撤销并说明「缺少标记快照，拒绝撤销；请重新运行建议」，不改 marks/决策 |
 | 灰区样本没有频谱数据 | 跳过并计数提示；全部没有则不发请求 |
 | 自然语言查询无法解析/空查询 | 空查询直接返回；解析失败按 `AIError` 失败，不猜 |
 | 二次请求同一重复组 / 同一查询句 | 命中 `ai_cache` 直接展示，不再请求 |
@@ -272,7 +273,7 @@ on_ai(action)
 | 灰区判据 | `core/ai_advisor.is_grey` + 常量；改完看 `tests/test_ai_core.py` 第 5 节 |
 | 提示词 | 系统提示词**固定**（利于 prompt caching）；改动要同步解析函数 |
 | 新增 AI 能力 | 复用 `_AIWorker` + 预算计划 + 缓存键；**必须**「只建议不执行」 |
-| 重复组保留建议（v2.4 起） | [MARKS.md](MARKS.md) / [DATA_MODEL.md](DATA_MODEL.md)；复核行 `build_review_rows`、`core/dupkeep_decisions.py` 与 `widgets/suggestion_review_dialog.py`；**不移动/删除/改名文件** |
+| 重复组保留建议（v2.4 起；v2.6 迁账本） | [MARKS.md](MARKS.md) / [DATA_MODEL.md](DATA_MODEL.md) / [RECEIPTS.md](RECEIPTS.md)；复核行 `build_review_rows`、`core/dupkeep_decisions.py` 与 `widgets/suggestion_review_dialog.py`；决策写 `decision_log`（`decide` 批次 `backup=False`），**不移动/删除/改名文件** |
 | 多模态请求 | 图片走 `data:image/png;base64,...`；`estimate_messages` 必须识别 content 列表，否则预算护栏失效 |
 | 预算常量 | 按实测校准（P-025）；改完跑 `tests/test_ai_core.py` 第 4 节与 `tests/test_ai_extra.py` |
 | 换协议（非 OpenAI 兼容） | `core/ai_client.chat`；保持 `AIError` 语义不变 |
@@ -284,11 +285,12 @@ on_ai(action)
 python tests/test_ai_core.py       # 57 项，全程不发网络请求
 python tests/test_ai_extra.py      # 49 项：频谱 PNG/保留建议/自然语言查询/多模态消息/预算（v2.3.0 E）
 python tests/test_ai_extra_ui.py   # 57 项：菜单与控制器接线、缓存 v2/旧缓存拒绝/同名冲突/复核采用→撤销闭环（v2.4）
-python tests/test_dupkeep_decisions.py # 73 项：决策核心、单事务、快照、只读（v2.4）
+python tests/test_dupkeep_decisions.py # 74 项：决策核心、账本单事务、快照、只读（v2.4/v2.6）
+python tests/test_receipts.py      # 63 项：回执聚合含 decision_log、AI 采用/撤销经回执（v2.6）
 python tests/test_cross_query.py   # 48 项：v2.5 过滤器等价/只读查询接口/跨库 AI 语义筛选 worker
 python tests/test_cross_ui.py      # 43 项：v2.5 驾驶舱 AI 语义筛选确认/缓存/结果展示 + 跨库查重逐库隔离
-python tests/run_all.py            # 31 套件
-python dev/audit_slots_dynamic.py  # 56 入口（含 6 个 AI 入口、跨库查重与便携凭据检查，已屏蔽真实配置）
+python tests/run_all.py            # 33 套件
+python dev/audit_slots_dynamic.py  # 57 入口（含 6 个 AI 入口、回执中心、跨库查重与便携凭据检查，已屏蔽真实配置）
 ```
 
 端到端（需 mock `app_controllers.chat`）：构造含明确样本与灰区样本的
@@ -304,3 +306,4 @@ python dev/audit_slots_dynamic.py  # 56 入口（含 6 个 AI 入口、跨库查
 - DEC-001（判定口径冻结 → AI 结论不得进入判定与评分）
 - DEC-004 / DEC-005（命名建议走统一改名链、隔离区可还原）
 - DEC-021（v2.5 跨库版：跨库 AI 语义筛选只发查询句+字段说明，本地只读过滤；缓存只写当前已有状态库）
+- DEC-023（v2.6 回执版：AI 保留建议采用/忽略/撤销记录在 `decision_log`；`decide` 批次不备份；无快照拒绝撤销）

@@ -53,11 +53,12 @@ threads/   core/      models/        ← 调度 / 引擎 / 数据模型
 |---|---|
 | `main.py` | GUI 与 CLI 两条入口；CLI 不 import PyQt6；闪退日志钩子 |
 | `main_window.py` | 三栏布局、信号接线、QSettings 状态记忆、方法转发、`APP_VERSION` |
-| `app_controllers.py` | **最厚的一层**：`ScanController`（扫描链、标记刷新、采用覆盖应用）、`FileOpsController`（文件操作链、撤销、报告、待处理队列、AI 建议复核） |
+| `app_controllers.py` | **最厚的一层**：`ScanController`（扫描链、标记刷新、采用覆盖应用）、`FileOpsController`（文件操作链、撤销、报告、待处理队列、AI 建议复核、回执中心 `on_receipts` / 共享撤销副作用 helper） |
 | `widgets/suggestion_review_dialog.py` | AI 重复组保留建议复核对话框（纯视图：7 列表、采用/忽略/撤销信号；不写库、不碰文件系统；v2.4） |
 | `widgets/cross_dup_dialog.py` | 跨库重复候选对话框（纯视图：7 列分组树、证据中文标签、弱同名默认隐藏且禁处置；只发扫描/取消/打开库/隔离信号；v2.5） |
+| `widgets/receipt_center_dialog.py` | 回执中心对话框（纯视图：批次主表 + 明细勾选、类型/时间/仅可撤销筛选；发 `undo_requested`/`export_requested`/`refresh_requested`；v2.6） |
 
-### core/（38 个模块，不含 `__init__.py`）
+### core/（40 个模块，不含 `__init__.py`）
 
 | 分组 | 模块 | 职责 |
 |---|---|---|
@@ -65,11 +66,13 @@ threads/   core/      models/        ← 调度 / 引擎 / 数据模型
 | 扫描 | `scanner` | 递归枚举（含 `.m4p`），排除 `_待清除` / `*_安全输出` / `.soniccheck` |
 | | `sentinel` | 新歌哨兵：只读增量检测、缓存命中判定、新歌标记与快照（v2.2.0 B） |
 | | `drm` | DRM 合规识别：`.m4p` / MP4 加密采样项，只鉴定不解锁（v2.2.0 D） |
-| 状态库 | `library_db` | SQLite 五张表 + 迁移 + 损坏自愈；只读健康卡与跨库查歌（v2.3.0 C） |
+| 状态库 | `library_db` | SQLite 状态表（含 `decision_log`）+ schema 6 迁移/强制备份 + 损坏自愈；只读健康卡与跨库查歌（v2.3.0 C） |
 | | `incremental` | 缓存命中判定、quick_hash、ResultItem 往返 |
-| | `journal` | append-only 记账、按批次撤销 |
+| | `journal` | append-only 记账、按批次/条目级撤销（v2.6 `entry_ids` 可选） |
 | | `marks` | 六类标记生成、决策记忆、队列；重复组协调 helper（v2.4） |
-| | `dupkeep_decisions` | 重复保留决策：建议 v2 校验、采用/忽略/撤销、复核行构建（v2.4；Qt-free、不写 SQL） |
+| | `decisions` | 统一决策账本上层封装：记录/读取/effective override/标记决定批次（v2.6；Qt-free、不写 SQL） |
+| | `dupkeep_decisions` | 重复保留决策：建议 v2 校验、采用/忽略/撤销改成读 `decision_log`、兼容 v2 视图（v2.4/v2.6；Qt-free、不写 SQL） |
+| | `receipts` | 回执聚合（journal + decision_log）、批次/条目级撤销计划与执行、md/csv/html 导出（v2.6；Qt-free、不写 SQL） |
 | 多曲库 / 便携（v2.3.0 C） | `user_paths` | 配置目录解析、`SONICCHECK_CONFIG_DIR` 隔离、便携模式启用/关闭与指针 |
 | | `library_registry` | `libraries.json` 多曲库注册表（原子写、坏 JSON 当空表） |
 | | `cockpit` | 健康卡聚合、跨库查歌、目标分类与跨库过滤（只读、离线/未扫描/损坏不抛错；v2.5 扩展） |
@@ -86,7 +89,7 @@ threads/   core/      models/        ← 调度 / 引擎 / 数据模型
 | AI | `ai_advisor` | 灰区预筛、指标行、六项能力的请求/解析（v2.3.0 E 新增三项） |
 | | `spectrum_png` | 频谱概要 PNG 渲染（纯标准库 zlib/struct，多模态裁决用，v2.3.0 E） |
 | | `ai_client` / `ai_budget` / `ai_config` / `dpapi` | 客户端、预算护栏（含图片 token）、配置、凭据加密 |
-| 导出 | `csv_exporter` / `html_report` / `change_report` | CSV、HTML 证据报告、批次变更报告 |
+| 导出 | `csv_exporter` / `html_report` / `change_report` | CSV、HTML 证据报告、批次变更报告（v2.6 计入 decision_log） |
 | 杂项 | `quality_marks` / `ffmpeg_locator` / `fsutil` / `update_check` | 质量标记文本、ffmpeg 定位、歌词伴随、更新检查 |
 
 ### models/ 与 threads/
@@ -133,12 +136,20 @@ _pick_scope（选范围）→ build_*_plan（生成计划，不动文件）
   └─ 导出 m3u8：export_m3u8 → 不覆盖已有文件
 ```
 
-### 撤销
+### 撤销（v2.6 回执中心）
 
 ```
-last_undoable_batch → build_undo_plan（倒序，冲突跳过）
-  → 确认 → execute_undo（反向移动 + 写 undo 条目 + 原条标 undone）
-  → 补回 .restore_map.json（若撤销的是「还原清除」）
+主窗口「撤销上一批」：last_undoable_batch → build_undo_plan（倒序，冲突跳过）
+  → 确认 → begin_batch("undo") 备份 → execute_undo → 共享 _finish_undo_side_effects
+回执中心「整理记录…」（on_receipts → ReceiptCenterDialog，仅当前库）：
+  list_receipt_batches（batches + journal + decision_log 聚合）
+  → 选中批次 set_detail；可勾选 ok/reversible/未撤销 条目（不勾选=整批）
+  → build_receipt_undo_plan（journal 走 entry_ids；decision 走 decision_undo_check）
+  → 预览确认（数量/跳过原因/不连锁后续批次）→ execute_receipt_undo
+     ├─ journal_plan 非空：begin_batch("undo") 备份 + execute_undo(entry_ids=...)
+     └─ 纯决定：begin_batch("undo", backup=False) + undo_decision_entry / redo_decision_entry
+  → _finish_undo_side_effects（原批 restore 只补本次成功选中条目回 restore_map；刷新还原按钮）
+  → 刷新结果表标记（db.list_marks 重建）与对话框；export_receipt 导出 .md/.csv/.html（撞名 (n)）
 ```
 
 ### 多曲库 / 驾驶舱（v2.3.0 C；v2.4 下钻）
@@ -170,9 +181,20 @@ on_ai(action) → 读配置（未配置只提示）
   → 灰区预筛 / 范围选择 / 重复组分组 / 查询输入 → 缓存过滤 → 预算计划
   → 预览确认（超上限拒绝）→ _AIWorker 后台批量
   → 主线程解析 → 写 ai_cache → 展示（队列 AI 列 / 对话框 / 改名计划 / 查询清单）
-  └─ dupkeep（v2.4）→ validate_suggestion(v2) → SuggestionReviewDialog（纯视图）
-       → 采用二次确认 → adopt_suggestion → LibraryDB 单事务替换 marks + 决策行
-       → 忽略 / 撤销（history marks_snapshot 恢复）→ finally 按 list_marks 刷新主表
+  └─ dupkeep（v2.4；v2.6 迁账本）→ validate_suggestion(v2) → SuggestionReviewDialog（纯视图）
+       → 采用二次确认 → adopt_suggestion → begin_batch("decide", backup=False)
+       → LibraryDB 单事务替换 marks + 写 decision_log（ai_dupkeep_adopt/ignore；before 带 marks_snapshot）
+       → 忽略 / 撤销（decision_log + 快照恢复 marks；无快照拒绝并说明）→ finally 按 list_marks 刷新主表
+```
+
+### 决策账本与回执（v2.6.0，详见 [RECEIPTS.md](RECEIPTS.md)）
+
+```
+标记决定：MarksDialog → on_marks → begin_batch("decide", backup=False)
+  → apply_mark_decisions_batch（单事务写 decision_log + 更新 marks；失败整批回滚）
+schema 5→6：open() → _upgrade_schema → backup(strict=True) → BEGIN IMMEDIATE 建表/迁移旧 dupkeep_decision/version
+  → 失败 rollback 抛 MigrationError（非 DatabaseError，不隔离重建）；有效旧项归入 decide 批次并删旧键
+回执中心：ReceiptCenterDialog 纯视图 → on_receipts 预览确认 → execute_receipt_undo → 共享 helper 刷新
 ```
 
 ## 五、线程模型
@@ -193,7 +215,7 @@ on_ai(action) → 读配置（未配置只提示）
 | 位置 | 存什么 | 谁管 |
 |---|---|---|
 | **QSettings**（Windows 注册表；便携模式为 `<曲库>/.soniccheck/config/settings.ini`） | 窗口几何、扫描参数、质量标记文本、最近文件夹、表格列宽 | `main_window.py` |
-| **`<曲库根>/.soniccheck/library.db`** | 分析缓存、变更日志、批次、标记、AI 结论；同目录另有 `tag_backups/`（写标签备份）、`sentinel_snapshot.json`（新歌已见快照）、便携模式下的 `config/`（v2.3.0 C） | `core/library_db.py`、`core/tag_writer.py`、`core/sentinel.py`、`core/user_paths.py` |
+| **`<曲库根>/.soniccheck/library.db`** | 分析缓存、变更日志、批次、标记、决策账本 `decision_log`、AI 结论缓存；同目录另有 `tag_backups/`（写标签备份）、`sentinel_snapshot.json`（新歌已见快照）、便携模式下的 `config/`（v2.3.0 C） | `core/library_db.py`、`core/tag_writer.py`、`core/sentinel.py`、`core/user_paths.py` |
 | **`~/.soniccheck/`** | AI 配置（key 走 DPAPI）、QQ 密钥库、崩溃日志、CLI 日志、多曲库注册表 `libraries.json`、便携指针 `portable_root.txt`、便携凭据提示指纹 `portable_key_notice.json`（v2.4；便携模式下 AI 配置/注册表/设置迁到 `<曲库>/.../config/`） | `core/ai_config.py`、`core/library_registry.py`、`core/user_paths.py` 等 |
 
 曲库状态库与便携配置**随曲库走**（换盘符 / 换机器仍有效）；`~/.soniccheck/` 是本机全局。
@@ -209,7 +231,8 @@ on_ai(action) → 读配置（未配置只提示）
 | 写标签用 mutagen：写前备份、写后校验、撤销校验 `post_sha256`；目录归整不覆盖 | DEC-017 |
 | AI 只建议不执行，不进判定不进评分 | DEC-013 |
 | 多曲库只读统计、不合并状态库；便携模式只写配置目录与指针，不动音频 | DEC-018、[MULTI_LIBRARY.md](MULTI_LIBRARY.md) |
-| v2.4 决策落点 `ai_cache(kind='dupkeep_decision')`、schema 仍 5；采用 AI 保留建议只改保留项与待处理标记并协调 marks，不移动/删除/改名文件；决策路径不建批次/不备份 | DEC-019 |
+| v2.4 决策落点（历史）：`ai_cache(kind='dupkeep_decision')`、schema 5；采用 AI 保留建议只改保留项与待处理标记并协调 marks，不移动/删除/改名文件；决策路径不建文件备份 | DEC-019 |
+| v2.6 决策账本 `decision_log`（schema 6）：人工决定与文件操作统一回执；`decide`/纯决定撤销 `backup=False`；批次+条目级撤销按当前状态校验、冲突跳过；不连锁后续批次；不做多步任务单 | DEC-023、[RECEIPTS.md](RECEIPTS.md) |
 | journal 只追加，撤销写反向记录（撤销的撤销 = 重做） | 批 0 |
 | 缓存键绑 `ENGINE_VERSION` 与 `analyze_seconds`，参数变了必须重算 | 批 0 |
 | 路径一律存相对曲库根（tracks）/ 绝对（journal）；跨层传路径统一 `resolve()` | 批 0、P-021 |
@@ -222,6 +245,7 @@ on_ai(action) → 读配置（未配置只提示）
 | 扫描 / 缓存 | [STATE_LIBRARY.md](STATE_LIBRARY.md) |
 | 表结构 | [DATA_MODEL.md](DATA_MODEL.md)（改完递增 `SCHEMA_VERSION` + 写 `_migrate`） |
 | 标记 / 队列 / 隔离区 | [MARKS.md](MARKS.md) |
+| 决策账本 / 回执中心 / 回执导出 | [RECEIPTS.md](RECEIPTS.md) + [DATA_MODEL.md](DATA_MODEL.md) |
 | 标签写回 / 目录归整 / m3u8 | [TAG_ORGANIZE.md](TAG_ORGANIZE.md) |
 | 新歌哨兵 | [SENTINEL.md](SENTINEL.md) |
 | DRM 合规识别 | [DRM_DETECT.md](DRM_DETECT.md) |
@@ -234,8 +258,9 @@ on_ai(action) → 读配置（未配置只提示）
 ## 九、验证方式
 
 ```bash
-python tests/run_all.py              # 28 套件，必须全绿
-python dev/audit_slots_dynamic.py    # 54 个用户入口，必须无异常
+python tests/run_all.py              # 33 套件，必须全绿
+python dev/audit_slots_dynamic.py    # 57 个用户入口，必须无异常
+python tests/test_slot_refs.py       # 槽链静态审计（29 类 309 方法）
 python dev/compare_new_vs_legacy.py  # 仅在动判定口径时（缺 samples/ 时自动合成样本）
 ```
 

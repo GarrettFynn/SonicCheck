@@ -149,7 +149,8 @@ last_undoable_batch()                    # 最近一个仍有未撤销可逆条�
 | 新增批次类型 | `core/change_report.BATCH_KIND_LABELS` 加中文名 |
 | 撤销语义 | `core/journal.py`；**任何改动都要先问「会不会覆盖/删除文件」** |
 | 报告格式 | `core/change_report.py`，保持「撞名不覆盖 + 返回实际路径」 |
-| 重复保留决策 / marks 协调（v2.4） | `core/dupkeep_decisions.py` 不碰 `conn`、不写 SQL；组合写入只走 `LibraryDB` 单连接单事务方法，改完跑 `tests/test_dupkeep_decisions.py` |
+| 重复保留决策 / marks 协调（v2.4；v2.6 迁账本） | `core/dupkeep_decisions.py` 从 `decision_log` 重建视图；组合写入只走 `LibraryDB` 单连接单事务方法，改完跑 `tests/test_dupkeep_decisions.py` |
+| 决策账本 / 回执中心 / 回执导出（v2.6） | [RECEIPTS.md](RECEIPTS.md)；`core/decisions.py` / `core/receipts.py` 不写 SQL；schema 6 迁移前强制 `.bak` |
 
 ## 七、验证方式
 
@@ -157,7 +158,8 @@ last_undoable_batch()                    # 最近一个仍有未撤销可逆条�
 python tests/test_library_db.py     # 27 项：建库、批次、journal、损坏自愈、WAL
 python tests/test_incremental.py    # 19 项：decide 五分支、哈希、往返
 python tests/test_journal_undo.py   # 20 项：记账、撤销、重做、冲突跳过、报告
-python tests/test_dupkeep_decisions.py  # 73 项：决策 v2 / 单事务原子性 / 快照恢复 / read_track（v2.4）
+python tests/test_dupkeep_decisions.py  # 74 项：决策 v2 / 账本单事务原子性 / 快照恢复 / read_track（v2.4/v2.6）
+python tests/test_receipts.py       # 63 项：schema 6 迁移/强制备份/账本/回执聚合/条目级撤销/导出（v2.6）
 ```
 
 端到端（需 ffmpeg）：对同一目录跑两次 `python main.py --scan <dir>`，
@@ -185,4 +187,19 @@ python tests/test_dupkeep_decisions.py  # 73 项：决策 v2 / 单事务原子�
   `restore_marks_snapshot` 恢复 `status/created/decided_at` 原字段。
 - **禁止**：决策路径不调用 `begin_batch()` / `backup()` / `upsert_mark()` / `set_mark_status()` /
   `set_ai_cache()` 等会各自提交的方法，不产生批次与 `.bak`。
-- 验证：`python tests/test_dupkeep_decisions.py`（13 组 73 项，含回滚、只读失败、零副作用）。
+- 验证：`python tests/test_dupkeep_decisions.py`（74 项，含回滚、只读失败、零副作用）。该节为 v2.4 历史实现；
+  v2.6.0 起决策迁入 `decision_log`（schema 6），`clear_ai_cache()` 清空全部缓存，事务与撤销语义见下节。
+
+## 十、v2.6.0 决策账本与回执（`SCHEMA_VERSION = 6`）
+
+- 新增 append-only `decision_log` 表（schema 6）；5→6 升级前 `backup(strict=True)`，失败/迁移失败抛
+  `MigrationError`（不继承 `DatabaseError`，不隔离重建）；单事务建表/迁移旧 `dupkeep_decision`/更新 version；
+  有效的 v2/v1 旧决策迁入一个 `backup=False` 的 `decide` 批次并删旧键，损坏/未知保留记日志，幂等。
+- `begin_batch(kind, summary="", backup=True)`：`decide`/纯决定 `undo` 传 `backup=False`；文件批次仍备份。
+- 组合事务：`apply_mark_decisions_with_log` / `apply_mark_decisions_batch` / `apply_dupkeep_adopt_with_log` /
+  `apply_dupkeep_ignore_with_log` / `undo_decision_entry` / `redo_decision_entry` 全部单连接单事务；
+  `decision_undo_check` / `decision_redo_check` 校验当前状态，冲突跳过说明。
+- `clear_ai_cache()` 清空全部 `ai_cache`；`dupkeep_decisions.load_decision/active_override/load_overrides`
+  改读账本（adopt A→B→undo 回 A；ignore 不改 override）。
+- 撤销副作用共享 helper `_finish_undo_side_effects`：原批 `restore` 只把本次成功且命中选中集的条目补回
+  `restore_map`，刷新 `_refresh_restore_enabled`；全量细节见 [RECEIPTS.md](RECEIPTS.md)。

@@ -37,19 +37,21 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 若只 clone main，新模型会**读不到这些文件**——启动指令里已写明「找不到就
 停下来问」，不要让它瞎猜。
 
-> 另注：`internal` 分支上的记忆文档**本地工作区已回写到 2026-12-22（含批 8 / v2.5.1 发布、DEC-022）**；
+> 另注：`internal` 分支上的记忆文档**本地工作区已回写到 2026-12-22（含 v2.6.0 实现完成、DEC-023）**；
 > 若两处不一致，以**本地工作区**版本为准。
 
 ## 四、与主文档体系的关系
 
 - 本目录是**交接专用**，不重复维护内容：需要细节时一律指向 `docs/` 权威文档；
 - 任务书的权威源是 `../tasks/archive/TASK_批8_v2.5跨库版.md`（批 8，已随 v2.5.1 补档版发布）、
+  `../tasks/TASK_批9_v2.6回执版.md`（批 9，v2.6.0 实现完成、未发版）与
   `../tasks/archive/TASK_批7_v2.4闭环版.md`（批 7，已随 v2.4.0 发布）与
   `../tasks/archive/TASK_批6_v2.3多库与AI加餐.md`（批 6，已并入 v2.4.0 发布），
   本目录只放简报；批 5 → `../tasks/archive/TASK_批5_v2.2整理闭环.md`；
   批 4 → `../tasks/archive/TASK_批4_缺陷清理.md`；
   批 3 → `../tasks/archive/TASK_批3_传输闭环.md`；
-- 设计书描述**当前代码事实**（截至 2026-12-22，已发布版本 v2.5.1 补档版；主线 `APP_VERSION=2.5.1`，代码同 v2.5.0）；
+- 设计书描述**当前代码事实**（截至 2026-12-22：已发布版本 v2.5.1 补档版；主线本地 `APP_VERSION=2.6.0`、
+  `SCHEMA_VERSION=6`，**v2.6.0 实现完成未 push/未打 tag/未发版**）；
   代码变了以源码为准，文档可能滞后——**发现不一致时以代码为准，并顺手修文档**。
 
 ## 四（续）、交接时的项目状态（2026-12-22）
@@ -57,12 +59,12 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | 项 | 状态 |
 |---|---|
 | 当前已发布版本 | **v2.5.1（跨库版·补档版）**（2026-12-22，GitHub Release id `492402851` 已 Publish，`published_at 2026-12-22T07:22:28Z`；tag `v2.5.1` → `b42bbb7`；资产 `SonicCheck_v2.5.1_win64.zip`，171,955,067 bytes，SHA256 `a8153725806aa19be5b22a5a4e576e58f0aafbae3b45bea51a6b02be75ce1e51`，API 核验 state=uploaded、大小/digest 一致）；**v2.5.0** 的 GitHub Release id `492392184` 因不可变发布时漏传附件无 zip，保留作历史记录（tag `v2.5.0` 不复用）；**v2.4.0**（id `491435373`）为上一可用版 |
-| 主线版本 | **v2.5.1（已发布）**（`main_window.py` 的 `APP_VERSION` = `2.5.1`；发版提交 `b42bbb7`，其后文档收尾 `8de5b78` 及本次状态同步均已推 origin / github；代码与 v2.5.0 完全相同，仅版本号与发布物料更新；`SCHEMA_VERSION=5`、`ENGINE_VERSION=1`、`core/analyzer.py` 零改动） |
-| 本版内容 | 批 8「跨库版」：驾驶舱 AI 语义筛选（跨库自然语言只读查询）+ 跨库重复候选分层只读发现（hash > signature > fingerprint > weak_name，弱同名默认隐藏禁处置）+ 逐库确认隔离处置；不升 schema（仍 5）、`core/analyzer.py` 零改动 |
-| 推送状态 | `origin` / `github` / AtomGit 的 `main`（含 `8de5b78` 文档收尾）与附注 tag `v2.5.1`（→ `b42bbb7`）已同步；AtomGit Pull 镜像在限流窗口（约 16:26）结束后单次「立即同步」成功，`git ls-remote` 核验 main = `8de5b78`、tag `v2.5.1`/`v2.5.0` 均到位；gitee 按拍板弃用（远端保留不动） |
+| 主线版本 | **本地 v2.6.0（实现完成，未 push、未打 tag、未发版）**（`main_window.py` `APP_VERSION=2.6.0`；本地 main 提交 `8524177`→`c38742b`(v2.6-0)→`fa21dd4`(v2.6-1)→`0262655`(v2.6-2)→`9bb7646`(v2.6-3)→`0188f49`(v2.6-4)→收尾 commit(v2.6-5)；已发布远端仍停在 v2.5.1 `8de5b78`；`SCHEMA_VERSION=6`、`ENGINE_VERSION=1`、`core/analyzer.py` 零改动） |
+| 本版内容 | 批 9「回执版」：统一决策账本 `decision_log`（schema 6，5→6 迁移前强制 `.bak`、单事务、失败 `MigrationError`）；回执中心「整理记录…」；批次级 + 条目级撤销；回执导出 Markdown/CSV/HTML；明确不做多步任务单；落地事实见 `../design/RECEIPTS.md`、任务书 `../tasks/TASK_批9_v2.6回执版.md`；发布说明草稿 `../release/release_notes_v2.6.0.md` |
+| 推送状态 | 本地 main 仅本地提交（未 push 到 origin/github）；AtomGit 镜像与已发布远端仍为 v2.5.1 `8de5b78`；发版动作待用户明确批准 |
 | GitHub Release（v2.5.1） | ✅ 已发布（id `492402851`，2026-12-22T07:22:28Z；资产 `SonicCheck_v2.5.1_win64.zip` 171,955,067 bytes、SHA256 `a8153725…75ce1e51`，API 核验 state=uploaded、digest 一致）；v2.5.0 Release id `492392184` 无 zip 附件为不可变发布事故，保留历史；v2.4.0 id `491435373` 保留；v2.5.0/v2.5.1 CI 草稿独立保留；历史误建空草稿 v2.2.0（id `490957132`）待用户网页删除 |
 | 国内镜像（AtomGit） | ✅ 仓库已建：`https://atomgit.com/probe427/SonicCheck`（同 `gitcode.com/probe427/SonicCheck`；公开；GitHub → AtomGit Pull 镜像）；v2.4.0 与 **v2.5.1** Release 均已上架：v2.5.1 `release_status=latest`、target commit `b42bbb7`；附件 `SonicCheck_v2.5.1_win64.zip`（attach id `472170`，171,955,067 bytes，type=attach）已上传，直链 `https://atomgit.com/probe427/SonicCheck/releases/download/v2.5.1/SonicCheck_v2.5.1_win64.zip` 实测 HTTP 200、Content-Length 171955067；OpenAPI 临时令牌用完已删（API 返回 401）；单附件上限 2GB，今后 Release 附件仍需每次手工上传 |
 | Gitee 发行版 | **弃用，不再同步**（2026-12-21 DEC-020：国内镜像改为 AtomGit；gitee 远端与历史欠账保留不动） |
-| 下一个任务 | 无在办批次；后续候选 v2.6.0 回执版（D-10～D-12 待拍板，见 `../tasks/ROADMAP_v2.4-v3.0.md`）；按需核实跨库候选 hash/声纹留待后续小批 |
+| 下一个任务 | v2.6.0 已实现完成待发版（需用户明确批准后打包/推送/打 tag/发布）；v3.0.0 工作台版 D-13～D-18 待拍板（见 `../tasks/ROADMAP_v2.4-v3.0.md`）；按需核实跨库候选 hash/声纹留待后续小批 |
 
 代码事实以 `git log` 与源码为准。

@@ -39,8 +39,8 @@
 ~/.soniccheck/settings.ini                           # 便携时的 QSettings 目标（非便携走注册表）
 ```
 
-> 多曲库注册表与便携配置目录见 [MULTI_LIBRARY.md](MULTI_LIBRARY.md)；它们是独立 JSON/INI 文件，
-> **不改状态库 schema**（`SCHEMA_VERSION` 仍为 5）。
+> 多曲库注册表与便携配置目录见 [MULTI_LIBRARY.md](MULTI_LIBRARY.md)；它们是独立 JSON/INI 文件，不占状态库表。
+> 当前 `SCHEMA_VERSION = 6`（v2.6.0 新增 `decision_log` 决策账本；详见 [RECEIPTS.md](RECEIPTS.md)）。
 
 - **WAL + `synchronous=NORMAL`**：扫描时逐条 upsert 也要够快；崩溃最多丢最后几条
   缓存记录（可重算），不影响判定口径。
@@ -89,9 +89,11 @@
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `id` | INTEGER PK AUTOINCREMENT | 批次号（撤销与报告都以批为单位） |
-| `kind` | TEXT | `scan` / `rename` / `tag_rename` / `tag_write` / `organize` / `dedupe` / `quarantine` / `restore` / `playlist` / `unlock` / `undo` |
+| `kind` | TEXT | `scan` / `rename` / `tag_rename` / `tag_write` / `organize` / `dedupe` / `quarantine` / `restore` / `playlist` / `unlock` / `decide`（v2.6.0，人工决定）/ `undo` |
 | `started` / `finished` | TEXT | `finished` 为空 = 未收尾（异常中断） |
 | `summary` | TEXT | 人类可读摘要（报告与批次选择器展示） |
+
+> `begin_batch(kind, summary="", backup=True)`：文件操作批次保持默认备份；`decide` 与纯决定 `undo` 批次显式传 `backup=False`，不复制整库/不改 `.bak`。`decide` 批次回执条目在 `decision_log`，文件批次条目在 `journal`。
 
 ### `journal` —— 变更日志（**只追加**）
 
@@ -120,6 +122,38 @@
   报告里标「需人工处理」；
 - `tag_write` 条目的 `reason` 末尾带 `post_sha256=<hex>`，撤销前校验当前文件仍等于该
   hash（用户之后又改动过则跳过，不覆盖新内容）；`tag_write` 写入失败时 `reversible=0`。
+- v2.6.0 未改 `journal` 表结构；`journal.build_undo_plan/execute_undo` 新增可选 `entry_ids`
+  支持批次内条目级撤销（空/None 保持整批旧行为），`LibraryDB.undoable_entries(batch_id, entry_ids=None)` 同步可选过滤。
+
+### `decision_log` —— 统一决策账本（v2.6.0，**只追加**）
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `id` | INTEGER PK AUTOINCREMENT | |
+| `batch_id` | INTEGER | 所属批次（决定批次 kind=`decide`，撤销批次 kind=`undo`） |
+| `ts` | TEXT | 时间戳 |
+| `kind` | TEXT | `mark_keep` / `mark_ignore` / `mark_pending` / `ai_dupkeep_adopt` / `ai_dupkeep_ignore` / `undo` / `redo` |
+| `subject` | TEXT | 决定对象：mark id 或重复组 `group_key` |
+| `rel_path` | TEXT | 关联文件相对路径（可空） |
+| `before_json` / `after_json` | TEXT | 决定前后状态 JSON（含校验/恢复快照） |
+| `undone` | INTEGER | 原决定是否已被撤销/反向；行永不删除 |
+| `undo_of` | INTEGER | 反向行指向被撤销/重做的原条目 id |
+| `note` | TEXT | 摘要/说明 |
+
+索引：`idx_decisions_batch(batch_id)`、`idx_decisions_subject(subject)`
+
+**不变式**
+
+- append-only：撤销写 `undo` 行（`before`=原 `after`、`after`=原 `before`），原行 `undone=1`、`undo_of`
+  指向新行；撤销 `undo` 行 = 重做（写 `redo` 行、原决定恢复 `undone=0`）；对所有行的 `undone` 更新只改状态位，不删行。
+- 有效保留项 override = 该 `subject` 最新未撤销 `ai_dupkeep_adopt` 的 `after_json.override_keep_rel`；
+  `ai_dupkeep_ignore` 不改 override；adopt A → adopt B → undo B 自动回到 A。
+- 组合写入必须单连接单事务（`apply_mark_decisions_batch` / `apply_dupkeep_adopt_with_log` /
+  `apply_dupkeep_ignore_with_log` / `undo_decision_entry` / `redo_decision_entry`）；账本与 `marks` /
+  override 状态同事务更新，失败整批回滚。
+- 撤销前按 `after_json` 校验当前状态（mark 当前 `status/decided_at`、有效 override 等），不一致/缺快照
+  跳过并说明，不覆盖新状态。采用撤销依赖 `before_json.marks_snapshot`（v1 迁移无快照则拒绝自动撤销）。
+- 上层接口见 `core/decisions.py` 与 `core/receipts.py`；不手写 SQL。
 
 ### `marks` —— 统一标记与决策记忆
 
@@ -149,7 +183,7 @@
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `key` | TEXT PK | 绑定输入版本（见下） |
-| `kind` | TEXT | `verdict` / `naming` / `brief` / `dupkeep` / `query`；v2.4.0 新增 `dupkeep_decision`（人工决策行，与建议缓存共用此表，不改 schema） |
+| `kind` | TEXT | `verdict` / `naming` / `brief` / `dupkeep` / `query`；v2.4.0 曾用 `dupkeep_decision` 暂存人工决策，**v2.6.0 起迁入 `decision_log`**（损坏/未知旧键保留不迁移） |
 | `model` | TEXT | 产出该结论的模型（换模型可据此判断是否重问） |
 | `payload` | TEXT | JSON 结论 |
 | `created` | TEXT | |
@@ -164,9 +198,9 @@
 | 整库顾问 | `brief:{统计摘要 JSON}` | 统计变了 → 重新问 |
 | 重复组保留建议（v2.3.0 E） | `dupkeep:{组签名 blake2b-16}` | 组标签或成员技术字段变了 → 重新问 |
 | 自然语言查询（v2.3.0 E） | `query:{规范化查询句 blake2b-16}` | 查询句变了 → 重新问 |
-| 重复保留决策（v2.4.0） | `dupkeep_decision:{group_key}` | 按组存当前决策（采用/忽略/未决）与 `history` 撤销栈；不参与 AI 建议缓存命中 |
+| 重复保留决策（v2.4.0 遗留） | `dupkeep_decision:{group_key}` | v2.6.0 起不再写入：有效决策在 5→6 迁移时迁入 `decision_log` 并删除旧键；仅损坏/未知 payload 保留 |
 
-**v2.4.0 `dupkeep_decision` payload（`version=2`）**
+**v2.4.0 `dupkeep_decision` payload（`version=2`，历史格式）**
 
 - `version`: 2；`group_key`；`members`: `[{filename, rel_path}]`（带相对路径的组成员快照）；
   `keep_rel` / `keep_filename`（当前采用保留项；同名冲突或未采用时可为空）；
@@ -174,16 +208,18 @@
   group_key/members/version` 及 `cache_key/model`）；`decision`: `none|adopted|ignored`；
   `override_keep_rel` / `override_keep_filename`；`marks_snapshot`: 采用前该组重复标记快照
   （含 `status/created/decided_at`，最多 32 级 history）；`history`: 撤销栈。
+- **v2.6.0 已迁入 `decision_log`**：v2 有效项归入 `backup=False` 的 `decide` 批次「迁移 v2.4 重复组建议决策」，
+  `before_json` 取 `history[-1]`（带顶层 `marks_snapshot`）、`after_json` 存当前决策/override 摘要；
+  `dupkeep_decisions.load_decision` 改为从账本重建兼容 v2 字段视图，`load_overrides` 取账本有效 override。
 - `kind='dupkeep'` 的 AI 建议缓存升级为 v2（`build_suggestion` / `validate_suggestion`）：
   必含 `version=2`、`group_key`、`keep_rel`、`members[].rel_path`；v1 缺字段/损坏/与当前组
   成员不一致均判失效，不可采用，只触发重算覆盖；同名冲突（同组两个 `01.flac`）`conflict=True`、
   `keep_rel=""`，可缓存但 `adoptable=False`，绕过 UI 调 `adopt_suggestion` 也会被拒。
-- schema 仍为 **5**：只新增 `ai_cache.kind` 文本取值与 payload 字段，无表/列/迁移改动。
+- `clear_ai_cache()` 在 v2.6.0 恢复为清空全部 `ai_cache` 行（人工决策已不在缓存表中）。
 
 ## 四、迁移规则
 
-`SCHEMA_VERSION` 当前为 **5**（v2.2.0 与 v2.3.0 均未改动 schema——新增的标记 kind、
-journal action、`ai_cache.kind` 均为既有文本列取值；多曲库注册表/便携配置为独立 JSON/INI），演进历史：
+`SCHEMA_VERSION` 当前为 **6**（v2.2.0/v2.3.0/v2.5.x 未改 schema——新增标记 kind、journal action、`ai_cache.kind` 均为既有文本列取值；多曲库注册表/便携配置为独立 JSON/INI；v2.6.0 新增 `decision_log` 表），演进历史：
 
 | 版本 | 变更 |
 |---|---|
@@ -192,17 +228,26 @@ journal action、`ai_cache.kind` 均为既有文本列取值；多曲库注册�
 | 3 | `tracks` 加指纹四列（`ALTER TABLE ADD COLUMN`） |
 | 4 | + `ai_cache` 表 |
 | 5 | `tracks` 加内容 hash 四列（`ALTER TABLE ADD COLUMN`） |
+| 6 | + `decision_log` 表与 `idx_decisions_batch` / `idx_decisions_subject` 索引（v2.6.0） |
 
 **规则**
 
-- `_SCHEMA` 里全是 `CREATE TABLE IF NOT EXISTS` —— 新表/索引对旧库自动补齐；
-- **已存在的表要加列**走 `_migrate(from_version)`，逐列检查 `PRAGMA table_info`
+- `_SCHEMA` 里全是 `CREATE TABLE IF NOT EXISTS` —— 新表/索引对旧库自动补齐；`_exec_schema_conn`
+  逐条执行（不用 `executescript`，避免隐式提交破坏迁移事务）；
+- **已存在的表要加列**走 `_migrate_columns_conn`，逐列检查 `PRAGMA table_info`
   后 `ALTER TABLE ADD COLUMN`（幂等）；
-- 迁移**只增不改**：不改列、不删列、不动老数据；
+- **5→6 迁移（v2.6.0 起）**：`_ensure_schema` 先查 `meta.schema_version`；旧库走
+  `_upgrade_schema(from_version)`：先 `backup(strict=True)`（WAL checkpoint 后复制 `.bak` 并校验大小），
+  再 `BEGIN IMMEDIATE` 单事务建表/加列/迁移旧 `dupkeep_decision`/更新 version；备份或迁移失败
+  抛 `MigrationError`（**不继承** `sqlite3.DatabaseError`，绝不流入 `_quarantine_and_rebuild`），
+  回滚并保留原库与 `.bak`。有效旧决策迁入一个 `backup=False` 的 `decide` 批次并删旧键，
+  损坏/未知保留旧键记日志，重复打开幂等（详见 [RECEIPTS.md](RECEIPTS.md)）；
+- 迁移**只增不改**：不改列、不删列、不动老数据（除 5→6 明确迁移并删除有效旧决策键）；
 - 库版本 **高于** 程序（用户降级）→ 抛 `DatabaseError`，按坏库处理（隔离重建），
-  不猜结构；
-- 改表结构时：`SCHEMA_VERSION` + 1、`_SCHEMA` 加新表、`_migrate` 加分支、
-  **更新本文档**、补测试（`tests/test_library_db.py` / `test_marks.py` 有迁移用例）。
+  不猜结构；⚠️ 旧版程序打开 schema 6 库会把 db/-wal/-shm 改名 `.corrupt-<ts>` 后建空库，
+  状态看似消失，升级后不要用旧版打开同一曲库，误开可从 `.bak`/`.corrupt-*` 恢复；
+- 改表结构时：`SCHEMA_VERSION` + 1、`_SCHEMA` 加新表、迁移加分支、
+  **更新本文档**、补测试（`tests/test_library_db.py` / `test_marks.py` / `test_receipts.py` 有迁移用例）。
 
 ## 五、损坏自愈
 
@@ -212,7 +257,9 @@ journal action、`ai_cache.kind` 均为既有文本列取值；多曲库注册�
 2. 把 `library.db` / `-wal` / `-shm` 改名为 `library.db.corrupt-<时间戳>`（**不删**）；
 3. 重建空库。
 
-丢的只是记忆（分析可重算、变更记录不可恢复）——所以每批开始前 `backup()` 留 `.bak`。
+丢的只是记忆（分析可重算、变更记录不可恢复）——所以每批文件操作开始前 `backup()` 留 `.bak`；
+`decide`/纯决定 `undo` 批次 `backup=False`；schema 升级前 `backup(strict=True)` 强制留 `.bak`；
+`MigrationError` 不触发隔离重建。
 
 ## 六、常用访问方式（都走 `LibraryDB` 方法）
 
@@ -226,14 +273,15 @@ journal action、`ai_cache.kind` 均为既有文本列取值；多曲库注册�
 | 指纹 | `get_fingerprint(rel)` / `set_fingerprint(rel, fp, size, mtime, version)` |
 | 内容 hash（传输清单） | `get_content_hash(rel)` / `set_content_hash(rel, hash, size, mtime, algo)` / `list_content_hashes()` |
 | 清单快照 | `list_tracks_detail()`（判定/评分/格式来源，metrics 已解析） |
-| 批次 | `begin_batch(kind)` / `end_batch(id, summary)` / `list_batches(limit)` |
+| 批次 | `begin_batch(kind, summary="", backup=True)` / `end_batch(id, summary)` / `list_batches(limit)` / `get_batch(id)` / `last_undoable_batch()` |
 | 记账 | `append_journal(...)` / `journal_of_batch(id)` |
-| 撤销 | `undoable_entries(id)` / `last_undoable_batch()` / `mark_undone(jid, undo_jid)` |
+| 撤销 | `undoable_entries(id, entry_ids=None)` / `mark_undone(jid, undo_jid)` |
 | 标记 | `upsert_mark(...)` / `list_marks(status, kind)` / `set_mark_status` / `delete_marks_of` / `prune_marks` / `list_marks_by_group`（v2.4） / `replace_duplicate_marks`（v2.4） / `restore_marks_snapshot`（v2.4） |
-| AI | `get_ai_cache(key)` / `set_ai_cache(...)` / `clear_ai_cache(include_decisions=False)`（v2.4 默认保留决策） |
-| 重复保留决策（v2.4） | `apply_dupkeep_adopt` / `save_dupkeep_decision` / `undo_dupkeep_decision`（单事务组合） |
+| AI 缓存 | `get_ai_cache(key)` / `set_ai_cache(...)` / `clear_ai_cache()`（v2.6.0 清空全部缓存，不再承载决策） |
+| 决策账本（v2.6.0） | `append_decision` / `get_decision` / `list_decisions(batch_id, subject, kind, undone, order_desc, limit)` / `mark_decision_undone` / `latest_active_original_decision` / `effective_dupkeep_override` / `decision_undo_check` / `decision_redo_check` / `undo_decision_entry` / `redo_decision_entry` / `apply_mark_decisions_with_log` / `apply_mark_decisions_batch` / `apply_dupkeep_adopt_with_log` / `apply_dupkeep_ignore_with_log`（均单事务组合） |
+| 重复保留决策兼容层（v2.4） | `apply_dupkeep_adopt` / `save_dupkeep_decision` / `undo_dupkeep_decision` / `list_dupkeep_decisions`（保留底层兼容，不再被上层使用） |
 
-**不要**在 `core/library_db.py` 之外手写 SQL。
+**不要**在 `core/library_db.py` 之外手写 SQL（`core/decisions.py` / `core/receipts.py` 均不手写 SQL）。
 
 ## 七、边界与失败模式
 
@@ -241,6 +289,8 @@ journal action、`ai_cache.kind` 均为既有文本列取值；多曲库注册�
 |---|---|
 | 曲库根不可写（只读介质） | `open()` 抛错 → 上层退化为「无记忆模式」，功能照常 |
 | 库损坏 | 隔离留存 + 重建（见上） |
+| 旧库升级 schema 6 | 先强制 `.bak` 再单事务迁移；失败抛 `MigrationError` 保留原库与 `.bak`、不隔离重建 |
+| 旧程序打开 schema 6 库 | 既有高版本规则：隔离改名 `.corrupt-<ts>` 后建空库（状态静默消失）；不得用旧版再开，误开从 `.bak`/`.corrupt-*` 恢复 |
 | 文件被移入 `_待清除/` | 缓存键**不**跟着改（`_待清除` 不参与扫描），保留原路径记录 → 还原后仍命中缓存 |
 | 安全模式产出在曲库外 | `to_rel` 返回空串 → 不写缓存、不做键同步 |
 | 两条记录同 rel_path（大小写差异） | `to_rel` 先 `resolve()` 规范化大小写，避免重复入库 |
@@ -249,11 +299,12 @@ journal action、`ai_cache.kind` 均为既有文本列取值；多曲库注册�
 
 ```bash
 python tests/test_library_db.py    # 27 项：建库、读写、批次、journal、损坏自愈、WAL
-python tests/test_marks.py         # 32 项：标记、决策记忆、v1→v5 迁移、隔离区计划
+python tests/test_marks.py         # 34 项：标记、决策记忆、v1→v6 迁移、隔离区计划、标记决定回执
 python tests/test_ai_core.py       # 57 项：含 ai_cache 读写与缓存键
-python tests/test_manifest.py      # 27 项：全文件 hash、清单结构、撞名不覆盖、v4→v5 迁移
+python tests/test_manifest.py      # 27 项：全文件 hash、清单结构、撞名不覆盖、v4→当前版本迁移
 python tests/test_verifier.py      # 20 项：缺失/多余/大小/hash 不符 + 校验只读
-python tests/test_dupkeep_decisions.py  # 73 项：决策 payload v2/采用忽略撤销/回滚/只读/零副作用（v2.4）
+python tests/test_dupkeep_decisions.py  # 74 项：决策 payload v2/采用忽略撤销/账本/回滚/只读/零副作用（v2.4/v2.6）
+python tests/test_receipts.py      # 63 项：schema 6/5→6 迁移/事务/账本/回执聚合/条目级撤销/导出（v2.6）
 python tests/test_tag_writer.py    # 31 项：标签往返/备份/失败安全/缓存刷新/journal 撤销
 python tests/test_sentinel.py      # 20 项：新歌标记入队/快照/prune 保护/dry-run/CLI
 python tests/test_drm.py           # 18 项：DRM 标记同步/清理与报告提示
