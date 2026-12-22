@@ -38,6 +38,7 @@ LOCAL_FILES = {
     'widgets/result_model.py': {'ResultTableModel', 'ResultProxyModel'},
     'widgets/suggestion_review_dialog.py': {'SuggestionReviewDialog'},
     'widgets/cross_dup_dialog.py': {'CrossDupDialog'},
+    'widgets/receipt_center_dialog.py': {'ReceiptCenterDialog'},
 }
 
 # 实例属性 → 本地类名（MainWindow/控制器里持有的组件）

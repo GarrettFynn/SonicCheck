@@ -41,6 +41,7 @@ from core.ai_config import (DEFAULT_BASE_URL, DEFAULT_MODEL,
                             load as load_ai, save as save_ai)
 from core.analyzer import ENGINE_VERSION
 from core.change_report import BATCH_KIND_LABELS, export_batch_report
+from core import receipts as receipt_ops
 from core.cockpit import (collect_cockpit, inspect_library,
                           list_query_targets,
                           query_across_libraries,
@@ -2451,6 +2452,132 @@ class FileOpsController(QObject):
             mw.log_panel.log_error(f"变更报告导出失败: {exc}")
             return
         mw.log_panel.log(f"变更报告已导出（{rows} 条）: {real_path}")
+
+    # ---------------- 整理记录 / 回执中心（v2.6.0） ----------------
+    def on_receipts(self) -> None:
+        """打开回执中心：展示当前库批次/明细，支持条目级撤销与导出回执"""
+        from widgets.receipt_center_dialog import ReceiptCenterDialog
+        mw = self.mw
+        db = mw._open_library()
+        if db is None:
+            mw.log_panel.log("曲库状态库不可用，无法查看整理记录")
+            return
+        root = str(mw._current_folder or getattr(db, "root", "") or "")
+        name = Path(root).name if root else ""
+        dialog = ReceiptCenterDialog(name, root, mw)
+
+        def refresh_tables() -> None:
+            try:
+                batches = receipt_ops.list_receipt_batches(db, limit=200)
+            except Exception as exc:
+                mw.log_panel.log_error(f"读取整理记录失败: {exc}")
+                batches = []
+            dialog.set_batches(batches)
+
+        def refresh_result_marks() -> None:
+            try:
+                mw.result_table.set_marks(enrich(db, db.list_marks()))
+            except Exception:
+                pass
+
+        def on_export(batch_id, path) -> None:
+            try:
+                real = receipt_ops.export_receipt(db, batch_id, path)
+            except Exception as exc:
+                mw.log_panel.log_error(f"回执导出失败: {exc}")
+                QMessageBox.warning(dialog, "导出失败",
+                                    f"回执导出失败：{exc}")
+                return
+            mw.log_panel.log(f"回执已导出: {real}")
+
+        def on_undo(batch_id, entry_ids) -> None:
+            selected = list(entry_ids or [])
+            try:
+                jplan, dplan, skipped = (
+                    receipt_ops.build_receipt_undo_plan(
+                        db, batch_id, selected or None))
+            except Exception as exc:
+                mw.log_panel.log_error(f"生成撤销计划失败: {exc}")
+                QMessageBox.warning(dialog, "撤销失败",
+                                    f"生成撤销计划失败：{exc}")
+                return
+            if not jplan and not dplan:
+                reasons = []
+                for s in skipped:
+                    r = str(s.get("reason") or "").strip()
+                    if r and r not in reasons:
+                        reasons.append(r)
+                text = f"批次 #{batch_id} 当前没有可自动撤销的条目"
+                if reasons:
+                    text += "：" + "；".join(reasons[:3])
+                mw.log_panel.log(text)
+                QMessageBox.information(dialog, "无可撤销条目", text)
+                refresh_tables()
+                return
+            total = len(jplan) + len(dplan)
+            scope = (f"所选 {total} 项" if selected
+                     else f"整批 {total} 项")
+            lines = [
+                f"将撤销批次 #{batch_id} 的{scope}"
+                f"（文件 {len(jplan)} 条、决定 {len(dplan)} 条）。",
+                "文件条目会把文件移回原位置；决定条目按当前状态校验后回退；",
+                "原位置被占用、文件已变动或状态已改变等条目会自动跳过——"
+                "绝不覆盖。",
+                "撤销本身也会记入整理记录，可再次撤销（= 重做）。",
+            ]
+            if skipped:
+                reasons = []
+                for s in skipped:
+                    r = str(s.get("reason") or "").strip()
+                    if r and r not in reasons:
+                        reasons.append(r)
+                lines.append(f"另有 {len(skipped)} 项将被跳过："
+                             + "；".join(reasons[:3]))
+            ans = QMessageBox.question(
+                dialog, "确认撤销", "\n".join(lines),
+                QMessageBox.StandardButton.Yes
+                | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if ans != QMessageBox.StandardButton.Yes:
+                return
+            original = db.get_batch(batch_id) or {
+                "id": batch_id, "kind": ""}
+            try:
+                ok, fail, skipped2, undo_batch_id = (
+                    receipt_ops.execute_receipt_undo(
+                        db, batch_id, selected or None))
+            except Exception as exc:
+                mw.log_panel.log_error(f"撤销失败: {exc}")
+                QMessageBox.warning(dialog, "撤销失败", f"撤销失败：{exc}")
+                refresh_tables()
+                return
+            selected_journal_ids = None
+            if selected:
+                selected_journal_ids = [
+                    int(eid) for src, eid in selected
+                    if str(src) == "journal"]
+            if undo_batch_id:
+                self._finish_undo_side_effects(
+                    db, original, undo_batch_id, selected_journal_ids)
+            refresh_result_marks()
+            for s in skipped2:
+                target = s.get("target") or f"条目 #{s.get('entry_id')}"
+                mw.log_panel.log(
+                    f"撤销跳过: {target} ← {s.get('reason', '')}")
+            mw.log_panel.log(
+                f"回执撤销完成（批次 #{batch_id}）：成功 {ok}、"
+                f"失败 {fail}、跳过 {len(skipped2)}")
+            refresh_tables()
+
+        dialog.undo_requested.connect(on_undo)
+        dialog.export_requested.connect(on_export)
+        dialog.refresh_requested.connect(refresh_tables)
+        refresh_tables()
+        try:
+            dialog.exec()
+        finally:
+            refresh_result_marks()
+            mw._refresh_restore_enabled()
 
     # ---------------- 待处理队列（批 1） ----------------
     def on_marks(self) -> None:

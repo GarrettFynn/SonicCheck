@@ -329,6 +329,8 @@ class MainWindow(QMainWindow):
         # v2.1 批 0：变更历史入口
         self.result_table.undo_batch_clicked.connect(self.on_undo_batch)
         self.result_table.change_report_clicked.connect(self.on_change_report)
+        # v2.6.0：整理记录（回执中心）
+        self.result_table.receipts_clicked.connect(self.on_receipts)
         # 批 1：待处理队列
         self.result_table.marks_clicked.connect(self.on_marks)
         # 批 2：AI 助手
@@ -681,6 +683,9 @@ class MainWindow(QMainWindow):
 
     def on_change_report(self) -> None:
         return self.ops.on_change_report()
+
+    def on_receipts(self) -> None:
+        return self.ops.on_receipts()
 
     def on_marks(self) -> None:
         return self.ops.on_marks()

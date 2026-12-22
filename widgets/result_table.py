@@ -43,6 +43,7 @@ class ResultTable(QWidget):
     undo_batch_clicked = pyqtSignal()     # v2.1 批 0：撤销上一批变更
     change_report_clicked = pyqtSignal()  # v2.1 批 0：导出变更报告
     marks_clicked = pyqtSignal()          # 批 1：待处理队列
+    receipts_clicked = pyqtSignal()       # v2.6.0：整理记录（回执中心）
     ai_clicked = pyqtSignal(str)          # 批 2：AI 动作（verdict/naming/brief/settings）
     manifest_clicked = pyqtSignal(str)    # 批 3：传输清单（export/verify）
     organize_clicked = pyqtSignal(str)    # v2.2.0：整理（tag_write/organize/m3u8）
@@ -120,8 +121,12 @@ class ResultTable(QWidget):
         self.btn_change_report = QPushButton("变更报告", self)
         self.btn_change_report.setToolTip(
             "导出某一批的变更记录（.md / .csv / .html）")
+        self.btn_receipts = QPushButton("整理记录…", self)
+        self.btn_receipts.setToolTip(
+            "查看整理回执中心：批次/条目明细、条目级撤销、导出回执")
         bar2.addWidget(self.btn_undo_batch)
         bar2.addWidget(self.btn_change_report)
+        bar2.addWidget(self.btn_receipts)
         # 批 2：AI 助手收进下拉菜单（避免第二排按钮溢出）
         self.btn_ai = QPushButton("AI 助手 ▾", self)
         self.btn_ai.setToolTip(
@@ -156,6 +161,7 @@ class ResultTable(QWidget):
         self.btn_undo_batch.clicked.connect(self.undo_batch_clicked)
         self.btn_change_report.clicked.connect(self.change_report_clicked)
         self.btn_marks.clicked.connect(self.marks_clicked)
+        self.btn_receipts.clicked.connect(self.receipts_clicked)
 
         # ---- 表格（v2.0：Model/View） ----
         self.model = ResultTableModel(self)
