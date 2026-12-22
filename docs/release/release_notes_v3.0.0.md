@@ -1,6 +1,6 @@
 # SonicCheck v3.0.0 发布说明（工作台版）
 
-> 状态：**本地收尾完成（2026-12-22），待发版评审；尚未 push / 未打 tag / 未发布**。
+> 状态：**发版物料定稿（2026-12-22）：正式压缩包已生成并 `7z t` 校验；GitHub / AtomGit 发布进行中**。
 > 本版主题：**「工作台版」**——可信、可携带的本地整理工作台。
 > **不变量**：判定口径未变（`core/analyzer.py` 零改动，`ENGINE_VERSION=1`）；状态库 schema 未变
 > （`SCHEMA_VERSION=6`，不新增业务表）；一个曲库一个 `library.db`，绝不合并；AI 仍只建议不执行，
@@ -122,7 +122,8 @@
 - **冻结版保险箱冒烟**：使用同环境 PyInstaller 冻结 `core.portable_vault`（惰性导入 `cryptography`），
   `encrypt_key` / `decrypt_key` 往返成功、JSON 不含明文 key/口令，输出 `VAULT_FROZEN_OK`、退出码 **0**；
   缺依赖/`scrypt` 不可用禁用降级由 `tests/test_portable_vault.py` 覆盖。
-- **未执行**：未生成正式发版 zip、未推送、未打 tag、未创建 GitHub/AtomGit Release（须另行批准发版）。
+- **正式发版 zip**：`dist/SonicCheck_v3.0.0_win64.zip`，**175,824,687 bytes**，SHA256 `55da8fec0c4ba1d8bbcf3c5e7bb0953b02467d1b4da9849825d48f08984f3b2d`；
+  包内 57 目录 / 258 文件 / 469,026,101 bytes，`7z t` 通过；同包体此前已完成 `--scan` 冒烟与冻结版保险箱冒烟。
 
 ## ⚠️ 已知问题与边界（如实列出）
 
@@ -133,6 +134,14 @@
 - 跨库查重证据仍基于上次扫描缓存，不自动全量计算 hash/声纹；`verify_pair_hashes` 仍为预留接口（D-09 后续小批）。
 - 不包含云同步、多用户、账号体系、跨平台、多步整理任务单/自动化流水线（明确不做）。
 - GitHub / AtomGit 国内镜像尚未同步 v3.0.0；Gitee 继续弃用（DEC-020）。
+
+## 📥 下载
+
+| 文件 | 说明 |
+|---|---|
+| **SonicCheck_v3.0.0_win64.zip** | Windows 10/11 64 位，解压即用，ffmpeg 已内置（175,824,687 bytes；SHA256 `55da8fec0c4ba1d8bbcf3c5e7bb0953b02467d1b4da9849825d48f08984f3b2d`） |
+
+> 完整更新历史见各版 `docs/release/release_notes_*.md`；上一已发布版本 [v2.6.0 回执版](release_notes_v2.6.0.md)。
 
 ## 📚 相关文档
 
