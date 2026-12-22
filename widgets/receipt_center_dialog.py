@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import QDialog, QVBoxLayout
 
 from widgets.receipt_panel import (BATCH_COLUMNS, DETAIL_COLUMNS,
                                    ReceiptPanel, _parse_started)
+from widgets.theme import SPACE_MD
 
 
 class ReceiptCenterDialog(QDialog):
@@ -27,7 +28,7 @@ class ReceiptCenterDialog(QDialog):
         self.setModal(True)
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(12, 12, 12, 12)
+        lay.setContentsMargins(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD)
         lay.setSpacing(0)
         self.panel = ReceiptPanel(library_name, root_path, self,
                                   with_close=True)

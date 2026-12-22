@@ -21,6 +21,7 @@ from PyQt6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout,
 from models.result_item import ResultItem
 from widgets.result_model import (COLUMNS, KIND_ROLE, PATH_ROLE, RESULT_ITEM_ROLE,
                                   ResultProxyModel, ResultTableModel, StatusKind)
+from widgets.theme import SPACE_MD, SPACE_SM, SPACE_XS
 
 FILTER_ALL = "全部"
 FILTER_TRUE = "只看真无损"
@@ -52,11 +53,12 @@ class ResultTable(QWidget):
         super().__init__(parent)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(6)
+        lay.setSpacing(SPACE_SM)
 
         # ---- 工具栏（②-1：导出 CSV 只保留此处） ----
         bar = QHBoxLayout()
         bar.setContentsMargins(0, 0, 0, 0)
+        bar.setSpacing(SPACE_XS)
         bar.addWidget(QLabel("筛选:"))
         self.combo_filter = QComboBox(self)
         self.combo_filter.addItems([FILTER_ALL, FILTER_TRUE, FILTER_FAKE,
@@ -97,6 +99,7 @@ class ResultTable(QWidget):
         # ---- 工具栏第二排（M4.5 新功能入口） ----
         bar2 = QHBoxLayout()
         bar2.setContentsMargins(0, 0, 0, 0)
+        bar2.setSpacing(SPACE_XS)
         self.btn_compare = QPushButton("同名对比", self)
         self.btn_dedupe = QPushButton("去重清除", self)
         self.btn_restore = QPushButton("还原清除", self)
@@ -109,7 +112,7 @@ class ResultTable(QWidget):
             bar2.addWidget(b)
         # v2.1 批 0：变更历史入口（与扫描结果无关，有曲库即可用；
         # 无记录时由控制器在日志里说明，不做误禁用）
-        bar2.addSpacing(12)
+        bar2.addSpacing(SPACE_MD)
         # 批 1：待处理队列（标记 ≠ 删除，处置由人工确认）
         self.btn_marks = QPushButton("待处理队列", self)
         self.btn_marks.setToolTip(
@@ -152,6 +155,9 @@ class ResultTable(QWidget):
         bar2.addStretch(1)
         bar2.addWidget(QLabel("双击行查看详情", self))
         lay.addLayout(bar2)
+        # 工具栏按钮走高密度紧凑样式（1280×800 下两排均不截断）
+        for b in self.findChildren(QPushButton):
+            b.setProperty("class", "toolbar")
 
         self.btn_compare.clicked.connect(self.compare_clicked)
         self.btn_dedupe.clicked.connect(self.dedupe_clicked)

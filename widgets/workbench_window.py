@@ -20,6 +20,7 @@ from widgets.cross_dup_panel import CrossDupPanel
 from widgets.cross_search_panel import CrossSearchPanel
 from widgets.health_panel import HealthPanel
 from widgets.receipt_panel import ReceiptPanel
+from widgets.theme import SPACE_MD, SPACE_SM, SPACE_XS, icon
 
 
 class WorkbenchWindow(QMainWindow):
@@ -58,20 +59,21 @@ class WorkbenchWindow(QMainWindow):
     def _build_ui(self) -> None:
         central = QWidget(self)
         root = QVBoxLayout(central)
-        root.setContentsMargins(12, 10, 12, 10)
-        root.setSpacing(8)
+        root.setContentsMargins(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD)
+        root.setSpacing(SPACE_SM)
 
         # 顶部条：当前曲库 + 刷新 + 侧栏开关
         header = QFrame(central)
         hlay = QHBoxLayout(header)
         hlay.setContentsMargins(0, 0, 0, 0)
-        hlay.setSpacing(8)
+        hlay.setSpacing(SPACE_SM)
         title = QLabel("工作台", header)
-        title.setStyleSheet("font-size: 15px; font-weight: 600;")
+        title.setObjectName("PageTitle")
         self.lbl_current = QLabel("当前曲库：未选择", header)
         self.lbl_current.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse)
         self.btn_refresh = QPushButton("刷新", header)
+        self.btn_refresh.setIcon(icon("refresh"))
         self.btn_refresh.setToolTip("重新读取曲库健康卡、整理记录与右侧摘要（只读）")
         self.btn_toggle_right = QPushButton("收起侧栏", header)
         self.btn_toggle_right.setToolTip("折叠/展开右侧待处理与 AI 建议快捷入口")
@@ -109,10 +111,10 @@ class WorkbenchWindow(QMainWindow):
         right.setMinimumWidth(210)
         right.setMaximumWidth(280)
         rlay = QVBoxLayout(right)
-        rlay.setContentsMargins(8, 4, 4, 4)
-        rlay.setSpacing(8)
+        rlay.setContentsMargins(SPACE_SM, SPACE_SM, SPACE_SM, SPACE_SM)
+        rlay.setSpacing(SPACE_SM)
         right_title = QLabel("快捷入口", right)
-        right_title.setStyleSheet("font-weight: 600;")
+        right_title.setObjectName("SubHeading")
         rlay.addWidget(right_title)
         self.lbl_pending_summary = QLabel("待处理队列：—", right)
         self.lbl_pending_summary.setWordWrap(True)
@@ -122,7 +124,7 @@ class WorkbenchWindow(QMainWindow):
             "复用既有待处理队列对话框（MarksDialog）：查看并决定当前曲库的"
             "待处理标记；保留/忽略会记入整理记录，移入隔离区可撤销")
         rlay.addWidget(self.btn_pending)
-        rlay.addSpacing(8)
+        rlay.addSpacing(SPACE_SM)
         self.lbl_ai_summary = QLabel("AI 建议：—", right)
         self.lbl_ai_summary.setWordWrap(True)
         rlay.addWidget(self.lbl_ai_summary)
@@ -134,7 +136,7 @@ class WorkbenchWindow(QMainWindow):
         rlay.addStretch(1)
         note = QLabel("快捷入口复用既有对话框，只读面板不直接写库/改文件。", right)
         note.setWordWrap(True)
-        note.setStyleSheet("color: #777;")
+        note.setObjectName("MutedHint")
         rlay.addWidget(note)
         self.right_panel = right
         self.splitter.addWidget(right)
@@ -149,10 +151,10 @@ class WorkbenchWindow(QMainWindow):
     def _build_overview_tab(self) -> QWidget:
         tab = QWidget(self)
         lay = QVBoxLayout(tab)
-        lay.setContentsMargins(10, 10, 10, 10)
-        lay.setSpacing(8)
+        lay.setContentsMargins(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD)
+        lay.setSpacing(SPACE_SM)
         heading = QLabel("当前曲库总览", tab)
-        heading.setStyleSheet("font-weight: 600;")
+        heading.setObjectName("SubHeading")
         lay.addWidget(heading)
         self.lbl_overview_library = QLabel("当前曲库：未选择", tab)
         self.lbl_overview_library.setWordWrap(True)
@@ -173,7 +175,7 @@ class WorkbenchWindow(QMainWindow):
             "左侧打开所选」控制。\n跨库查歌 / 跨库查重 / 整理记录在标签页中"
             "操作；待处理队列与 AI 建议走右侧既有对话框入口。", tab)
         hint.setWordWrap(True)
-        hint.setStyleSheet("color: #777;")
+        hint.setObjectName("MutedHint")
         lay.addWidget(hint)
         lay.addStretch(1)
         return tab

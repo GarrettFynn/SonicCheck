@@ -9,14 +9,15 @@ mode='dedupe'：表尾加"处置"行（首列 保留=绿，其余 待清除=红�
 """
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (QDialog, QDialogButtonBox, QHBoxLayout,
                              QHeaderView, QLabel, QListWidget,
                              QTableWidget, QTableWidgetItem, QVBoxLayout,
                              QWidget)
 
-COLOR_KEEP = QColor("#4EC9B0")
-COLOR_CLEAR = QColor("#F44747")
+from widgets.theme import SPACE_MD, SPACE_SM, color as token_color
+
+COLOR_KEEP = token_color("sem_ok")
+COLOR_CLEAR = token_color("sem_bad")
 
 METRIC_ROWS = [
     ("评分", lambda i: f"{i.score}"),
@@ -46,8 +47,8 @@ class CompareDialog(QDialog):
         self.resize(860, 520)
 
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(12, 12, 12, 12)
-        lay.setSpacing(10)
+        lay.setContentsMargins(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD)
+        lay.setSpacing(SPACE_SM)
 
         self.group_list = QListWidget(self)
         self.group_list.setFixedWidth(220)

@@ -13,17 +13,19 @@ from PyQt6.QtGui import QColor, QPainter, QPen, QPolygonF
 from PyQt6.QtWidgets import QWidget
 
 from core.analyzer import decode_spectrum_summary, spectrum_grid
+from widgets.theme import color as token_color
 
 # 频率网格常量与 analyzer 共享定义（20Hz–24kHz 对数）
 _F_MIN, _F_MAX = 20.0, 24000.0
 _DB_MIN, _DB_MAX = -100.0, 0.0
 
-COLOR_CURVE = QColor("#4EC9B0")     # 主曲线（与表格真无损同色系）
-COLOR_CURVE2 = QColor("#CE9178")    # 叠加对比曲线
-COLOR_GRID = QColor("#3C3C3C")
-COLOR_TEXT = QColor("#808080")
-COLOR_CLIFF = QColor("#F44747")     # 断崖标注（与假无损同色）
-COLOR_CUTOFF = QColor("#D7BA7D")    # -60dB 截止标注
+COLOR_CURVE = token_color("spectrum_curve")    # 主曲线（强调色）
+COLOR_CURVE2 = token_color("spectrum_curve2")  # 叠加对比曲线
+COLOR_GRID = token_color("spectrum_grid")
+COLOR_TEXT = token_color("spectrum_text")
+COLOR_CLIFF = token_color("spectrum_cliff")    # 断崖标注（语义异常）
+COLOR_CUTOFF = token_color("spectrum_cutoff")  # -60dB 截止标注（语义存疑）
+COLOR_BG = token_color("spectrum_bg")          # 绘图区底色
 
 _GRID_TICKS = (100, 1000, 10000)    # 对数轴主刻度
 
@@ -80,8 +82,7 @@ class SpectrumView(QWidget):
             return
         left, top = float(margin_l), float(margin_t)
 
-        painter.fillRect(QRectF(left, top, plot_w, plot_h),
-                         QColor("#252526"))
+        painter.fillRect(QRectF(left, top, plot_w, plot_h), COLOR_BG)
 
         # 网格：对数频率主刻度 + dB 每 20dB
         painter.setPen(QPen(COLOR_GRID, 1))

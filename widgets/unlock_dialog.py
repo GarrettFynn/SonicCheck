@@ -24,6 +24,7 @@ from core.unlock import (ENCRYPTED_EXTS, UnlockCancelled,
                          reset_tag_breaker, sweep_unlock_temp_dir,
                          tag_breaker_tripped, unlock_file)
 from widgets.qqmusic_guide_dialog import QQMusicGuideDialog
+from widgets.theme import SPACE_LG, SPACE_SM
 
 _FMT_TAG = {'ncm': 'NCM', 'qmc': 'QMC'}
 
@@ -143,8 +144,8 @@ class UnlockDialog(QDialog):
         self._fmt_tags: dict = {}  # path → 'NCM'/'QMC'（完成后行内保留前缀）
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(14, 14, 14, 14)
-        lay.setSpacing(8)
+        lay.setContentsMargins(SPACE_LG, SPACE_LG, SPACE_LG, SPACE_LG)
+        lay.setSpacing(SPACE_SM)
 
         # ── 文件列表 ──
         bar = QHBoxLayout()

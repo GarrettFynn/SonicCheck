@@ -22,6 +22,8 @@ from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox,
                              QPushButton, QSplitter, QTableWidget,
                              QTableWidgetItem, QVBoxLayout, QWidget)
 
+from widgets.theme import SPACE_MD, SPACE_SM, SPACE_XS
+
 BATCH_COLUMNS = ("时间", "批次号", "类型", "摘要", "成功",
                  "跳过或失败", "可撤销", "状态")
 DETAIL_COLUMNS = ("勾选", "序号", "动作", "对象", "结果",
@@ -60,7 +62,7 @@ class ReceiptPanel(QWidget):
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
+        lay.setSpacing(SPACE_SM)
 
         self.lbl_header = QLabel(self)
         self.lbl_header.setTextInteractionFlags(
@@ -74,14 +76,14 @@ class ReceiptPanel(QWidget):
         self.combo_kind = QComboBox(self)
         self.combo_kind.addItem("全部类型", "")
         filters.addWidget(self.combo_kind)
-        filters.addSpacing(8)
+        filters.addSpacing(SPACE_SM)
         filters.addWidget(QLabel("时间:", self))
         self.combo_time = QComboBox(self)
         self.combo_time.addItem("全部", "all")
         self.combo_time.addItem("近 7 天", 7)
         self.combo_time.addItem("近 30 天", 30)
         filters.addWidget(self.combo_time)
-        filters.addSpacing(8)
+        filters.addSpacing(SPACE_SM)
         self.chk_undoable = QCheckBox("仅看可撤销", self)
         filters.addWidget(self.chk_undoable)
         filters.addStretch(1)
@@ -108,7 +110,7 @@ class ReceiptPanel(QWidget):
 
         detail_box = QWidget(self)
         dlay = QVBoxLayout(detail_box)
-        dlay.setContentsMargins(0, 4, 0, 0)
+        dlay.setContentsMargins(0, SPACE_XS, 0, 0)
         self.lbl_detail = QLabel("明细（勾选可撤销条目；不勾选=整批）",
                                  detail_box)
         dlay.addWidget(self.lbl_detail)

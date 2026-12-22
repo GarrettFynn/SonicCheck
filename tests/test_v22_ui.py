@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from PyQt6.QtCore import QSettings  # noqa: E402
-from PyQt6.QtWidgets import QApplication, QFileDialog  # noqa: E402
+from PyQt6.QtWidgets import QApplication, QFileDialog, QLabel  # noqa: E402
 
 QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope,
                   str(Path(tempfile.mkdtemp(prefix='v22_ui_qsettings_'))))
@@ -29,6 +29,7 @@ from widgets.organize_dialog import OrganizePreviewDialog  # noqa: E402
 from widgets.result_table import ResultTable  # noqa: E402
 from widgets.tag_write_dialog import (TagWriteDialog,  # noqa: E402
                                      TagWritePreviewDialog, parse_filename_tags)
+from widgets.theme import color as theme_color  # noqa: E402
 
 PASS = []
 
@@ -68,8 +69,14 @@ def main():
     dlg = TagWriteDialog([Item(f1), Item(f2)], None)
     check("显示 2 行 7 列", dlg.table.rowCount() == 2
           and dlg.table.columnCount() == 7)
-    check("不支持格式文件名置灰", dlg.table.item(1, 0).foreground().color()
-          .name().lower() == '#808080')
+    check("不支持格式文件名置灰（token text_muted）",
+          dlg.table.item(1, 0).foreground().color().name().lower()
+          == theme_color("text_muted").name().lower())
+    hint_labels = [w for w in dlg.findChildren(QLabel)
+                   if w.objectName() == "MutedHint"]
+    check("写回标签提示走 MutedHint 主题归口（无内联样式）",
+          len(hint_labels) == 1 and hint_labels[0].text() == "多选文件时可在表格中逐行修改"
+          and dlg.styleSheet() == "" and hint_labels[0].styleSheet() == "")
     filled = dlg.fill_from_filenames()
     check("从文件名补全歌名/歌手", filled == 2
           and dlg.table.item(0, 1).text() == '晴天'
@@ -110,6 +117,12 @@ def main():
     check("预览展示旧→新字段", '歌名: (空) → 晴天' in pv.table.item(0, 1).text()
           and '跳过' == pv.table.item(1, 2).text(),
           pv.table.item(0, 1).text())
+    warn_labels = [w for w in pv.findChildren(QLabel)
+                   if w.objectName() == "WarnLabel"]
+    check("写回预览警告走 WarnLabel 主题归口（无内联样式）",
+          len(warn_labels) == 1 and warn_labels[0].styleSheet() == ""
+          and pv.table.item(0, 2).foreground().color().name().lower()
+          == theme_color("sem_ok").name().lower())
 
     print("4. OrganizePreviewDialog 预览")
     org_plan = [RenameOp(str(f1), str(tmp / '周杰伦' / '叶惠美' / '03-晴天.flac'),
@@ -122,6 +135,14 @@ def main():
           == ov.table.item(0, 2).text().replace('/', os.sep),
           ov.table.item(0, 2).text())
     check("归整跳过项展示原因", '缺少歌手标签' == ov.table.item(1, 2).text())
+    org_warn = [w for w in ov.findChildren(QLabel)
+                if w.objectName() == "WarnLabel"]
+    check("归整预览警告走 WarnLabel 主题归口（无内联样式）",
+          len(org_warn) == 1 and org_warn[0].styleSheet() == ""
+          and ov.table.item(0, 0).foreground().color().name().lower()
+          == theme_color("sem_ok").name().lower()
+          and ov.table.item(1, 0).foreground().color().name().lower()
+          == theme_color("text_muted").name().lower())
 
     print("5. ResultTable「整理 ▾」菜单与启用状态")
     rt = ResultTable()

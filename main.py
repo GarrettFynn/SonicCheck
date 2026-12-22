@@ -411,6 +411,17 @@ def _install_crash_log() -> None:
     sys.excepthook = _hook
 
 
+def load_stylesheet(app) -> None:
+    """应用 Modern Dark 主题（P0）：模板内存渲染后 app.setStyleSheet。
+
+    保留函数名与签名 load_stylesheet(app)——dev/render_screenshot.py、
+    dev/render_m3_dialog.py 依赖它。旧 resources/style.qss 不删除，
+    仅作为本地回退坞保留。
+    """
+    from widgets.theme import apply_theme
+    apply_theme(app)
+
+
 def main() -> int:
     # CLI 分支：出现任一 CLI 子命令即走无头模式（不 import PyQt6）
     cli_modes = ('--scan', '--export-manifest', '--verify', '--sentinel')
@@ -503,9 +514,7 @@ def main() -> int:
 
     app = QApplication(sys.argv)
     app.setWindowIcon(QIcon(resource_path("resources/icon.png")))
-    qss = Path(resource_path("resources/style.qss"))
-    if qss.exists():
-        app.setStyleSheet(qss.read_text(encoding="utf-8"))
+    load_stylesheet(app)
 
     window = MainWindow()
     window.show()

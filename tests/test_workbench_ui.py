@@ -22,7 +22,7 @@ os.environ["SONICCHECK_CONFIG_DIR"] = str(
 from PyQt6.QtCore import (QSettings, QRunnable, QThreadPool,  # noqa: E402
                           Qt, pyqtBoundSignal)
 from PyQt6.QtWidgets import (QApplication, QFileDialog,  # noqa: E402
-                             QMessageBox)
+                             QLabel, QMessageBox, QWidget)
 
 QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope,
                   str(Path(tempfile.mkdtemp(prefix="workbench_ui_qs_"))))
@@ -134,6 +134,16 @@ def main() -> int:
           and wb.tabs.widget(3) is wb.receipt_panel
           and wb.btn_pending.text() == "打开待处理队列"
           and wb.btn_ai_suggestions.text() == "打开 AI 建议复核")
+    wb_labels = wb.findChildren(QLabel)
+    check("工作台标题/副标题/弱提示走 objectName 主题归口",
+          any(l.objectName() == "PageTitle" and l.text() == "工作台"
+              for l in wb_labels)
+          and sum(1 for l in wb_labels
+                  if l.objectName() == "SubHeading") == 2
+          and sum(1 for l in wb_labels
+                  if l.objectName() == "MutedHint") == 2)
+    check("工作台内无内联 setStyleSheet 残留",
+          all(not x.styleSheet() for x in wb.findChildren(QWidget)))
     wb.set_right_collapsed(True)
     app.processEvents()
     check("右侧侧栏可折叠/展开",

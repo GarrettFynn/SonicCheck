@@ -15,22 +15,22 @@ from enum import Enum
 
 from PyQt6.QtCore import (QAbstractTableModel, QModelIndex, QSortFilterProxyModel,
                           Qt)
-from PyQt6.QtGui import QColor
 
 from models.result_item import (STATUS_ANALYZING, STATUS_CANCELLED, STATUS_DONE,
                                 STATUS_DRM, STATUS_ERROR, STATUS_PENDING,
                                 ResultItem)
+from widgets.theme import color as token_color
 
 COLUMNS = ("文件名", "评分", "截止(-60dB)", "DR(dB)", "状态", "标记")
 
-COLOR_TRUE = QColor("#4EC9B0")
-COLOR_FAKE = QColor("#F44747")
-COLOR_GRAY = QColor("#808080")
-COLOR_ERROR = QColor("#F48771")
-COLOR_DRM = QColor("#D7BA7D")
-COLOR_MARK_HIGH = QColor("#F44747")
-COLOR_MARK_MEDIUM = QColor("#CCA700")
-COLOR_MARK_LOW = QColor("#808080")
+COLOR_TRUE = token_color("sem_ok")
+COLOR_FAKE = token_color("sem_bad")
+COLOR_GRAY = token_color("text_muted")
+COLOR_ERROR = token_color("sem_bad")
+COLOR_DRM = token_color("sem_warn")
+COLOR_MARK_HIGH = token_color("sem_bad")
+COLOR_MARK_MEDIUM = token_color("sem_warn")
+COLOR_MARK_LOW = token_color("text_muted")
 
 PATH_ROLE = Qt.ItemDataRole.UserRole + 1      # 完整路径（对外契约保留）
 KIND_ROLE = Qt.ItemDataRole.UserRole + 2      # 状态种类：StatusKind

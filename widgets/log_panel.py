@@ -7,13 +7,16 @@ from datetime import datetime
 
 from PyQt6.QtWidgets import QHBoxLayout, QPushButton, QTextEdit, QVBoxLayout, QWidget
 
+from widgets.theme import SPACE_MD, SPACE_SM, SPACE_XS
+from widgets.theme.tokens import SEM_BAD
+
 
 class LogPanel(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(12, 0, 12, 8)
-        lay.setSpacing(4)
+        lay.setContentsMargins(SPACE_MD, 0, SPACE_MD, SPACE_SM)
+        lay.setSpacing(SPACE_XS)
 
         bar = QHBoxLayout()
         self.btn_toggle = QPushButton("▾ 日志", self)
@@ -53,4 +56,4 @@ class LogPanel(QWidget):
         """标红日志（重命名失败、目标冲突等，③-3）"""
         self.view.append(
             f"[{datetime.now():%H:%M:%S}] "
-            f'<span style="color:#F48771">{html.escape(message)}</span>')
+            f'<span style="color:{SEM_BAD}">{html.escape(message)}</span>')

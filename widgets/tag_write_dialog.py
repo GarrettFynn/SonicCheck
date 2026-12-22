@@ -19,10 +19,11 @@ from PyQt6.QtWidgets import (QDialog, QDialogButtonBox, QFileDialog,
 from core.renamer import strip_quality_suffix
 from core.tag_writer import (FIELD_LABELS, TAG_FIELDS, WRITABLE_EXTS,
                              TagEdit, read_tags)
+from widgets.theme import SPACE_LG, SPACE_SM, color
 
-COLOR_SKIP = QColor("#808080")
-COLOR_WARN = QColor("#D7BA7D")
-COLOR_OK = QColor("#4EC9B0")
+COLOR_SKIP = color("text_muted")
+COLOR_WARN = color("sem_warn")
+COLOR_OK = color("sem_ok")
 
 _LEADING_TRACK = re.compile(r'^\s*\d{1,3}(?:[\s._\-]+)(?=\S)')
 
@@ -54,8 +55,8 @@ class TagWriteDialog(QDialog):
         self._cover_path = ""
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(14, 14, 14, 14)
-        lay.setSpacing(8)
+        lay.setContentsMargins(SPACE_LG, SPACE_LG, SPACE_LG, SPACE_LG)
+        lay.setSpacing(SPACE_SM)
         info = QLabel(
             "编辑要写回的标签字段（已预填当前值；留空=清空该字段）。"
             "仅 FLAC / MP3 / M4A / OGG / OPUS 可写，其余格式会在预览中跳过。"
@@ -86,7 +87,7 @@ class TagWriteDialog(QDialog):
         bar.addWidget(self.btn_cover)
         bar.addStretch(1)
         hint = QLabel("多选文件时可在表格中逐行修改", self)
-        hint.setStyleSheet("color: gray;")
+        hint.setObjectName("MutedHint")
         bar.addWidget(hint)
         lay.addLayout(bar)
 
@@ -201,8 +202,8 @@ class TagWritePreviewDialog(QDialog):
         self.setWindowTitle("写回标签预览")
         self.resize(860, 500)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(14, 14, 14, 14)
-        lay.setSpacing(8)
+        lay.setContentsMargins(SPACE_LG, SPACE_LG, SPACE_LG, SPACE_LG)
+        lay.setSpacing(SPACE_SM)
 
         summary = QLabel(
             f"待写回 {len(plan)} 个文件；跳过 {len(skipped)} 项", self)
@@ -239,7 +240,7 @@ class TagWritePreviewDialog(QDialog):
             "⚠ 确认后将修改原文件标签字节（不重编码音频）；写前自动备份，"
             "失败项原文件保持不变", self)
         warn.setWordWrap(True)
-        warn.setStyleSheet("color: #D7BA7D;")
+        warn.setObjectName("WarnLabel")
         lay.addWidget(warn)
 
         buttons = QDialogButtonBox(

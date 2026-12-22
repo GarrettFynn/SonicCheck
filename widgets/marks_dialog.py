@@ -22,12 +22,14 @@ from PyQt6.QtWidgets import (QAbstractItemView, QDialog, QHBoxLayout,
                              QHeaderView, QLabel, QMessageBox, QPushButton,
                              QTableWidget, QTableWidgetItem, QVBoxLayout)
 
+from widgets.theme import color as token_color
+
 COLUMNS = ("严重度", "类型", "文件", "理由", "建议", "AI 建议")
 
 _SEVERITY_COLOR = {
-    "high": QColor("#F44747"),
-    "medium": QColor("#CCA700"),
-    "low": QColor("#808080"),
+    "high": token_color("sem_bad"),
+    "medium": token_color("sem_warn"),
+    "low": token_color("text_muted"),
 }
 
 _VERDICT_TEXT = {"fake": "倾向假无损", "true": "倾向真无损",

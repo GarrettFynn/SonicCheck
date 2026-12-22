@@ -7,6 +7,8 @@ from pathlib import Path
 from PyQt6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout, QLabel,
                              QVBoxLayout, QWidget)
 
+from widgets.theme import SPACE_LG
+
 
 def _fmt_size(path: str) -> str:
     try:
@@ -68,7 +70,7 @@ class DetailDialog(QDialog):
             row("判定原因", "\n".join(item.fake_reasons))
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(16, 16, 16, 16)
+        lay.setContentsMargins(SPACE_LG, SPACE_LG, SPACE_LG, SPACE_LG)
         lay.addLayout(form)
         # V13-1：频谱概要图（断崖/截止标注；旧结果无 spectrum 字段时显示占位）
         from widgets.spectrum_view import SpectrumView

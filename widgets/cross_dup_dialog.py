@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import QDialog, QVBoxLayout
 from widgets.cross_dup_panel import (DUP_HEADERS, EVIDENCE_LABELS,
                                      STALE_NOTE, CrossDupPanel, _fmt_duration,
                                      _group_view, _member_view, evidence_label)
+from widgets.theme import SPACE_MD
 
 
 class CrossDupDialog(QDialog):
@@ -29,7 +30,7 @@ class CrossDupDialog(QDialog):
         self.resize(1120, 700)
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(12, 12, 12, 12)
+        lay.setContentsMargins(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD)
         lay.setSpacing(0)
         self.panel = CrossDupPanel(self, with_close=True)
         lay.addWidget(self.panel)

@@ -5,13 +5,15 @@
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QProgressBar, QVBoxLayout, QWidget
 
+from widgets.theme import SPACE_XS
+
 
 class ProgressWidget(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(4)
+        lay.setSpacing(SPACE_XS)
 
         row = QHBoxLayout()
         row.addWidget(QLabel("进度:"))

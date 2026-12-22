@@ -10,9 +10,10 @@ from PyQt6.QtWidgets import (QDialog, QDialogButtonBox, QHeaderView, QLabel,
                              QWidget)
 
 from core.renamer import KIND_AUDIO, KIND_LRC
+from widgets.theme import SPACE_LG, SPACE_SM, color
 
-COLOR_OK = QColor("#4EC9B0")
-COLOR_SKIP = QColor("#808080")
+COLOR_OK = color("sem_ok")
+COLOR_SKIP = color("text_muted")
 
 
 class OrganizePreviewDialog(QDialog):
@@ -24,8 +25,8 @@ class OrganizePreviewDialog(QDialog):
         self.setWindowTitle("目录归整预览")
         self.resize(900, 520)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(14, 14, 14, 14)
-        lay.setSpacing(8)
+        lay.setContentsMargins(SPACE_LG, SPACE_LG, SPACE_LG, SPACE_LG)
+        lay.setSpacing(SPACE_SM)
 
         root_path = Path(root)
         audio_cnt = sum(1 for op in plan if op.kind == KIND_AUDIO)
@@ -68,7 +69,7 @@ class OrganizePreviewDialog(QDialog):
             "⚠ 确认后将移动原文件到新目录（绝不覆盖已有文件；同名槽跳过）。"
             "变更记入历史，可在「撤销上一批」还原。", self)
         warn.setWordWrap(True)
-        warn.setStyleSheet("color: #D7BA7D;")
+        warn.setObjectName("WarnLabel")
         lay.addWidget(warn)
 
         buttons = QDialogButtonBox(

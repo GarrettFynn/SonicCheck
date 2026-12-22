@@ -17,6 +17,7 @@ from core.ai_config import (DEFAULT_BASE_URL, DEFAULT_MODEL, OLLAMA_BASE_URL,
 from core.ai_providers import PROVIDER_LABELS
 from core.quality_marks import POS_PREFIX, POS_SUFFIX
 from core.user_paths import active_config_dir, config_location_label
+from widgets.theme import SPACE_MD
 
 
 class SettingsDialog(QDialog):
@@ -28,7 +29,7 @@ class SettingsDialog(QDialog):
         self.setMinimumWidth(420)
 
         lay = QVBoxLayout(self)
-        lay.setSpacing(10)
+        lay.setSpacing(SPACE_MD)
         self._test_connection = None
         self._last_provider = None
 

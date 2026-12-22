@@ -11,6 +11,8 @@ from PyQt6.QtWidgets import (QHBoxLayout, QHeaderView, QLabel, QPushButton,
                              QTableWidget, QTableWidgetItem, QVBoxLayout,
                              QWidget)
 
+from widgets.theme import SPACE_SM
+
 HEALTH_HEADERS = ["名称", "路径", "状态", "曲目", "假无损", "待处理", "上次校验"]
 
 
@@ -32,7 +34,7 @@ class HealthPanel(QWidget):
     def _build_ui(self) -> None:
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
+        lay.setSpacing(SPACE_SM)
 
         self.summary_label = QLabel("曲库健康卡", self)
         lay.addWidget(self.summary_label)

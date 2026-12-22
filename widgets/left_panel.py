@@ -10,6 +10,8 @@ from PyQt6.QtWidgets import (QCheckBox, QFrame, QHBoxLayout, QLabel,
                              QMenu, QPushButton, QSpinBox, QToolButton,
                              QVBoxLayout, QWidget)
 
+from widgets.theme import SPACE_LG, SPACE_SM, SPACE_XS, icon
+
 PANEL_WIDTH = 220
 DEFAULT_THREADS = 8   # ⑦-5：默认保守 8，上限 16
 MAX_THREADS = 16
@@ -66,11 +68,12 @@ class LeftPanel(QFrame):
         self.setFixedWidth(PANEL_WIDTH)
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(14, 14, 14, 14)
-        lay.setSpacing(8)
+        lay.setContentsMargins(SPACE_LG, SPACE_LG, SPACE_LG, SPACE_LG)
+        lay.setSpacing(SPACE_SM)
 
         lay.addWidget(self._section("来源"))
         self.btn_select = QPushButton("选择文件夹", self)
+        self.btn_select.setIcon(icon("folder"))
         self.drop_area = DropArea(self)
         self.folder_label = QLabel("未选择", self)
         self.folder_label.setObjectName("FolderLabel")
@@ -101,6 +104,7 @@ class LeftPanel(QFrame):
         lay.addLayout(self._row("分析时长", self.spin_seconds))
         # V13-2：质量标记移入「设置」面板，左栏不再重复
         self.btn_unlock = QPushButton("格式解锁…", self)
+        self.btn_unlock.setIcon(icon("shield"))
         self.btn_unlock.setToolTip(
             "把网易云 .ncm、QQ音乐 .mflac/.mgg/.qmc 等加密音频\n"
             "解锁为 FLAC/WAV/MP3 等标准格式（源文件只读不动）")
@@ -119,13 +123,16 @@ class LeftPanel(QFrame):
 
         self.btn_start = QPushButton("开始扫描", self)
         self.btn_start.setObjectName("StartButton")
+        self.btn_start.setIcon(icon("play", "text_on_accent"))
         self.btn_stop = QPushButton("停止", self)
+        self.btn_stop.setIcon(icon("stop"))
         self.btn_stop.setEnabled(False)  # 仅扫描中可用
-        lay.addSpacing(4)
+        lay.addSpacing(SPACE_XS)
         lay.addWidget(self.btn_start)
         lay.addWidget(self.btn_stop)
         self.btn_guide = QPushButton("使用指南", self)
-        lay.addSpacing(4)
+        self.btn_guide.setIcon(icon("note"))
+        lay.addSpacing(SPACE_XS)
         lay.addWidget(self.btn_guide)
         lay.addStretch(1)
 

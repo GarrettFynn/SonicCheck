@@ -4,13 +4,15 @@
 
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel
 
+from widgets.theme import SPACE_MD, SPACE_SM
+
 
 class SummaryBar(QFrame):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("SummaryBar")
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(12, 6, 12, 6)
+        lay.setContentsMargins(SPACE_MD, SPACE_SM, SPACE_MD, SPACE_SM)
         self.label = QLabel("汇总: 尚未开始扫描", self)
         lay.addWidget(self.label)
         lay.addStretch(1)

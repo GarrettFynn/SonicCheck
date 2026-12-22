@@ -11,10 +11,11 @@ from PyQt6.QtWidgets import (QDialog, QDialogButtonBox, QHBoxLayout,
                              QTableWidgetItem, QVBoxLayout, QWidget)
 
 from core.renamer import KIND_AUDIO, KIND_LRC
+from widgets.theme import SPACE_LG, SPACE_SM, color as token_color
 
-COLOR_FAKE = QColor("#F44747")
-COLOR_TRUE = QColor("#4EC9B0")
-COLOR_SKIP = QColor("#808080")
+COLOR_FAKE = token_color("sem_bad")
+COLOR_TRUE = token_color("sem_ok")
+COLOR_SKIP = token_color("text_muted")
 
 
 class RenameDialog(QDialog):
@@ -26,8 +27,8 @@ class RenameDialog(QDialog):
         self.resize(760, 480)
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(14, 14, 14, 14)
-        lay.setSpacing(8)
+        lay.setContentsMargins(SPACE_LG, SPACE_LG, SPACE_LG, SPACE_LG)
+        lay.setSpacing(SPACE_SM)
 
         true_cnt = sum(1 for op in plan if op.reason == "真无损"
                        and op.kind == KIND_AUDIO)

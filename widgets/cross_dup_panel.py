@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import (QCheckBox, QHBoxLayout, QHeaderView, QLabel,
 
 from core.cross_dupes import CACHE_NOTE, evidence_kind, \
     is_high_confidence_evidence
+from widgets.theme import SPACE_SM
 
 DUP_HEADERS = ["曲库", "歌名", "歌手", "格式", "时长", "证据", "路径"]
 EVIDENCE_LABELS = {
@@ -96,7 +97,7 @@ class CrossDupPanel(QWidget):
     def _build_ui(self, with_close: bool = False) -> None:
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
+        lay.setSpacing(SPACE_SM)
 
         self.summary_label = QLabel(
             "尚未扫描。点击「扫描候选」只读检查在线已扫描曲库的状态库；"

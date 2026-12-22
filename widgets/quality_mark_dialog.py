@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout,
                              QVBoxLayout, QWidget)
 
 from core.quality_marks import (POS_PREFIX, POS_SUFFIX, get_config)
+from widgets.theme import SPACE_LG, SPACE_SM
 
 
 class QualityMarkDialog(QDialog):
@@ -23,8 +24,8 @@ class QualityMarkDialog(QDialog):
 
         cfg = get_config()
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(14, 14, 14, 14)
-        lay.setSpacing(8)
+        lay.setContentsMargins(SPACE_LG, SPACE_LG, SPACE_LG, SPACE_LG)
+        lay.setSpacing(SPACE_SM)
 
         lay.addWidget(QLabel(
             "扫描判定后给文件名加的质量标记（仅影响文件名，不影响判定结果）:",

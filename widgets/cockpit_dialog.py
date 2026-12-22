@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QPushButton,
 
 from widgets.cross_search_panel import CrossSearchPanel, SEARCH_HEADERS
 from widgets.health_panel import HEALTH_HEADERS, HealthPanel
+from widgets.theme import SPACE_MD, SPACE_SM
 
 
 class CockpitDialog(QDialog):
@@ -45,8 +46,8 @@ class CockpitDialog(QDialog):
     # ---------------- UI ----------------
     def _build_ui(self) -> None:
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(12, 12, 12, 12)
-        lay.setSpacing(8)
+        lay.setContentsMargins(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD)
+        lay.setSpacing(SPACE_SM)
 
         self.health_panel = HealthPanel(self)
         self.search_panel = CrossSearchPanel(self)

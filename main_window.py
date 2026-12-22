@@ -52,6 +52,7 @@ from widgets.rename_dialog import RenameDialog
 from widgets.result_table import ResultTable
 from widgets.settings_dialog import SettingsDialog
 from widgets.summary_bar import SummaryBar
+from widgets.theme import SPACE_LG, SPACE_MD, SPACE_SM, icon
 from widgets.unlock_dialog import UnlockDialog
 
 APP_NAME = "SonicCheck"
@@ -181,8 +182,8 @@ class MainWindow(QMainWindow):
 
         right = QWidget(self)
         right_lay = QVBoxLayout(right)
-        right_lay.setContentsMargins(12, 12, 12, 8)
-        right_lay.setSpacing(8)
+        right_lay.setContentsMargins(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_SM)
+        right_lay.setSpacing(SPACE_SM)
         self.result_table = ResultTable(self)
         self.progress = ProgressWidget(self)
         self.summary_bar = SummaryBar(self)
@@ -204,8 +205,8 @@ class MainWindow(QMainWindow):
         header = QFrame(self)
         header.setObjectName("HeaderBar")
         lay = QHBoxLayout(header)
-        lay.setContentsMargins(14, 8, 14, 8)
-        lay.setSpacing(8)
+        lay.setContentsMargins(SPACE_LG, SPACE_SM, SPACE_LG, SPACE_SM)
+        lay.setSpacing(SPACE_SM)
 
         icon_label = QLabel(header)
         icon_label.setPixmap(QIcon(resource_path("resources/icon.png")).pixmap(20, 20))
@@ -215,13 +216,16 @@ class MainWindow(QMainWindow):
         version.setObjectName("VersionLabel")
 
         self.btn_workbench = QPushButton("工作台", header)
+        self.btn_workbench.setIcon(icon("grid"))
         self.btn_workbench.setToolTip(
             "跨库工作台：曲库健康卡、跨库查歌、跨库查重、整理记录与"
             "待处理/AI 建议快捷入口（非模态，v3.0）")
         self.btn_cockpit = QPushButton("曲库驾驶舱", header)
+        self.btn_cockpit.setIcon(icon("stack"))
         self.btn_cockpit.setToolTip(
             "多曲库健康卡、跨库查歌、下钻与便携模式（v2.4）")
         self.btn_settings = QPushButton("设置", header)
+        self.btn_settings.setIcon(icon("sliders"))
         self.btn_settings.setToolTip("扫描参数、质量标记等统一设置")
 
         lay.addWidget(icon_label)
@@ -238,8 +242,8 @@ class MainWindow(QMainWindow):
         bar = QFrame(self)
         bar.setObjectName("PortableKeyBar")
         lay = QHBoxLayout(bar)
-        lay.setContentsMargins(14, 6, 14, 6)
-        lay.setSpacing(8)
+        lay.setContentsMargins(SPACE_LG, SPACE_SM, SPACE_LG, SPACE_SM)
+        lay.setSpacing(SPACE_SM)
         self.lbl_portable_key = QLabel(
             "便携配置已加载，但本机无法解密其中的 AI 凭据，请重新填写 API Key",
             bar)
@@ -259,8 +263,8 @@ class MainWindow(QMainWindow):
         bar = QFrame(self)
         bar.setObjectName("VaultLockedBar")
         lay = QHBoxLayout(bar)
-        lay.setContentsMargins(14, 6, 14, 6)
-        lay.setSpacing(8)
+        lay.setContentsMargins(SPACE_LG, SPACE_SM, SPACE_LG, SPACE_SM)
+        lay.setSpacing(SPACE_SM)
         self.lbl_vault_locked = QLabel(
             "AI 凭据已锁定，解锁后可用（口令保护的便携凭据保险箱）", bar)
         self.btn_vault_unlock = QPushButton("解锁", bar)

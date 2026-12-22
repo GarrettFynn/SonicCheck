@@ -5,6 +5,8 @@
 from PyQt6.QtWidgets import (QDialog, QDialogButtonBox, QTabWidget,
                              QTextBrowser, QVBoxLayout, QWidget)
 
+from widgets.theme import SPACE_MD
+
 GUIDE_TEXT = """\
 ════════════════════════════════════════════
  声鉴·曲库管家 · 使用指南
@@ -137,7 +139,7 @@ class GuideDialog(QDialog):
         self.resize(640, 600)
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(10, 10, 10, 10)
+        lay.setContentsMargins(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD)
 
         tabs = QTabWidget(self)
         for title, content in (("使用指南", GUIDE_TEXT),

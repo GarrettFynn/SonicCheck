@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import (QDialog, QDialogButtonBox, QFileDialog,
 
 from core.playlist import (fetch_netease_playlist, match_entries,
                            parse_playlist_file, parse_playlist_text)
+from widgets.theme import SPACE_LG, SPACE_SM
 
 logger = logging.getLogger(__name__)
 
@@ -71,8 +72,8 @@ class PlaylistDialog(QDialog):
         self.resize(680, 560)
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(14, 14, 14, 14)
-        lay.setSpacing(8)
+        lay.setContentsMargins(SPACE_LG, SPACE_LG, SPACE_LG, SPACE_LG)
+        lay.setSpacing(SPACE_SM)
 
         # 歌单名 + 文件导入 + 网易云链接
         row1 = QHBoxLayout()

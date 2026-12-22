@@ -5,6 +5,9 @@
 from PyQt6.QtWidgets import (QDialog, QDialogButtonBox, QTextBrowser,
                              QVBoxLayout, QWidget)
 
+from widgets.theme import SPACE_LG
+from widgets.theme.tokens import SEM_BAD
+
 _HTML = """
 <style>
   body { font-size: 13px; line-height: 1.6; }
@@ -12,7 +15,7 @@ _HTML = """
   ol, ul { margin: 4px 0 10px 0; }
   li { margin: 3px 0; }
   code { background: rgba(128,128,128,0.15); padding: 1px 4px; }
-  .warn { color: #c0392b; }
+  .warn { color: __SEM_BAD__; }
 </style>
 
 <h3>适用场景</h3>
@@ -60,6 +63,7 @@ _HTML = """
       勿用于侵犯版权的用途。</li>
 </ul>
 """
+_HTML = _HTML.replace("__SEM_BAD__", SEM_BAD)
 
 
 class QQMusicGuideDialog(QDialog):
@@ -71,7 +75,7 @@ class QQMusicGuideDialog(QDialog):
         self.resize(520, 560)
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setContentsMargins(SPACE_LG, SPACE_LG, SPACE_LG, SPACE_LG)
 
         text = QTextBrowser(self)
         text.setHtml(_HTML)

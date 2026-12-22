@@ -41,6 +41,12 @@ LOCAL_FILES = {
     'widgets/cross_dup_dialog.py': {'CrossDupDialog'},
     'widgets/receipt_center_dialog.py': {'ReceiptCenterDialog'},
     'widgets/workbench_window.py': {'WorkbenchWindow'},
+    # P0 Modern Dark 主题骨架（无类模块也登记，纳入 AST 解析范围）
+    'widgets/theme/__init__.py': set(),
+    'widgets/theme/tokens.py': set(),
+    'widgets/theme/qss.py': set(),
+    'widgets/theme/palette.py': set(),
+    'widgets/theme/icons.py': set(),
 }
 
 # 实例属性 → 本地类名（MainWindow/控制器里持有的组件）

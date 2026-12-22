@@ -1,9 +1,25 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""离屏渲染 M2 真实扫描结果界面截图"""
+"""离屏渲染 Modern Dark 主题走查截图（P0，仅用于视觉验收）
+
+产物（dev/）：
+  m2_scan_screenshot.png             真实扫描结果 1440x900（兼容旧文件名）
+  m2_scan_screenshot_1280x800.png    真实扫描结果 1280x800
+  p0_state_empty_1440x900.png        空态（未选文件夹）
+  p0_state_loading_1440x900.png      加载态（扫描中：已完成/分析中/等待/DRM）
+  p0_state_error_1440x900.png        错误态（损坏文件分析失败）
+  p0_workbench_1440x900.png          工作台窗口
+
+仓库不含 samples/ 时，用内置 ffmpeg 在临时目录合成 5 个样本：
+真无损 / 有损转码（假无损）/ 疑似升频 / 损坏文件 / DRM 保护。
+仅走截图流程，不改业务逻辑。
+"""
 
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -13,46 +29,218 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from PyQt6.QtCore import QSettings, Qt  # noqa: E402
+from PyQt6.QtGui import QFont, QFontDatabase  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
+from core.ffmpeg_locator import find_ffmpeg  # noqa: E402
 from main import load_stylesheet  # noqa: E402
 from main_window import APP_NAME, ORG_NAME, MainWindow  # noqa: E402
+from models.result_item import (STATUS_DRM, ResultItem)  # noqa: E402
+from widgets.workbench_window import WorkbenchWindow  # noqa: E402
+
+
+def _ffmpeg(args: list) -> None:
+    r = subprocess.run(
+        [find_ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", *args],
+        capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode != 0:
+        raise RuntimeError(f"ffmpeg 失败: {r.stderr[:300]}")
+
+
+def _synth_samples() -> tuple:
+    """合成走查样本；返回 (目录, 临时目录或 None)。"""
+    existing = ROOT / "samples"
+    if existing.is_dir() and any(existing.iterdir()):
+        return existing, None
+    root = Path(tempfile.mkdtemp(prefix="soniccheck_p0_samples_"))
+    pink = "anoisesrc=color=pink:duration=6:sample_rate=44100:amplitude=0.3"
+    # 真无损：44.1k/16bit FLAC
+    _ffmpeg(["-f", "lavfi", "-i", pink, "-c:a", "flac", "-sample_fmt", "s16",
+             str(root / "01_夜曲_真无损.flac")])
+    # 有损转码（假无损）：128k MP3（截止 15k）转 44.1k FLAC
+    mp3 = root / "_tmp_128k.mp3"
+    _ffmpeg(["-f", "lavfi", "-i", pink, "-c:a", "libmp3lame", "-b:a", "128k",
+             "-cutoff", "15000", str(mp3)])
+    _ffmpeg(["-i", str(mp3), "-c:a", "flac",
+             str(root / "02_晴天_有损转码.flac")])
+    # 疑似升频：128k MP3（截止 18.5k）升频到 96k/24bit FLAC（不触发假无损）
+    mp3b = root / "_tmp_128k_b.mp3"
+    _ffmpeg(["-f", "lavfi", "-i", pink, "-c:a", "libmp3lame", "-b:a", "128k",
+             "-cutoff", "18500", str(mp3b)])
+    _ffmpeg(["-i", str(mp3b), "-ar", "96000", "-c:a", "flac",
+             "-sample_fmt", "s32", str(root / "03_七里香_疑似升频.flac")])
+    mp3.unlink(missing_ok=True)
+    mp3b.unlink(missing_ok=True)
+    # 损坏文件：非音频字节（分析失败 → 错误行）
+    (root / "04_雨下一整晚_损坏.flac").write_bytes(b"not-a-valid-flac " * 32)
+    # DRM 保护：.m4p 扩展名识别
+    (root / "05_加密单曲.m4p").write_bytes(b"\x00" * 64)
+    return root, root
+
+
+def _synth_error_only() -> Path:
+    root = Path(tempfile.mkdtemp(prefix="soniccheck_p0_error_"))
+    (root / "损坏音频_A.flac").write_bytes(b"broken flac payload " * 32)
+    (root / "损坏音频_B.mp3").write_bytes(b"broken mp3 payload " * 32)
+    return root
+
+
+def _pump(app: QApplication, rounds: int = 4, delay: float = 0.08) -> None:
+    for _ in range(rounds):
+        app.processEvents()
+        time.sleep(delay)
+
+
+def _fresh_window(app: QApplication, width: int = 1440,
+                   height: int = 900) -> MainWindow:
+    QSettings().clear()
+    win = MainWindow()
+    win.resize(width, height)
+    win.show()
+    _pump(app, 2, 0.05)
+    return win
+
+
+def _scan_folder(app: QApplication, folder: Path,
+                 width: int = 1440, height: int = 900) -> tuple:
+    win = _fresh_window(app, width, height)
+    win.set_folder(str(folder))
+    win.on_start_scan()
+    done = {"ok": False}
+    win._scan_manager.scan_finished.connect(
+        lambda _stopped: done.update(ok=True))
+    deadline = time.monotonic() + 120
+    while not done["ok"] and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.02)
+    if not done["ok"]:
+        raise TimeoutError("等待扫描完成超时（120s）")
+    _pump(app, 5, 0.08)
+    return win, dict(win._results)
+
+
+def _save(win, path: Path) -> None:
+    ok = win.grab().save(str(path))
+    if not ok:
+        raise RuntimeError(f"截图保存失败: {path}")
+    print(f"截图已保存: {path}")
+
+
+def _print_rows(win: MainWindow) -> None:
+    """打印列表当前可见状态/标记及实际绘制颜色，便于走查记录。"""
+    table = win.result_table.table
+    model = table.model()
+    for row in range(model.rowCount()):
+        name = model.index(row, 0).data()
+        status = model.index(row, 4).data()
+        scol = model.index(row, 4).data(Qt.ItemDataRole.ForegroundRole)
+        mark = model.index(row, 5).data()
+        mcol = model.index(row, 5).data(Qt.ItemDataRole.ForegroundRole)
+        print(f"  行{row}: {name} | {status} "
+              f"色={scol.name() if scol else '-'} | 标记={mark!r} "
+              f"色={mcol.name() if mcol else '-'}")
+
+
+def _render_workbench(app: QApplication, out_dir: Path) -> None:
+    wb = WorkbenchWindow()
+    wb.resize(1440, 900)
+    wb.show()
+    _pump(app, 2, 0.05)
+    wb.set_current_library(r"D:\Music\我的无损曲库")
+    wb.set_summary("曲库健康卡：待处理 3 项，假无损 2 首", 3, 5, False)
+    _pump(app, 3, 0.06)
+    _save(wb, out_dir / "p0_workbench_1440x900.png")
+    wb.close()
+    _pump(app, 2, 0.03)
 
 
 def main() -> int:
     QApplication.setApplicationName(APP_NAME)
     QApplication.setOrganizationName(ORG_NAME)
     app = QApplication(sys.argv)
-    # 离屏环境无系统字体回退，手动加载雅黑保证中文可渲染（仅测试用）
-    from PyQt6.QtGui import QFontDatabase, QFont
+    # 离屏环境无系统字体回退，手动加载雅黑 + 符号字体保证中文/▾ 可渲染（仅测试用）
     QFontDatabase.addApplicationFont(r"C:\Windows\Fonts\msyh.ttc")
+    sym_font = Path(r"C:\Windows\Fonts\seguisym.ttf")
+    if sym_font.is_file():
+        QFontDatabase.addApplicationFont(str(sym_font))
     app.setFont(QFont("Microsoft YaHei", 9))
     load_stylesheet(app)
     QSettings().clear()
 
-    window = MainWindow()
-    window.resize(1200, 800)
-    window.show()
-    window.set_folder(str(ROOT / "samples"))
-    window.on_start_scan()
+    out_dir = ROOT / "dev"
+    sample_dir, tmp_samples = _synth_samples()
+    tmp_error = None
+    try:
+        # 1) 真实扫描结果：1440x900 + 1280x800
+        win, results = _scan_folder(app, sample_dir)
+        win.result_table.table.sortByColumn(1, Qt.SortOrder.DescendingOrder)
+        _pump(app, 4, 0.1)
+        print("扫描结果列表状态与颜色：")
+        _print_rows(win)
+        _save(win, out_dir / "m2_scan_screenshot.png")
+        win.resize(1280, 800)
+        _pump(app, 5, 0.1)
+        _save(win, out_dir / "m2_scan_screenshot_1280x800.png")
+        win.close()
+        _pump(app, 2, 0.05)
 
-    done = {"ok": False}
-    window._scan_manager.scan_finished.connect(lambda s: done.update(ok=True))
-    deadline = time.monotonic() + 120
-    while not done["ok"] and time.monotonic() < deadline:
-        app.processEvents()
-        time.sleep(0.02)
+        # 2) 加载态：复用真实扫描结果构造「部分完成 / 分析中 / 等待 / DRM」
+        order = sorted(results.keys())
+        loading = _fresh_window(app)
+        loading.set_folder(str(sample_dir))
+        loading.result_table.clear_rows()
+        loading._results.clear()
+        loading.progress.reset()
+        loading.summary_bar.reset()
+        for fp in order:
+            p = Path(fp)
+            loading.result_table.add_row(ResultItem(
+                filename=p.name, stem=p.stem, filepath=fp))
+        drm_paths = [fp for fp in order
+                     if results[fp].status == STATUS_DRM]
+        normal_paths = [fp for fp in order if fp not in drm_paths]
+        for fp in drm_paths:
+            loading._results[fp] = results[fp]
+            loading.result_table.update_row_by_path(fp, results[fp])
+        loading.left_panel.set_scanning(True)
+        loading.result_table.set_actions_enabled(False)
+        if len(normal_paths) >= 2:
+            loading.progress.set_progress(1, len(normal_paths))
+            loading.on_file_done(results[normal_paths[0]])
+            loading.on_file_started(normal_paths[1])
+        loading.log_panel.log(
+            f"扫描中：正在分析 {Path(normal_paths[1]).name if len(normal_paths) >= 2 else '—'}")
+        _pump(app, 4, 0.08)
+        print("加载态列表状态与颜色：")
+        _print_rows(loading)
+        _save(loading, out_dir / "p0_state_loading_1440x900.png")
+        loading.close()
+        _pump(app, 2, 0.05)
 
-    # 按评分降序展示，视觉效果更好
-    window.result_table.table.sortItems(1, Qt.SortOrder.DescendingOrder)
-    app.processEvents()
-    time.sleep(0.3)
-    app.processEvents()
+        # 3) 空态：未选择文件夹
+        empty = _fresh_window(app)
+        _pump(app, 3, 0.06)
+        _save(empty, out_dir / "p0_state_empty_1440x900.png")
+        empty.close()
+        _pump(app, 2, 0.05)
 
-    out = ROOT / "dev" / "m2_scan_screenshot.png"
-    window.grab().save(str(out))
-    print(f"截图已保存: {out}")
-    window.close()
+        # 4) 错误态：损坏文件全失败的真实扫描
+        tmp_error = _synth_error_only()
+        err_win, _ = _scan_folder(app, tmp_error)
+        print("错误态列表状态与颜色：")
+        _print_rows(err_win)
+        _save(err_win, out_dir / "p0_state_error_1440x900.png")
+        err_win.close()
+        _pump(app, 2, 0.05)
+
+        # 5) 工作台窗口
+        _render_workbench(app, out_dir)
+    finally:
+        QSettings().clear()
+        if tmp_samples is not None:
+            shutil.rmtree(tmp_samples, ignore_errors=True)
+        if tmp_error is not None:
+            shutil.rmtree(tmp_error, ignore_errors=True)
     return 0
 
 
