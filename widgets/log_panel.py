@@ -52,6 +52,10 @@ class LogPanel(QWidget):
         self.btn_clear.clicked.connect(self._on_clear)
         self._on_toggled(False)
 
+    def toggle(self) -> None:
+        """展开 / 收起日志正文（命令面板与快捷键共用）。"""
+        self.btn_toggle.toggle()
+
     def _on_toggled(self, checked: bool) -> None:
         self.view.setVisible(checked)
         self.lbl_last.setVisible(not checked)

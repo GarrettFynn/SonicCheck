@@ -61,6 +61,10 @@ LOCAL_FILES = {
     'widgets/result_style.py': set(),
     'widgets/result_delegate.py': {'ResultItemDelegate'},
     'widgets/inspector_panel.py': {'InspectorPanel', 'ScoreRing'},
+    # P2b-1 动作注册表 / 命令面板
+    'widgets/action_registry.py': {'ActionRegistry', 'ActionSpec'},
+    'widgets/command_palette.py': {'CommandPalette',
+                                   'CommandPaletteDelegate'},
 }
 
 # 实例属性 → 本地类名（MainWindow/控制器里持有的组件）
@@ -77,6 +81,8 @@ INSTANCE_CLASS = {
     'scan': 'ScanController',
     'ops': 'FileOpsController',
     '_workbench': 'WorkbenchWindow',
+    'action_registry': 'ActionRegistry',
+    'command_palette': 'CommandPalette',
 }
 
 

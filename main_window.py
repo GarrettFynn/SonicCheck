@@ -9,7 +9,8 @@ from datetime import datetime
 from pathlib import Path
 
 from PyQt6.QtCore import QSettings, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QCloseEvent, QDragEnterEvent, QDropEvent, QIcon
+from PyQt6.QtGui import (QCloseEvent, QDragEnterEvent, QDropEvent, QIcon,
+                         QKeySequence, QShortcut)
 from PyQt6.QtWidgets import (QCheckBox, QDialog, QFileDialog, QFrame,
                              QHBoxLayout, QInputDialog,
                              QLabel, QMainWindow, QMessageBox, QProgressDialog,
@@ -41,6 +42,8 @@ from core.user_paths import (base_config_dir, disable_portable,
 from models.result_item import (STATUS_ANALYZING, STATUS_DONE, ResultItem)
 from app_controllers import FileOpsController, ScanController
 from threads.scan_manager import ScanManager
+from widgets.action_registry import ActionRegistry, ActionSpec
+from widgets.command_palette import CommandPalette
 from widgets.compare_dialog import MODE_COMPARE, MODE_DEDUPE, CompareDialog
 from widgets.detail_dialog import DetailDialog
 from widgets.guide_dialog import GuideDialog
@@ -111,6 +114,7 @@ class MainWindow(QMainWindow):
         # _refresh_restore_enabled → 读 _scan_manager，晚于此处初始化会
         # AttributeError（v1.1.0 起的存量启动崩溃，扫描后重启即触发）
         self._init_engine()
+        self._setup_actions()
         self._restore_state()
         self.refresh_ai_menu_state()
         self.log_panel.log("程序启动，请选择或拖拽一个音乐文件夹")
@@ -262,6 +266,12 @@ class MainWindow(QMainWindow):
         version = QLabel(f"v{APP_VERSION}", header)
         version.setObjectName("VersionLabel")
 
+        self.btn_command = QPushButton("搜索 / 命令   Ctrl+K", header)
+        self.btn_command.setObjectName("CommandTrigger")
+        self.btn_command.setProperty("class", "commandTrigger")
+        self.btn_command.setIcon(icon("search", "text_muted", 14))
+        self.btn_command.setToolTip("打开命令面板，搜索动作并执行（Ctrl+K）")
+
         self.btn_workbench = QPushButton("工作台", header)
         self.btn_workbench.setProperty("class", "headerPrimary")
         self.btn_workbench.setIcon(icon("grid", "accent_text", 14))
@@ -282,6 +292,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(title)
         lay.addWidget(version)
         lay.addStretch(1)
+        lay.addWidget(self.btn_command)
         lay.addWidget(self.btn_workbench)
         lay.addWidget(self.btn_cockpit)
         lay.addWidget(self.btn_settings)
@@ -466,6 +477,7 @@ class MainWindow(QMainWindow):
         self.result_table.manifest_clicked.connect(self.on_manifest)
         # v2.2.0：整理菜单（写回标签 / 归整目录 / 导出歌单 m3u8）
         self.result_table.organize_clicked.connect(self.on_organize)
+        self.btn_command.clicked.connect(self._open_command_palette)
         self.btn_workbench.clicked.connect(self.on_workbench)
         self.btn_cockpit.clicked.connect(self.on_cockpit)
         self.btn_settings.clicked.connect(self.on_settings)
@@ -474,6 +486,111 @@ class MainWindow(QMainWindow):
             lambda v: self._settings.setValue("settings/threads", v))
         self.left_panel.spin_seconds.valueChanged.connect(
             lambda v: self._settings.setValue("settings/seconds", v))
+
+    # ---------------- P2b-1 动作注册表 / 快捷键 / 命令面板 ----------------
+    def _setup_actions(self) -> None:
+        """只登记动作并把回调接到既有按钮 click()，不改控制器信号接线。"""
+        self.action_registry = ActionRegistry()
+        self.command_palette = CommandPalette(self.action_registry, self)
+        reg = self.action_registry
+        lp = self.left_panel
+        rt = self.result_table
+
+        reg.register(ActionSpec(
+            id="select_folder", title="选择文件夹", section="文件",
+            shortcut="Ctrl+O",
+            callback=lambda: lp.btn_select.click(),
+            enabled_when=lambda: lp.btn_select.isEnabled(),
+            keywords=("打开", "文件夹", "目录", "音乐", "folder", "open"),
+            disabled_hint="扫描进行中"))
+        reg.register(ActionSpec(
+            id="start_scan", title="开始扫描", section="扫描",
+            shortcut="F5",
+            callback=lambda: lp.btn_start.click(),
+            enabled_when=lambda: lp.btn_start.isEnabled(),
+            keywords=("扫描", "分析", "开始", "scan", "start"),
+            disabled_hint="扫描进行中"))
+        reg.register(ActionSpec(
+            id="stop_scan", title="停止扫描", section="扫描",
+            shortcut="Shift+F5",
+            callback=lambda: lp.btn_stop.click(),
+            enabled_when=lambda: lp.btn_stop.isEnabled(),
+            keywords=("停止", "取消", "中止", "stop", "cancel"),
+            disabled_hint="当前没有扫描"))
+        reg.register(ActionSpec(
+            id="export_report", title="导出报告(HTML)", section="结果",
+            shortcut="Ctrl+E",
+            callback=lambda: rt.btn_report.click(),
+            enabled_when=lambda: rt.btn_report.isEnabled(),
+            keywords=("导出", "报告", "html", "report", "export"),
+            disabled_hint="扫描完成后可用"))
+        reg.register(ActionSpec(
+            id="open_pending", title="待处理队列", section="结果",
+            shortcut="Ctrl+Shift+M",
+            callback=lambda: rt.btn_marks.click(),
+            enabled_when=lambda: rt.btn_marks.isEnabled(),
+            keywords=("待处理", "标记", "队列", "marks", "pending"),
+            disabled_hint="当前不可用"))
+        reg.register(ActionSpec(
+            id="focus_search", title="搜索曲目", section="视图",
+            shortcut="Ctrl+F", callback=self._focus_search,
+            keywords=("搜索", "查找", "筛选", "曲目", "search", "find")))
+        reg.register(ActionSpec(
+            id="toggle_log", title="切换日志", section="视图",
+            shortcut="Ctrl+`", callback=self._toggle_log_drawer,
+            keywords=("日志", "展开", "收起", "抽屉", "log", "drawer")))
+        reg.register(ActionSpec(
+            id="open_workbench", title="打开工作台", section="视图",
+            shortcut="Ctrl+Shift+W",
+            callback=lambda: self.btn_workbench.click(),
+            keywords=("工作台", "跨库", "健康卡", "workbench")))
+        reg.register(ActionSpec(
+            id="open_settings", title="打开设置", section="视图",
+            shortcut="Ctrl+,",
+            callback=lambda: self.btn_settings.click(),
+            keywords=("设置", "参数", "偏好", "settings", "preferences")))
+        reg.register(ActionSpec(
+            id="open_guide", title="使用指南", section="帮助",
+            shortcut="F1",
+            callback=lambda: lp.btn_guide.click(),
+            keywords=("指南", "帮助", "说明", "help", "guide")))
+        reg.register(ActionSpec(
+            id="open_command_palette", title="打开命令面板", section="视图",
+            shortcut="Ctrl+K", callback=self._open_command_palette,
+            keywords=("命令", "面板", "command", "palette", "搜索"),
+            show_in_palette=False))
+
+        self._shortcuts = []
+        for spec in reg.shortcut_actions():
+            sequence = QKeySequence(spec.shortcut)
+            if sequence.isEmpty():
+                continue
+            shortcut = QShortcut(sequence, self)
+            shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+            shortcut.activated.connect(
+                lambda action_id=spec.id: self.execute_action(action_id))
+            self._shortcuts.append(shortcut)
+
+    def execute_action(self, action_id: str) -> bool:
+        """统一执行入口：动作不存在/被禁用时返回 False，禁用给状态栏提示。"""
+        spec = self.action_registry.get(action_id)
+        if spec is None:
+            return False
+        if not spec.is_enabled():
+            self.statusBar().showMessage(spec.disabled_hint, 3000)
+            return False
+        return spec.execute()
+
+    def _focus_search(self) -> None:
+        edit = self.result_table.edit_search
+        edit.setFocus(Qt.FocusReason.ShortcutFocusReason)
+        edit.selectAll()
+
+    def _toggle_log_drawer(self) -> None:
+        self.log_panel.toggle()
+
+    def _open_command_palette(self) -> None:
+        self.command_palette.open_palette()
 
     def refresh_ai_menu_state(self) -> None:
         """v3.0-4：按当前 AI 配置 capabilities.vision 同步多模态菜单置灰。"""

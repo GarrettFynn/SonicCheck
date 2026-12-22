@@ -9,6 +9,7 @@
   p0_state_loading_1440x900.png      加载态（扫描中：已完成/分析中/等待/DRM）
   p0_state_error_1440x900.png        错误态（损坏文件分析失败）
   p0_workbench_1440x900.png          工作台窗口（卡片化只读面板）
+  p2b_command_palette.png            命令面板（P2b-1，分组动作 + 快捷键）
 
 仓库不含 samples/ 时，用内置 ffmpeg 在临时目录合成 6 个样本：
 真无损 / 有损转码（假无损）/ 疑似升频 / 损坏文件 / DRM 保护 / 假无损（24bit 低 DR）。
@@ -164,6 +165,18 @@ def _render_workbench(app: QApplication, out_dir: Path) -> None:
     _pump(app, 2, 0.03)
 
 
+def _render_palette(app: QApplication, out_dir: Path) -> None:
+    """P2b-1：顶栏入口打开命令面板（不真正执行任何动作）。"""
+    win = _fresh_window(app)
+    win.btn_command.click()
+    _pump(app, 3, 0.08)
+    _save(win.command_palette, out_dir / "p2b_command_palette.png")
+    win.command_palette.close()
+    _pump(app, 2, 0.03)
+    win.close()
+    _pump(app, 2, 0.03)
+
+
 def main() -> int:
     QApplication.setApplicationName(APP_NAME)
     QApplication.setOrganizationName(ORG_NAME)
@@ -250,6 +263,8 @@ def main() -> int:
 
         # 5) 工作台窗口
         _render_workbench(app, out_dir)
+        # 6) 命令面板（P2b-1）
+        _render_palette(app, out_dir)
     finally:
         QSettings().clear()
         if tmp_samples is not None:

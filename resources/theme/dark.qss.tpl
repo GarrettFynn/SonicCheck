@@ -1106,3 +1106,69 @@ QProgressBar#ProgressBar[state="done"]::chunk {
     background-color: $bg_base;
     border-top: 1px solid $line_divider;
 }
+
+/* --- P2b-1 顶栏命令入口与命令面板 --- */
+QPushButton[class="commandTrigger"] {
+    background-color: $bg_inset;
+    color: $text_secondary;
+    border: 1px solid $line_border;
+    border-radius: $radius_control;
+    padding: 5px $space_3;
+    font-size: $font_size_secondary;
+}
+QPushButton[class="commandTrigger"]:hover {
+    background-color: $bg_hover;
+    border-color: $line_border_strong;
+    color: $text_primary;
+}
+QPushButton[class="commandTrigger"]:focus {
+    border-color: $accent_start;
+}
+
+QDialog#CommandPalette {
+    background-color: transparent;
+}
+
+#PaletteCard {
+    background-color: $bg_raised;
+    border: 1px solid $line_border_strong;
+    border-radius: $radius_card;
+}
+
+#PaletteSearch {
+    background-color: $bg_inset;
+    border: 1px solid $accent_border;
+    border-radius: $radius_control;
+    padding: 7px $space_3;
+    font-size: $font_size_body;
+}
+#PaletteSearch:focus {
+    border-color: $accent_start;
+}
+
+#PaletteList {
+    background-color: transparent;
+    border: none;
+    border-radius: 0;
+    padding: 0;
+    outline: 0;
+}
+#PaletteList::item,
+#PaletteList::item:selected {
+    background-color: transparent;
+    color: $text_primary;
+    border: none;
+    padding: 0;
+}
+
+#PaletteStatus {
+    color: $text_secondary;
+    font-size: $font_size_small;
+}
+#PaletteStatus[state="warn"] {
+    color: $sem_warn;
+}
+#PaletteHint {
+    color: $text_muted;
+    font-size: $font_size_small;
+}
