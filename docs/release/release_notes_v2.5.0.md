@@ -1,6 +1,7 @@
 # SonicCheck v2.5.0 发布说明
 
-> 状态：**发版中（2026-12-22；本地打包与冒烟通过，推送 / tag / 发布进行中）**。
+> 补注（2026-12-22）：v2.5.0 的 GitHub Release 在不可变发布模式下未附安装包（GitHub 端无 zip 附件，仅源码包）；代码与补档版 **v2.5.1 完全一致**，请下载 `SonicCheck_v2.5.1_win64.zip`，见 [release_notes_v2.5.1.md](release_notes_v2.5.1.md)。本文件保留为 v2.5.0 历史记录。
+> 状态：**已发布（2026-12-22，GitHub Release id `492392184`；无 zip 附件，已由 v2.5.1 补档）**。
 > 本版主题：**「跨库版」**——一次看多个库，**跨库自然语言只读查询** + **跨库重复候选只读发现与逐库处置**。
 > **不变量**：判定口径未变（`core/analyzer.py` 零改动，`ENGINE_VERSION` 仍为 1），
 > 状态库 schema 未变（`SCHEMA_VERSION` 仍为 5）；一个曲库一个 `library.db`，绝不合并；
