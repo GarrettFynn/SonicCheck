@@ -23,6 +23,7 @@ import json
 import math
 
 from core.ai_client import AIError, extract_json
+from core import query_filters as _qf
 from models.result_item import STATUS_DONE
 
 VERDICT_FAKE = "fake"
@@ -522,102 +523,18 @@ def query_cache_key(query: str) -> str:
     return f"query:{digest}"
 
 
-def _filter_num(filters: dict, key: str):
-    if key not in filters:
-        return None
-    v = filters.get(key)
-    if isinstance(v, bool):
-        return None
-    return _to_number(v)
-
-
-def _filter_bool(filters: dict, key: str):
-    if key not in filters:
-        return None
-    return _to_bool(filters.get(key))
-
-
 def apply_natural_query(items: list, filters: dict) -> list:
-    """本地过滤扫描结果（仅 STATUS_DONE；不联网、不改任何对象）"""
-    f = filters if isinstance(filters, dict) else {}
-    kw = str(f.get("keyword", "") or "").strip().casefold()
-    q_title = str(f.get("title", "") or "").strip().casefold()
-    q_artist = str(f.get("artist", "") or "").strip().casefold()
-    q_album = str(f.get("album", "") or "").strip().casefold()
-    q_fmt = str(f.get("format", "") or "").strip().lstrip(".").casefold()
-    f_fake = _filter_bool(f, "is_fake")
-    f_upscale = _filter_bool(f, "upscale_only")
-    f_missing = _filter_bool(f, "missing_tags")
-    min_score = _filter_num(f, "min_score")
-    max_score = _filter_num(f, "max_score")
-    dr_min = _filter_num(f, "dr_min")
-    dr_max = _filter_num(f, "dr_max")
-    cutoff_min = _filter_num(f, "cutoff_min")
-    cutoff_max = _filter_num(f, "cutoff_max")
-    dur_min = _filter_num(f, "duration_min")
-    dur_max = _filter_num(f, "duration_max")
-    limit = 100
-    try:
-        if "limit" in f and not isinstance(f.get("limit"), bool):
-            limit = int(float(f.get("limit")))
-    except (TypeError, ValueError):
-        limit = 100
-    limit = max(1, min(500, limit))
+    """本地过滤扫描结果（仅 STATUS_DONE；不联网、不改任何对象）
 
+    v2.5.0：过滤口径统一委托 core.query_filters，与跨库只读查询逐条等价。
+    """
+    f = filters if isinstance(filters, dict) else {}
+    limit = _qf.resolve_limit(f)
     out = []
     for item in items or []:
         if getattr(item, "status", "") != STATUS_DONE:
             continue
-        d = getattr(item, "detail", None) or {}
-        m = d.get("meta") or {}
-        c = d.get("cutoffs") or {}
-        filename = str(getattr(item, "filename", "") or "")
-        stem = str(getattr(item, "stem", "") or "")
-        filepath = str(getattr(item, "filepath", "") or "")
-        title = str(m.get("title", "") or "")
-        artist = str(m.get("artist", "") or "")
-        album = str(m.get("album", "") or "")
-        fmt = str(m.get("format", "") or "").strip().lstrip(".")
-        if not fmt and "." in filename:
-            fmt = filename.rsplit(".", 1)[-1]
-        if kw:
-            hay = "\n".join((filename, stem, filepath, title, artist, album,
-                             fmt)).casefold()
-            if kw not in hay:
-                continue
-        if q_title and q_title not in title.casefold():
-            continue
-        if q_artist and q_artist not in artist.casefold():
-            continue
-        if q_album and q_album not in album.casefold():
-            continue
-        if q_fmt and q_fmt != fmt.casefold():
-            continue
-        if f_fake is not None and bool(getattr(item, "is_fake", False)) != f_fake:
-            continue
-        score = float(getattr(item, "score", 0) or 0)
-        if min_score is not None and score < min_score:
-            continue
-        if max_score is not None and score > max_score:
-            continue
-        dr = _to_number(d.get("dr", 0)) or 0.0
-        if dr_min is not None and dr < dr_min:
-            continue
-        if dr_max is not None and dr > dr_max:
-            continue
-        cutoff = _to_number(c.get("-60dB", 0)) or 0.0
-        if cutoff_min is not None and cutoff < cutoff_min:
-            continue
-        if cutoff_max is not None and cutoff > cutoff_max:
-            continue
-        duration = _to_number(m.get("duration", 0)) or 0.0
-        if dur_min is not None and duration < dur_min:
-            continue
-        if dur_max is not None and duration > dur_max:
-            continue
-        if f_upscale is True and not d.get("upscale_hint"):
-            continue
-        if f_missing is True and title.strip() and artist.strip():
+        if not _qf.matches(_qf.normalize_item(item), f):
             continue
         out.append(item)
         if len(out) >= limit:
