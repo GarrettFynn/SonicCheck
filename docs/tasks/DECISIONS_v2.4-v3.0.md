@@ -199,6 +199,8 @@
 - `query_filters` 必须与 `apply_natural_query` 逐条等价（关键词含绝对 `filepath`、format 后缀兜底、`upscale_only/missing_tags` 仅在 True 时生效、limit 默认 100/上限 500、仅 `STATUS_DONE`）；跨库追加库名仅作为新的跨库范围，单库不追加。
 - 跨库过滤在独立 worker 线程 + 只读连接执行，AI 确认框明确「仅查询句 + 字段说明，不发送曲目数据」。
 
+**拍板结果（2026-12-22）**：**按推荐 A 执行**（用户批注「按你推荐执行开发」，DEC-021）。
+
 **拍板时点**：v2.5 开工前。
 
 ---
@@ -226,6 +228,8 @@
 - 选项 A 的前置条件是硬性的：未在扫描；目标库目录存在且状态库可写（不可写就拒绝，不移动文件以免无法记账/撤销）；成员 `rel_path` 经 `resolve()` 必须仍在目标 `library_root` 内；磁盘 `size/mtime` 与扫描记录不一致（stale）拒绝并提示重扫；弱候选禁用。
 - `_run_quarantine` 依赖 `mw._current_folder`，必须先关闭/退出 `CrossDupDialog`，再 `set_folder(target_root)` → `_run_quarantine(paths)`，并刷新还原清单/`_refresh_restore_enabled`；每库独立 batch/restore map。
 - 审查建议：v2.5 验收拆成 M1（跨库 NL 查询）与 M2（跨库查重只读发现 + 逐库处置），M2 若不稳可作 2.5.1，不必拖住 M1；若选 B（完全只读）则 M2 风险更低。
+
+**拍板结果（2026-12-22）**：**按推荐 A 执行**（用户批注「按你推荐执行开发」，DEC-021）。
 
 **拍板时点**：v2.5 开工前。
 
@@ -255,6 +259,8 @@
 - 内容签名候选**不得按 `size + quick_hash` 预筛**（不同编码大小不同会漏召回）；应沿用 `deduper` 的 duration±0.3s 滑动窗口 + `_same_signature` 常量比较；弱同名只作参考。
 - 声纹全量比对受缓存条数上限 `CROSS_FP_MAX`（默认建议 10000）与取消/进度约束，超限在 `meta.fp_skipped_reason` 说明；不把全量声纹纳入「<10s」硬承诺。
 
+**拍板结果（2026-12-22）**：**按推荐 A 执行**（用户批注「按你推荐执行开发」，DEC-021）。
+
 **拍板时点**：v2.5 开工前。
 
 ---
@@ -282,6 +288,8 @@
 - 复用缓存前必须校验 `hash_algo/hash_size/hash_mtime` 与 `fp_version/fp_size/fp_mtime`；`refresh_track_after_tag_write` 只清 hash 不清指纹字段，所以不能只看字段非空。
 - 按需核实若后续做，写回各自库 `content_hash` 四列前也要核对磁盘 size/mtime，避免把已变化文件的旧 hash 写成新缓存。
 - 性能口径：跨库查重默认（不含全量声纹/全量 hash）3 库 × 10k 合成夹具目标 ≤10s；全量声纹只作可选且有上限，不纳入硬性验收。
+
+**拍板结果（2026-12-22）**：**按推荐 A 执行**（用户批注「按你推荐执行开发」，DEC-021）。v2.5 最小实现只做缓存复用，不做按需核实按钮。
 
 **拍板时点**：v2.5 开工前。
 
