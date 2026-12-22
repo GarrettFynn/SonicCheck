@@ -18,8 +18,10 @@ import sys
 import tempfile
 from pathlib import Path
 
+import threading
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 _CFG_BASE = Path(tempfile.mkdtemp(prefix="cross_query_cfg_"))
 os.environ["SONICCHECK_CONFIG_DIR"] = str(_CFG_BASE)
@@ -308,6 +310,66 @@ def main():
           and "spectrum" not in rows_cd[0]
           and "content_hash" in rows_cd[0]
           and isinstance(rows_cd[0]["metrics"], dict), str(rows_cd))
+
+    print("4. AI 查询消息 / 本地过滤 worker 线程与取消（v2.5-3）")
+    from core.ai_advisor import build_query_messages
+    msgs = build_query_messages("两库里所有假无损且评分低于 60 的 FLAC")
+    joined = json.dumps(msgs, ensure_ascii=False)
+    check("查询消息结构：两条 + 含查询句与字段说明",
+          len(msgs) == 2 and "两库里所有假无损" in joined
+          and "min_score" in joined)
+    check("消息不包含夹具曲目/曲库信息",
+          "晴天" not in joined and "周杰伦" not in joined
+          and "库一" not in joined and "库二" not in joined)
+    from PyQt6.QtWidgets import QApplication
+    from PyQt6.QtCore import QEventLoop, QTimer
+    import app_controllers as AC
+    app = QApplication.instance() or QApplication([])
+    main_tid = threading.get_ident()
+    seen_tids = []
+    orig_q = AC.query_across_libraries_filtered
+
+    def spy_q(*a, **kw):
+        seen_tids.append(threading.get_ident())
+        return orig_q(*a, **kw)
+
+    AC.query_across_libraries_filtered = spy_q
+    try:
+        loop = QEventLoop()
+        out = {}
+        w = AC._CrossQueryWorker({"is_fake": False, "min_score": 85},
+                                 cancel=threading.Event(),
+                                 registry_path=reg)
+        def on_done(res):
+            out["res"] = res
+            out["slot_tid"] = threading.get_ident()
+            loop.quit()
+        w.signals.done.connect(on_done)
+        QTimer.singleShot(5000, loop.quit)
+        AC.QThreadPool.globalInstance().start(w)
+        loop.exec()
+        check("worker 在独立线程执行且槽回主线程填表",
+              bool(seen_tids) and seen_tids[0] != main_tid
+              and out.get("slot_tid") == main_tid
+              and len(out.get("res", {}).get("results", [])) == 2,
+              f"seen={seen_tids} main={main_tid} slot={out.get('slot_tid')}")
+        cancel_ev = threading.Event()
+        cancel_ev.set()
+        loop2 = QEventLoop()
+        out2 = {}
+        w2 = AC._CrossQueryWorker({"is_fake": False},
+                                  cancel=cancel_ev, registry_path=reg)
+        w2.signals.done.connect(
+            lambda res: (out2.update({"res": res}), loop2.quit()))
+        QTimer.singleShot(5000, loop2.quit)
+        AC.QThreadPool.globalInstance().start(w2)
+        loop2.exec()
+        check("取消事件生效：cancelled=True 且不返回结果",
+              out2.get("res", {}).get("cancelled") is True
+              and out2.get("res", {}).get("results") == [],
+              str(out2))
+    finally:
+        AC.query_across_libraries_filtered = orig_q
 
     print(f"\n结果: {sum(1 for _, ok in PASS if ok)}/{len(PASS)} 通过")
 

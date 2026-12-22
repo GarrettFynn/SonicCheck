@@ -41,7 +41,9 @@ from core.ai_config import (DEFAULT_BASE_URL, DEFAULT_MODEL,
 from core.analyzer import ENGINE_VERSION
 from core.change_report import BATCH_KIND_LABELS, export_batch_report
 from core.cockpit import (collect_cockpit, inspect_library,
-                          query_across_libraries)
+                          list_query_targets,
+                          query_across_libraries,
+                          query_across_libraries_filtered)
 from core.csv_exporter import default_csv_name, export_csv
 from core.drm import channel_hint, inspect_drm
 from core.deduper import (CLEAR_DIR_NAME, build_clear_plan,
@@ -250,8 +252,51 @@ class _AIWorker(QRunnable):
                 out.append((True, resp["content"], resp.get("usage") or {}))
             except AIError as exc:
                 out.append((False, str(exc), {}))
+            except Exception as exc:
+                out.append((False, f"AI 调用异常: {exc}", {}))
             self.signals.progress.emit(i + 1, len(self.batches))
         self.signals.done.emit(out)
+
+
+class _CrossQuerySignals(QObject):
+    progress = pyqtSignal(int, int)
+    done = pyqtSignal(dict)
+
+
+class _CrossQueryWorker(QRunnable):
+    """跨库本地只读筛选（v2.5.0）：独立线程 + 只读 SQLite 连接。
+
+    过滤逻辑在 core.cockpit.query_across_libraries_filtered 内，只读各库
+    library.db；结果经信号回主线程后才由对话框填表。取消用 Event。
+    """
+
+    def __init__(self, filters: dict, extra_roots=None,
+                 cancel: threading.Event = None, registry_path=None):
+        super().__init__()
+        self.filters = dict(filters) if isinstance(filters, dict) else {}
+        self.extra_roots = list(extra_roots or [])
+        self.cancel = cancel or threading.Event()
+        self.registry_path = registry_path
+        self.signals = _CrossQuerySignals()
+
+    def run(self) -> None:
+        try:
+            res = query_across_libraries_filtered(
+                self.filters,
+                registry_path=self.registry_path,
+                extra_roots=self.extra_roots,
+                cancel_check=self.cancel.is_set,
+                progress_cb=lambda k, n: self.signals.progress.emit(k, n))
+        except Exception as exc:
+            res = {
+                "error": str(exc),
+                "filters": self.filters,
+                "results": [], "searched": [], "offline": [],
+                "unscanned": [], "errors": [], "truncated": False,
+                "total_tracks": 0, "skipped_bad_json": 0,
+                "cancelled": self.cancel.is_set(),
+            }
+        self.signals.done.emit(res)
 
 
 class _EnumWorker(QRunnable):
@@ -906,6 +951,15 @@ class FileOpsController(QObject):
                 f"跨库查歌「{q}」：命中 {len(res.get('results', []))} 首")
 
         pending = {}
+        alive = {"open": True}
+        ai_state = {"workers": [], "cancel": None}
+
+        def cancel_workers():
+            alive["open"] = False
+            ev = ai_state.get("cancel")
+            if ev is not None:
+                ev.set()
+
         dlg.refresh_requested.connect(refresh_rows)
         dlg.register_requested.connect(on_register)
         dlg.remove_requested.connect(on_remove)
@@ -914,9 +968,203 @@ class FileOpsController(QObject):
         dlg.open_track_requested.connect(on_open_track)
         dlg.portable_toggled.connect(on_portable)
         dlg.search_requested.connect(on_search)
+        dlg.ai_query_requested.connect(
+            lambda q: self._cockpit_ai_query(dlg, q, cur, alive, ai_state))
+        dlg.finished.connect(lambda _r: cancel_workers())
         dlg.exec()
+        cancel_workers()
         if pending:
             self._apply_cockpit_request(dict(pending))
+
+    def _cross_query_cache_db(self, cur: str):
+        """跨库查询的 AI 翻译缓存库：仅复用当前已存在且健康的状态库。
+
+        当前目录没有状态库时返回 None（绝不为了缓存新建库/目录）。
+        """
+        mw = self.mw
+        if not cur:
+            return None
+        db_file = Path(cur) / ".soniccheck" / "library.db"
+        if not db_file.is_file():
+            return None
+        try:
+            info = inspect_library(cur)
+        except Exception:
+            return None
+        if not (info.get("has_db") and info.get("ok")):
+            return None
+        try:
+            db = mw._open_library()
+        except Exception:
+            return None
+        if db is None:
+            return None
+        try:
+            same = (os.path.normcase(str(Path(db.root).resolve()))
+                    == os.path.normcase(str(Path(cur).resolve())))
+        except OSError:
+            same = False
+        return db if same else None
+
+    def _cockpit_ai_query(self, dlg, query: str, cur: str,
+                          alive: dict, state: dict) -> None:
+        """驾驶舱「AI 语义筛选…」：配置/范围 → 缓存 → 预算 → 确认 →
+        AI 翻译（只发查询句+字段说明）→ 主线程写缓存 → 后台只读跨库过滤。
+        """
+        mw = self.mw
+        q = str(query or "").strip()
+        if not q:
+            dlg.set_search_notice("请输入自然语言查询句")
+            return
+        cfg = load_ai()
+        if not getattr(cfg, "ready", False):
+            msg = ("AI 未配置或未启用（请在「AI 设置」填写地址/模型/Key "
+                   "并勾选启用）；未执行跨库查询")
+            dlg.set_search_notice(msg)
+            mw.log_panel.log(msg)
+            return
+        try:
+            online, offline, unscanned, errors = list_query_targets(
+                extra_roots=[cur] if cur else [])
+        except Exception as exc:
+            msg = f"无法读取曲库范围：{exc}"
+            dlg.set_search_notice(msg)
+            mw.log_panel.log_error(msg)
+            return
+        if not online:
+            msg = (f"没有可查询的在线已扫描曲库（离线 {len(offline)}；"
+                   f"未扫描 {len(unscanned)}；读取失败 {len(errors)}）；"
+                   "未调用 AI")
+            dlg.set_search_notice(msg)
+            mw.log_panel.log(msg)
+            return
+        online_tracks = sum(int(x.get("tracks") or 0) for x in online)
+        db = self._cross_query_cache_db(cur)
+        key = query_cache_key(q)
+        payload = None
+        if db is not None:
+            try:
+                hit = db.get_ai_cache(key)
+                payload = hit.get("payload") if hit else None
+            except sqlite3.Error as exc:
+                mw.log_panel.log_error(f"读取 AI 查询缓存失败: {exc}")
+                payload = None
+        if isinstance(payload, dict) and isinstance(payload.get("filters"), dict):
+            mw.log_panel.log(
+                "跨库 AI 语义筛选命中翻译缓存（查询句未变），未重新请求")
+            self._start_cockpit_cross_filter(
+                dlg, q, payload["filters"],
+                str(payload.get("explain") or ""), cur, alive, state)
+            return
+
+        messages = build_query_messages(q)
+        plan = plan_messages_budget(
+            [messages], cfg.max_tokens, reply_tokens=200)
+        if not plan.within_limit:
+            msg = (f"预算超限已拒绝：{plan.describe()}；"
+                   "可在 AI 设置里调高上限")
+            dlg.set_search_notice(msg)
+            mw.log_panel.log_error(msg)
+            return
+        info = (plan.describe()
+                + f"\n作用范围：{len(online)} 个在线已扫描曲库"
+                  f"（共 {online_tracks} 首）；离线 {len(offline)}、"
+                  f"未扫描 {len(unscanned)}、读取失败 {len(errors)} "
+                  "不参与查询。\n"
+                  "只发送查询句与字段说明，不发送曲目数据；"
+                  "随后仅在本地只读过滤并展示，不改动任何文件。")
+        if not self._confirm_ai("AI 跨库语义筛选", f"查询：{q}", info):
+            mw.log_panel.log("AI 跨库语义筛选已取消")
+            return
+
+        cancel = threading.Event()
+        state["cancel"] = cancel
+        worker = _AIWorker(cfg, [messages], cancel)
+
+        def ai_done(results: list) -> None:
+            if not alive.get("open"):
+                return
+            if not results or not results[0][0]:
+                reason = results[0][1] if results else "无结果"
+                msg = f"AI 请求失败：{reason}；未执行本地跨库查询"
+                dlg.set_search_notice(msg)
+                mw.log_panel.log_error(msg)
+                return
+            try:
+                parsed = parse_query_reply(results[0][1])
+            except AIError as exc:
+                msg = f"AI 回复无法解析：{exc}；未执行本地跨库查询"
+                dlg.set_search_notice(msg)
+                mw.log_panel.log_error(msg)
+                return
+            filters = parsed["filters"]
+            explain = parsed["explain"]
+            if db is not None:
+                try:
+                    db.set_ai_cache(
+                        key, "query", cfg.model,
+                        {"filters": filters, "explain": explain,
+                         "query": q})
+                except sqlite3.Error as exc:
+                    mw.log_panel.log_error(f"AI 查询缓存写入失败: {exc}")
+            mw.log_panel.log(
+                f"AI 跨库语义筛选已翻译查询「{q}」"
+                + (f"：{explain}" if explain else ""))
+            self._start_cockpit_cross_filter(
+                dlg, q, filters, explain, cur, alive, state)
+
+        worker.signals.progress.connect(
+            lambda k, n: mw.log_panel.log(f"AI 请求 {k}/{n}…"))
+        worker.signals.done.connect(ai_done)
+        state["workers"].append(worker)
+        QThreadPool.globalInstance().start(worker)
+
+    def _start_cockpit_cross_filter(self, dlg, query: str, filters: dict,
+                                    explain: str, cur: str,
+                                    alive: dict, state: dict) -> None:
+        """后台只读跨库过滤；结果回主线程后才填表。"""
+        mw = self.mw
+        if not alive.get("open"):
+            return
+        cancel = threading.Event()
+        state["cancel"] = cancel
+        dlg.set_search_notice("正在跨库本地筛选（只读）…")
+        worker = _CrossQueryWorker(
+            filters, extra_roots=[cur] if cur else [], cancel=cancel)
+
+        def done(res: dict) -> None:
+            if not alive.get("open"):
+                return
+            if not isinstance(res, dict):
+                dlg.set_search_notice("跨库筛选失败：返回结果无效")
+                return
+            if res.get("error"):
+                msg = f"跨库筛选失败：{res['error']}"
+                dlg.set_search_notice(msg)
+                mw.log_panel.log_error(msg)
+                return
+            if res.get("cancelled"):
+                mw.log_panel.log("跨库筛选已取消")
+                return
+            out = dict(res)
+            out["query"] = query
+            out["explain"] = explain
+            out["ai_query"] = True
+            dlg.set_search_results(out)
+            mw.log_panel.log(
+                f"AI 跨库语义筛选「{query}」：命中 "
+                f"{len(out.get('results') or [])} 首（已搜索 "
+                f"{len(out.get('searched') or [])} 个在线库 / "
+                f"{int(out.get('total_tracks') or 0)} 首；离线 "
+                f"{len(out.get('offline') or [])}；未扫描 "
+                f"{len(out.get('unscanned') or [])}；读取失败 "
+                f"{len(out.get('errors') or [])}；只读，未改动任何文件）")
+
+        worker.signals.progress.connect(
+            lambda k, n: mw.log_panel.log(f"跨库筛选 {k}/{n} 个曲库…"))
+        worker.signals.done.connect(done)
+        state["workers"].append(worker)
+        QThreadPool.globalInstance().start(worker)
 
     def _apply_cockpit_request(self, req: dict) -> None:
         """驾驶舱关闭后执行下钻请求（v2.4-2，只读校验后切库/定位/详情）。"""

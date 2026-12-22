@@ -24,6 +24,8 @@ class CockpitDialog(QDialog):
     register_requested = pyqtSignal()      # 登记当前曲库
     portable_toggled = pyqtSignal(bool)    # 便携模式开关
     search_requested = pyqtSignal(str)     # 跨库查歌关键词
+    # v2.5.0：跨库自然语言查询（查询句 → AI 翻译 filters → 本地只读过滤）
+    ai_query_requested = pyqtSignal(str)
     # v2.4-2：驾驶舱下钻（只发信号，切库/打开由控制器在对话框关闭后做）
     open_pending_requested = pyqtSignal(str)        # 曲库根
     open_track_requested = pyqtSignal(str, str)     # 曲库根, rel_path
@@ -88,10 +90,16 @@ class CockpitDialog(QDialog):
         slay = QVBoxLayout(box)
         row = QHBoxLayout()
         self.edit_search = QLineEdit(box)
-        self.edit_search.setPlaceholderText("输入关键词，回车或点「查歌」")
+        self.edit_search.setPlaceholderText("输入关键词，回车或点「查歌」；也可输入自然语言后点「AI 语义筛选…」")
         self.btn_search = QPushButton("查歌", box)
+        self.btn_ai_query = QPushButton("AI 语义筛选…", box)
+        self.btn_ai_query.setToolTip(
+            "用自然语言描述筛选条件（如：两库里所有假无损且评分低于 60 的 FLAC）。"
+            "只把查询句与字段说明发送给 AI，不发送曲目数据；\n"
+            "随后在在线已扫描曲库中本地只读过滤并展示；未扫描/离线/读取失败单独计数。")
         row.addWidget(self.edit_search, 1)
         row.addWidget(self.btn_search)
+        row.addWidget(self.btn_ai_query)
         slay.addLayout(row)
 
         self.search_summary = QLabel("", box)
@@ -122,6 +130,7 @@ class CockpitDialog(QDialog):
         self.btn_register.clicked.connect(self.register_requested.emit)
         self.chk_portable.toggled.connect(self.portable_toggled.emit)
         self.btn_search.clicked.connect(self._emit_search)
+        self.btn_ai_query.clicked.connect(self._emit_ai_query)
         self.edit_search.returnPressed.connect(self._emit_search)
         self.btn_close.clicked.connect(self.reject)
         self.table.cellDoubleClicked.connect(self._on_health_activated)
@@ -220,27 +229,59 @@ class CockpitDialog(QDialog):
             tip = "请先在主窗口选择曲库文件夹，再开启便携模式"
         self.chk_portable.setToolTip(tip)
 
+    def set_search_notice(self, text: str) -> None:
+        """在查歌摘要区显示可读提示并清空结果表（AI 未配置/失败/取消等）"""
+        self.search_table.setRowCount(0)
+        self.search_summary.setText(str(text or ""))
+        self.search_summary.setToolTip("")
+
     def set_search_results(self, result) -> None:
-        """展示跨库查歌结果（dict 来自 core.cockpit.query_across_libraries）"""
+        """展示跨库查歌结果（dict 来自 query_across_libraries / _filtered）"""
         self.search_table.setRowCount(0)
         if not result:
             self.search_summary.setText("")
             return
+        filtered = False
+        explain = ""
+        unscanned = []
+        truncated = False
+        total_tracks = 0
         if isinstance(result, dict):
             hits = list(result.get("results") or [])
             query = str(result.get("query") or "")
             searched = list(result.get("searched") or [])
             offline = list(result.get("offline") or [])
             errors = list(result.get("errors") or [])
-            parts = [f"「{query}」命中 {len(hits)} 首"]
-            if searched or offline or errors:
-                parts.append(f"已搜索 {len(searched)} 个库")
-            if offline:
-                parts.append(f"{len(offline)} 个离线")
-            if errors:
-                parts.append(f"{len(errors)} 个读取失败")
-            summary = "（" + "，".join(parts) + "）" if len(parts) > 1 \
-                else parts[0]
+            filtered = ("filters" in result or "truncated" in result
+                        or "explain" in result or result.get("ai_query") is True)
+            if filtered:
+                explain = str(result.get("explain") or "")
+                unscanned = list(result.get("unscanned") or [])
+                truncated = bool(result.get("truncated"))
+                total_tracks = int(result.get("total_tracks") or 0)
+                if not total_tracks:
+                    total_tracks = sum(
+                        int(s.get("tracks") or 0) for s in searched)
+                head = f"「{query}」"
+                if explain:
+                    head += f" → AI 理解：{explain}"
+                parts = [f"{head} 命中 {len(hits)} 首"]
+                summary = (
+                    f"{parts[0]}（已搜索 {len(searched)} 个在线库 / "
+                    f"{total_tracks} 首；离线 {len(offline)}；"
+                    f"未扫描 {len(unscanned)}；读取失败 {len(errors)}）")
+                if truncated:
+                    summary += f"（已截断，仅显示前 {len(hits)} 首）"
+            else:
+                parts = [f"「{query}」命中 {len(hits)} 首"]
+                if searched or offline or errors:
+                    parts.append(f"已搜索 {len(searched)} 个库")
+                if offline:
+                    parts.append(f"{len(offline)} 个离线")
+                if errors:
+                    parts.append(f"{len(errors)} 个读取失败")
+                summary = "（" + "，".join(parts) + "）" if len(parts) > 1 \
+                    else parts[0]
         else:
             hits = list(result)
             summary = f"命中 {len(hits)} 首"
@@ -250,6 +291,9 @@ class CockpitDialog(QDialog):
         if isinstance(result, dict):
             for o in offline:
                 tips.append(f"离线：{o.get('name', '')}（{o.get('root', '')}）")
+            for u in unscanned:
+                tips.append(f"未扫描（不参与）：{u.get('name', '')}"
+                            f"（{u.get('root', '')}）")
             for e in errors:
                 tips.append(f"读取失败：{e.get('name', '')}："
                             f"{e.get('error', '')}")
@@ -368,3 +412,11 @@ class CockpitDialog(QDialog):
             self.search_requested.emit(q)
         else:
             self.set_search_results({})
+
+    def _emit_ai_query(self) -> None:
+        q = self.edit_search.text().strip()
+        if q:
+            self.ai_query_requested.emit(q)
+        else:
+            self.set_search_notice(
+                "请先输入自然语言查询句，例如：两库里所有假无损且评分低于 60 的 FLAC")

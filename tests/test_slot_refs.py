@@ -25,6 +25,7 @@ LOCAL_FILES = {
                            '_FingerprintWorker', '_FpSignals',
                            '_MatchWorker', '_MatchSignals',
                            '_AIWorker', '_AISignals',
+                           '_CrossQueryWorker', '_CrossQuerySignals',
                            '_EnumWorker', '_EnumSignals',
                            '_ManifestWorker', '_ManifestSignals',
                            '_VerifyWorker', '_VerifySignals'},
