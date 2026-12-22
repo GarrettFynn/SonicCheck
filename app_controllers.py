@@ -20,7 +20,8 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
-from PyQt6.QtCore import QObject, QRunnable, QThreadPool, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import (QObject, QRunnable, QThreadPool, Qt, QTimer,
+                          pyqtSignal, pyqtSlot)
 from PyQt6.QtWidgets import (QCheckBox, QFileDialog, QInputDialog,
                              QLineEdit, QMessageBox, QProgressDialog)
 
@@ -274,8 +275,23 @@ class _AIWorker(QRunnable):
         self.signals.done.emit(out)
 
 
+class _ProgressRelay(QObject):
+    """把后台 worker 的进度信号排队回到主线程回调（v3.0-5）。"""
+
+    def __init__(self, callback, parent=None):
+        super().__init__(parent)
+        self._callback = callback
+
+    @pyqtSlot(int, int, str)
+    def on_progress(self, done: int, total: int, stage: str) -> None:
+        try:
+            self._callback(int(done), int(total), str(stage or ""))
+        except Exception:
+            pass
+
+
 class _CrossQuerySignals(QObject):
-    progress = pyqtSignal(int, int)
+    progress = pyqtSignal(int, int, str)
     done = pyqtSignal(dict)
 
 
@@ -302,7 +318,8 @@ class _CrossQueryWorker(QRunnable):
                 registry_path=self.registry_path,
                 extra_roots=self.extra_roots,
                 cancel_check=self.cancel.is_set,
-                progress_cb=lambda k, n: self.signals.progress.emit(k, n))
+                progress_cb=lambda k, n: self.signals.progress.emit(
+                    k, n, "read"))
         except Exception as exc:
             res = {
                 "error": str(exc),
@@ -311,11 +328,13 @@ class _CrossQueryWorker(QRunnable):
                 "unscanned": [], "errors": [], "truncated": False,
                 "total_tracks": 0, "skipped_bad_json": 0,
                 "cancelled": self.cancel.is_set(),
+                "partial": False, "limit_notes": [], "limit": 100,
             }
         self.signals.done.emit(res)
 
 
 class _CrossDupSignals(QObject):
+    progress = pyqtSignal(int, int, str)
     done = pyqtSignal(list, dict)     # groups, meta
 
 
@@ -339,7 +358,9 @@ class _CrossDupWorker(QRunnable):
             groups, meta = find_cross_duplicates(
                 registry_path=self.registry_path,
                 extra_roots=self.extra_roots,
-                cancel_check=self.cancel.is_set)
+                cancel_check=self.cancel.is_set,
+                progress_cb=lambda stage, k, n: self.signals.progress.emit(
+                    k, n, stage))
         except Exception as exc:
             groups, meta = [], {
                 "error": str(exc), "cancelled": self.cancel.is_set()}
@@ -1517,7 +1538,7 @@ class FileOpsController(QObject):
         self._begin_cross_dup_scan(
             str(self.mw._current_folder or ""), self._workbench_dup_state,
             wb.set_cross_dup_scanning, wb.set_cross_dup_notice,
-            wb.set_cross_dup_results)
+            wb.set_cross_dup_results, wb.set_cross_dup_progress)
 
     def _workbench_cross_dup_cancel(self) -> None:
         self._cancel_cross_dup_scan(self._workbench_dup_state)
@@ -1595,7 +1616,8 @@ class FileOpsController(QObject):
         wb.close()
 
     def _begin_cross_dup_scan(self, cur: str, state: dict,
-                              set_scanning, set_notice, set_results) -> None:
+                              set_scanning, set_notice, set_results,
+                              set_progress=None) -> None:
         """跨库查重后台只读扫描（驾驶舱/工作台共享，不写库不改文件）。"""
         mw = self.mw
         if state.get("running"):
@@ -1611,6 +1633,18 @@ class FileOpsController(QObject):
         set_scanning(True)
         worker = _CrossDupWorker(
             extra_roots=[cur] if cur else [], cancel=cancel)
+
+        def on_progress(k: int, n: int, stage: str) -> None:
+            if set_progress is None:
+                return
+            if stage == "fp":
+                set_progress(f"正在比对声纹缓存 {k}/{n} 对（只读）…")
+            else:
+                set_progress(f"正在读取在线曲库缓存 {k}/{n}（只读）…")
+
+        relay = _ProgressRelay(on_progress, mw)
+        state.setdefault("relays", []).append(relay)
+        worker.signals.progress.connect(relay.on_progress)
 
         def done(groups, meta) -> None:
             if not state.get("alive"):
@@ -1633,13 +1667,15 @@ class FileOpsController(QObject):
             gl = list(groups or [])
             high = sum(1 for g in gl if not getattr(g, "weak", False))
             weak = len(gl) - high
+            notes = [str(x) for x in (meta.get("limit_notes") or []) if x]
+            extra = ("；部分结果：" + "；".join(notes)) if notes else ""
             mw.log_panel.log(
                 f"跨库查重：高置信 {high} 组、弱同名 {weak} 组"
                 f"（默认隐藏）；已扫描 {len(meta.get('online') or [])} "
                 f"个在线库 / {int(meta.get('tracks') or 0)} 首；"
                 f"离线 {len(meta.get('offline') or [])}；未扫描 "
                 f"{len(meta.get('unscanned') or [])}；读取失败 "
-                f"{len(meta.get('errors') or [])}；"
+                f"{len(meta.get('errors') or [])}{extra}；"
                 "证据基于上次扫描缓存，只读未改动任何文件")
 
         worker.signals.done.connect(done)
@@ -1834,6 +1870,7 @@ class FileOpsController(QObject):
                 mw.log_panel.log_error(msg)
                 return
             if res.get("cancelled"):
+                dlg.set_search_notice("跨库筛选已取消（只读，未改动任何文件）")
                 mw.log_panel.log("跨库筛选已取消")
                 return
             out = dict(res)
@@ -1841,6 +1878,11 @@ class FileOpsController(QObject):
             out["explain"] = explain
             out["ai_query"] = True
             dlg.set_search_results(out)
+            extra = ""
+            if out.get("partial"):
+                notes = [str(x) for x in (out.get("limit_notes") or []) if x]
+                extra = "；部分结果：" + ("；".join(notes) if notes
+                                          else "达到扫描上限")
             mw.log_panel.log(
                 f"AI 跨库语义筛选「{query}」：命中 "
                 f"{len(out.get('results') or [])} 首（已搜索 "
@@ -1848,10 +1890,16 @@ class FileOpsController(QObject):
                 f"{int(out.get('total_tracks') or 0)} 首；离线 "
                 f"{len(out.get('offline') or [])}；未扫描 "
                 f"{len(out.get('unscanned') or [])}；读取失败 "
-                f"{len(out.get('errors') or [])}；只读，未改动任何文件）")
+                f"{len(out.get('errors') or [])}{extra}；只读，未改动任何文件）")
 
-        worker.signals.progress.connect(
-            lambda k, n: mw.log_panel.log(f"跨库筛选 {k}/{n} 个曲库…"))
+        def on_progress(k: int, n: int, _stage: str) -> None:
+            dlg.set_search_notice(
+                f"正在跨库本地筛选（只读）… {k}/{n} 个曲库")
+            mw.log_panel.log(f"跨库筛选 {k}/{n} 个曲库…")
+
+        relay = _ProgressRelay(on_progress, mw)
+        state.setdefault("relays", []).append(relay)
+        worker.signals.progress.connect(relay.on_progress)
         worker.signals.done.connect(done)
         state["workers"].append(worker)
         QThreadPool.globalInstance().start(worker)
@@ -1962,7 +2010,8 @@ class FileOpsController(QObject):
 
         def on_scan():
             self._begin_cross_dup_scan(
-                cur, state, dlg.set_scanning, dlg.set_notice, dlg.set_results)
+                cur, state, dlg.set_scanning, dlg.set_notice, dlg.set_results,
+                dlg.set_progress)
 
         def on_cancel():
             self._cancel_cross_dup_scan(state)

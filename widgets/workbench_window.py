@@ -266,6 +266,9 @@ class WorkbenchWindow(QMainWindow):
     def set_cross_dup_notice(self, text: str) -> None:
         self.cross_dup_panel.set_notice(text)
 
+    def set_cross_dup_progress(self, text: str) -> None:
+        self.cross_dup_panel.set_progress(text)
+
     def set_cross_dup_results(self, groups, meta=None) -> None:
         self.cross_dup_panel.set_results(groups, meta)
 

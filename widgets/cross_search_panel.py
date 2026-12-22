@@ -91,6 +91,9 @@ class CrossSearchPanel(QGroupBox):
         explain = ""
         unscanned = []
         truncated = False
+        partial = False
+        limit_notes = []
+        limit_n = 0
         total_tracks = 0
         if isinstance(result, dict):
             hits = list(result.get("results") or [])
@@ -104,6 +107,13 @@ class CrossSearchPanel(QGroupBox):
                 explain = str(result.get("explain") or "")
                 unscanned = list(result.get("unscanned") or [])
                 truncated = bool(result.get("truncated"))
+                partial = bool(result.get("partial"))
+                limit_notes = [str(x) for x in (result.get("limit_notes") or [])
+                               if x]
+                try:
+                    limit_n = int(result.get("limit") or 0)
+                except (TypeError, ValueError):
+                    limit_n = 0
                 total_tracks = int(result.get("total_tracks") or 0)
                 if not total_tracks:
                     total_tracks = sum(
@@ -117,7 +127,13 @@ class CrossSearchPanel(QGroupBox):
                     f"{total_tracks} 首；离线 {len(offline)}；"
                     f"未扫描 {len(unscanned)}；读取失败 {len(errors)}）")
                 if truncated:
-                    summary += f"（已截断，仅显示前 {len(hits)} 首）"
+                    cap = f"上限 {limit_n} 首，" if limit_n else ""
+                    summary += f"（结果已达{cap}已截断，仅显示前 {len(hits)} 首）"
+                if partial:
+                    if limit_notes:
+                        summary += "（部分结果：" + "；".join(limit_notes) + "）"
+                    else:
+                        summary += "（部分结果：达到扫描上限）"
             else:
                 parts = [f"「{query}」命中 {len(hits)} 首"]
                 if searched or offline or errors:
@@ -143,6 +159,8 @@ class CrossSearchPanel(QGroupBox):
             for e in errors:
                 tips.append(f"读取失败：{e.get('name', '')}："
                             f"{e.get('error', '')}")
+            for note in limit_notes:
+                tips.append(f"部分结果：{note}")
         self.search_summary.setToolTip("\n".join(tips))
         for h in hits:
             row = self.search_table.rowCount()

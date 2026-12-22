@@ -9,11 +9,18 @@ Qt-free。健康卡直接从每个曲库的 `<曲库根>/.soniccheck/library.db`
 
 import os
 import sqlite3
+import time
 from pathlib import Path
 
 from core.library_db import LibraryDB
 from core.library_registry import list_libraries, normalize_root
-from core.query_filters import (apply_filters, normalize_track_row)
+from core.query_filters import (apply_filters, matches, normalize_track_row,
+                                resolve_limit)
+
+# v3.0-5：跨库查询每库防御上限（行数 / 耗时）。10k 级库远低于上限；
+# 超大/异常库达到上限时返回部分结果并在 meta.limit_notes 明示，不静默。
+QUERY_MAX_ROWS_PER_LIB = 50000
+QUERY_MAX_MS_PER_LIB = 10000.0
 
 
 def _key(root: str) -> str:
@@ -156,54 +163,101 @@ def list_query_targets(registry_path=None, extra_roots=None) -> tuple:
 
 def query_across_libraries_filtered(filters, registry_path=None,
                                     extra_roots=None, cancel_check=None,
-                                    progress_cb=None) -> dict:
+                                    progress_cb=None,
+                                    max_rows_per_lib=None,
+                                    max_ms_per_lib=None) -> dict:
     """按结构化 filters 只读查询所有在线已扫描曲库（v2.5.0 D-06）。
 
     返回 {filters, results, searched, offline, unscanned, errors,
-          truncated, total_tracks, skipped_bad_json, cancelled}。
+          truncated, total_tracks, skipped_bad_json, cancelled,
+          partial, limit_notes, limit}。
     每首结果带 library / library_root / rel_path / path 等展示字段；
     单库不追加库名，跨库 keyword 可命中曲库名。绝不建库/写库。
+
+    v3.0-5：逐行流式过滤（不把全部曲目常驻内存）；每库受行数上限
+    max_rows_per_lib 与耗时上限 max_ms_per_lib 保护，触发时标 partial
+    并写 limit_notes；结果命中上限由 resolve_limit 控制在 1..500。
     """
     f = dict(filters) if isinstance(filters, dict) else {}
+    max_rows = (QUERY_MAX_ROWS_PER_LIB if max_rows_per_lib is None
+                else int(max_rows_per_lib))
+    max_ms = (QUERY_MAX_MS_PER_LIB if max_ms_per_lib is None
+              else float(max_ms_per_lib))
+    lim = resolve_limit(f, None)
     online, offline, unscanned, errors = list_query_targets(
         registry_path, extra_roots)
     searched = []
-    records = []
+    hits = []
     skipped_total = 0
     cancelled = False
+    partial = False
+    truncated = False
+    limit_notes = []
     total_libs = len(online)
     for idx, entry in enumerate(online):
         if cancel_check is not None and cancel_check():
             cancelled = True
+            partial = True
             break
+        lib_deadline = None
+        if max_ms > 0:
+            lib_deadline = time.perf_counter() + max_ms / 1000.0
+        read_limit = max_rows + 1 if max_rows > 0 else None
         try:
             rows, bad = LibraryDB.read_tracks_for_query(
-                entry["root"], with_stats=True)
+                entry["root"], limit=read_limit, with_stats=True)
         except sqlite3.Error as exc:
             errors.append({"root": entry["root"], "name": entry["name"],
                            "error": str(exc)})
             continue
         skipped_total += int(bad or 0)
+        if max_rows > 0 and len(rows) > max_rows:
+            rows = rows[:max_rows]
+            partial = True
+            limit_notes.append(
+                f"{entry['name']} 曲目超过每库上限 {max_rows} 首，"
+                f"仅扫描前 {max_rows} 首")
         valid = 0
-        for row in rows:
-            if cancel_check is not None and cancel_check():
-                cancelled = True
-                break
-            norm = normalize_track_row(
-                row, entry["root"], entry["name"],
-                include_library_in_keyword=True)
-            if norm is None:
-                skipped_total += 1
-                continue
-            norm["library"] = entry["name"]
-            norm["library_root"] = entry["root"]
-            records.append(norm)
-            valid += 1
+        lib_hits = 0
+        timed_out = False
+        if lib_deadline is not None and time.perf_counter() >= lib_deadline:
+            timed_out = True
+        if not timed_out:
+            for row in rows:
+                if cancel_check is not None and cancel_check():
+                    cancelled = True
+                    partial = True
+                    break
+                if (lib_deadline is not None
+                        and time.perf_counter() >= lib_deadline):
+                    timed_out = True
+                    break
+                norm = normalize_track_row(
+                    row, entry["root"], entry["name"],
+                    include_library_in_keyword=True)
+                if norm is None:
+                    skipped_total += 1
+                    continue
+                norm["library"] = entry["name"]
+                norm["library_root"] = entry["root"]
+                valid += 1
+                if not matches(norm, f):
+                    continue
+                lib_hits += 1
+                if len(hits) < lim:
+                    hits.append(norm)
+                else:
+                    truncated = True
+        if timed_out:
+            partial = True
+            limit_notes.append(
+                f"{entry['name']} 达到每库耗时上限 {max_ms:g} ms，"
+                f"仅扫描前 {valid} 首")
         searched.append({
             "root": entry["root"],
             "name": entry["name"],
             "tracks": valid,
-            "hits": 0,
+            "hits": lib_hits,
         })
         if progress_cb is not None and total_libs:
             try:
@@ -212,13 +266,6 @@ def query_across_libraries_filtered(filters, registry_path=None,
                 pass
         if cancelled:
             break
-    hits, truncated = apply_filters(records, f)
-    counts = {}
-    for h in hits:
-        root = h.get("library_root", "")
-        counts[root] = counts.get(root, 0) + 1
-    for s in searched:
-        s["hits"] = counts.get(s["root"], 0)
     return {
         "filters": f,
         "results": hits,
@@ -230,6 +277,9 @@ def query_across_libraries_filtered(filters, registry_path=None,
         "total_tracks": sum(int(s.get("tracks") or 0) for s in searched),
         "skipped_bad_json": skipped_total,
         "cancelled": bool(cancelled),
+        "partial": bool(partial),
+        "limit_notes": limit_notes,
+        "limit": lim,
     }
 
 

@@ -63,6 +63,9 @@ class CrossDupDialog(QDialog):
     def set_notice(self, text: str) -> None:
         self.panel.set_notice(text)
 
+    def set_progress(self, text: str) -> None:
+        self.panel.set_progress(text)
+
     def set_results(self, groups, meta=None) -> None:
         self.panel.set_results(groups, meta)
 

@@ -177,6 +177,11 @@ class CrossDupPanel(QWidget):
         self.summary_label.setText(str(text or ""))
         self._update_buttons()
 
+    def set_progress(self, text: str) -> None:
+        """扫描中的阶段/进度提示（v3.0-5；不改树与按钮状态）。"""
+        if self._scanning:
+            self.summary_label.setText(str(text or ""))
+
     def set_results(self, groups, meta=None) -> None:
         """填充分组树（groups 来自 core.cross_dupes.find_cross_duplicates）"""
         self._groups = list(groups or [])
@@ -270,7 +275,13 @@ class CrossDupPanel(QWidget):
         if meta.get("weak_truncated"):
             text += "；弱同名候选过多，已截断"
         if meta.get("partial"):
-            text += "；部分结果（已取消或达到比较上限）"
+            notes = [str(x) for x in (meta.get("limit_notes") or []) if x]
+            if notes:
+                text += "；部分结果：" + "；".join(notes)
+            elif meta.get("cancelled"):
+                text += "；部分结果（扫描已取消）"
+            else:
+                text += "；部分结果（达到比较上限）"
         if meta.get("fp_skipped_reason"):
             text += f"；{meta['fp_skipped_reason']}"
         stale_n = int(meta.get("stale_members") or 0)

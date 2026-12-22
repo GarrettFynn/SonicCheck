@@ -46,6 +46,8 @@ CROSS_FP_MAX = 10000          # 声纹全量比对有效缓存上限（超过则
 CROSS_SIG_PAIR_MAX = 500000   # 内容签名跨库候选对上限（防同质时长爆炸）
 CROSS_WEAK_PAIR_MAX = 50000   # 弱同名候选对上限（弱候选默认隐藏）
 CROSS_GROUP_MAX = 200         # 展示组数上限
+CROSS_LIB_ROWS_MAX = 50000    # v3.0-5：每库读取曲目上限（防御超大库）
+CROSS_LIB_MS_MAX = 15000.0    # v3.0-5：每库扫描耗时上限（毫秒）
 CACHE_NOTE = "证据基于上次扫描缓存"
 EVIDENCE_ORDER = ("hash", "signature", "fingerprint", "weak_name")
 HIGH_EVIDENCE = ("hash", "signature", "fingerprint")
@@ -268,22 +270,22 @@ def _build_groups(recs: list, pair_ev: dict, weak_pairs: list,
                 parent[rb] = ra
 
         member_tokens = {}
+        cluster_idxs = {}
+        cluster_tokens = {}
         for (i, j), toks in pair_ev.items():
             union(i, j)
             member_tokens.setdefault(i, set()).update(toks)
             member_tokens.setdefault(j, set()).update(toks)
-        clusters = {}
-        for (i, j) in pair_ev:
-            clusters.setdefault(find(i), set()).update((i, j))
-        for idxs in clusters.values():
+        for (i, j), toks in pair_ev.items():
+            root = find(i)
+            cluster_idxs.setdefault(root, set()).update((i, j))
+            cluster_tokens.setdefault(root, set()).update(toks)
+        for root, idxs in cluster_idxs.items():
             idxs = sorted(idxs)
             ms = [recs[i] for i in idxs]
             if len({m["root_key"] for m in ms}) < 2:
                 continue
-            all_tokens = set()
-            for (i, j), toks in pair_ev.items():
-                if i in idxs and j in idxs:
-                    all_tokens.update(toks)
+            all_tokens = cluster_tokens.get(root, set())
             # 组证据去重时保留每种证据的最高 fingerprint 相似度，避免刷屏
             kept_fp = None
             for tok in all_tokens:
@@ -403,17 +405,20 @@ def _group_label(ms: list) -> str:
 def find_cross_duplicates(targets=None, registry_path=None,
                           extra_roots=None, cancel_check=None,
                           progress_cb=None, max_fp=None,
-                          max_sig_pairs=None, max_groups=None) -> tuple:
+                          max_sig_pairs=None, max_groups=None,
+                          max_rows_per_lib=None,
+                          max_ms_per_lib=None) -> tuple:
     """跨库重复候选只读发现。
 
     targets: 可选 list[dict|tuple]（[{root,name}]）；为 None 时按
              registry_path + extra_roots 自动收集在线曲库。
+    progress_cb(stage, done, total): stage ∈ {"read", "fp"}（v3.0-5）。
     返回 (groups, meta)。meta:
       libraries/tracks: 成功读取的在线库数 / 曲目数
       online/offline/unscanned/errors: 范围分类明细
-      candidate_pairs, fp_used, fp_skipped_reason, partial, truncated,
-      weak_truncated, skipped_bad_json, stale_members, elapsed_ms,
-      cancelled, cache_note
+      candidate_pairs, sig_pairs, fp_used, fp_skipped_reason, partial,
+      truncated, weak_truncated, skipped_bad_json, stale_members,
+      elapsed_ms, cancelled, cache_note, limit_notes
     """
     t0 = time.perf_counter()
     if cancel_check is None:
@@ -422,6 +427,10 @@ def find_cross_duplicates(targets=None, registry_path=None,
     max_sig_pairs = (CROSS_SIG_PAIR_MAX if max_sig_pairs is None
                      else int(max_sig_pairs))
     max_groups = CROSS_GROUP_MAX if max_groups is None else int(max_groups)
+    max_rows = (CROSS_LIB_ROWS_MAX if max_rows_per_lib is None
+                else int(max_rows_per_lib))
+    max_ms = (CROSS_LIB_MS_MAX if max_ms_per_lib is None
+              else float(max_ms_per_lib))
 
     if targets is None:
         raw_entries = _collect_targets(registry_path, extra_roots)
@@ -460,6 +469,7 @@ def find_cross_duplicates(targets=None, registry_path=None,
         "weak_truncated": False,
         "cancelled": False,
         "cache_note": CACHE_NOTE,
+        "limit_notes": [],
         "elapsed_ms": 0,
     }
 
@@ -477,22 +487,39 @@ def find_cross_duplicates(targets=None, registry_path=None,
             meta["partial"] = True
             meta["cancelled"] = True
             break
+        lib_deadline = None
+        if max_ms > 0:
+            lib_deadline = time.perf_counter() + max_ms / 1000.0
+        read_limit = max_rows + 1 if max_rows > 0 else None
         try:
             rows, bad = LibraryDB.read_tracks_for_cross_dup(
-                entry["root"], with_stats=True)
+                entry["root"], with_stats=True, limit=read_limit)
         except sqlite3.Error as exc:
             errors.append({"root": entry["root"], "name": entry["name"],
                            "error": str(exc)})
             continue
         meta["skipped_bad_json"] += int(bad or 0)
+        if max_rows > 0 and len(rows) > max_rows:
+            rows = rows[:max_rows]
+            meta["partial"] = True
+            meta["limit_notes"].append(
+                f"{entry['name']} 曲目超过每库上限 {max_rows} 首，"
+                f"仅扫描前 {max_rows} 首")
         root = entry["root"]
         name = entry["name"]
         root_key = os.path.normcase(os.path.normpath(str(root)))
-        scanned_libs.append({"root": root, "name": name, "tracks": len(rows)})
-        for row in rows:
+        before_n = len(recs)
+        timed_out = False
+        if lib_deadline is not None and time.perf_counter() >= lib_deadline:
+            timed_out = True
+        for row in ([] if timed_out else rows):
             if cancel_check():
                 meta["partial"] = True
                 meta["cancelled"] = True
+                break
+            if (lib_deadline is not None
+                    and time.perf_counter() >= lib_deadline):
+                timed_out = True
                 break
             rel = str(row.get("rel_path") or "")
             if not rel:
@@ -520,7 +547,7 @@ def find_cross_duplicates(targets=None, registry_path=None,
                 mtime = 0.0
             stale = True
             try:
-                st = os.stat(Path(root) / rel)
+                st = os.stat(os.path.join(str(root), rel))
                 if (st.st_size == size
                         and abs(st.st_mtime - mtime) <= MTIME_TOL):
                     stale = False
@@ -559,11 +586,18 @@ def find_cross_duplicates(targets=None, registry_path=None,
             }
             rec["weak_key"] = _weak_key(rec)
             recs.append(rec)
+        scanned_libs.append({
+            "root": root, "name": name, "tracks": len(recs) - before_n})
+        if timed_out:
+            meta["partial"] = True
+            meta["limit_notes"].append(
+                f"{entry['name']} 达到每库耗时上限 {max_ms:g} ms，"
+                f"仅扫描前 {len(recs) - before_n} 首")
         if meta["cancelled"]:
             break
         if progress_cb is not None and total_libs:
             try:
-                progress_cb(idx_lib + 1, total_libs)
+                progress_cb("read", idx_lib + 1, total_libs)
             except Exception:
                 pass
 
@@ -588,6 +622,11 @@ def find_cross_duplicates(targets=None, registry_path=None,
                 buckets.setdefault(
                     (r["hash_algo"], r["content_hash"]), []).append(i)
         for idxs in buckets.values():
+            if meta["cancelled"] or cancel_check():
+                if not meta["cancelled"]:
+                    meta["partial"] = True
+                    meta["cancelled"] = True
+                break
             if len(idxs) < 2:
                 continue
             for a in range(len(idxs)):
@@ -686,7 +725,7 @@ def find_cross_duplicates(targets=None, registry_path=None,
                     if progress_cb is not None and total_pairs and (
                             k % 20 == 0 or k + 1 == total_pairs):
                         try:
-                            progress_cb(k + 1, total_pairs)
+                            progress_cb("fp", k + 1, total_pairs)
                         except Exception:
                             pass
 
@@ -700,6 +739,12 @@ def find_cross_duplicates(targets=None, registry_path=None,
                     wbuckets.setdefault(r["weak_key"], []).append(i)
             stop_weak = False
             for idxs in wbuckets.values():
+                if stop_weak:
+                    break
+                if cancel_check():
+                    meta["partial"] = True
+                    meta["cancelled"] = True
+                    break
                 if len(idxs) < 2:
                     continue
                 for a in range(len(idxs)):
@@ -708,6 +753,11 @@ def find_cross_duplicates(targets=None, registry_path=None,
                     i = idxs[a]
                     for b in range(a + 1, len(idxs)):
                         j = idxs[b]
+                        if cancel_check():
+                            meta["partial"] = True
+                            meta["cancelled"] = True
+                            stop_weak = True
+                            break
                         if recs[i]["root_key"] == recs[j]["root_key"]:
                             continue
                         if (abs(recs[i]["duration"]

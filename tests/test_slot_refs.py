@@ -27,6 +27,7 @@ LOCAL_FILES = {
                            '_AIWorker', '_AISignals',
                            '_CrossQueryWorker', '_CrossQuerySignals',
                            '_CrossDupWorker', '_CrossDupSignals',
+                           '_ProgressRelay',
                            '_EnumWorker', '_EnumSignals',
                            '_ManifestWorker', '_ManifestSignals',
                            '_VerifyWorker', '_VerifySignals'},

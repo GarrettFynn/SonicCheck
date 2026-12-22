@@ -826,11 +826,14 @@ class LibraryDB:
         return (out, bad) if with_stats else out
 
     @classmethod
-    def read_tracks_for_cross_dup(cls, root, with_stats: bool = False):
+    def read_tracks_for_cross_dup(cls, root, with_stats: bool = False,
+                                  limit=None):
         """只读读取跨库查重所需缓存列（不读 spectrum）。
 
         指纹 BLOB 转 bytes，metrics JSON 解析为 dict；坏 JSON 行跳过。
         库不存在返回空列表；损坏/打不开抛 sqlite3.Error。
+        limit 为正整数时在 SQL 层限制读取行数（防御超大库；由调用方决定
+        是否需要多读一行判断是否截断）。
         """
         db_file = Path(root) / DB_DIR_NAME / DB_FILE_NAME
         if not db_file.is_file():
@@ -840,11 +843,22 @@ class LibraryDB:
             " metrics, content_hash, hash_algo, hash_size, hash_mtime,"
             " fingerprint, fp_size, fp_mtime, fp_version"
             " FROM tracks ORDER BY rel_path")
+        args = []
+        if limit is not None:
+            try:
+                if isinstance(limit, bool):
+                    raise ValueError
+                lim = int(limit)
+            except (TypeError, ValueError):
+                lim = 0
+            if lim > 0:
+                sql += " LIMIT ?"
+                args.append(lim)
         conn = cls._connect_readonly(db_file)
         out = []
         bad = 0
         try:
-            for r in conn.execute(sql).fetchall():
+            for r in conn.execute(sql, args).fetchall():
                 d = dict(r)
                 try:
                     metrics = json.loads(d.get("metrics") or "{}")
