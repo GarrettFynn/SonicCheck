@@ -1,6 +1,6 @@
 # SonicCheck v2.4.0–v3.0.0 开发设计书（后续大版本路线）
 
-> **状态**：规划与设计稿（v2.4.0 已发布；**v2.5.1 补档版已发布（2026-12-22，代码同 v2.5.0，DEC-021/022）**；**v2.6.0 回执版已发布（2026-12-22，GitHub Release id `492579653`，tag `v2.6.0` → `0353919`；AtomGit 国内镜像 Release/附件已上架，DEC-023；落地事实见 [RECEIPTS.md](../design/RECEIPTS.md)）**；v3.0.0 及以后待拍板）。v2.5.0 已落地事实见 [CROSS_LIBRARY.md](../design/CROSS_LIBRARY.md)。
+> **状态**：规划与设计稿（v2.4.0 已发布；**v2.5.1 补档版已发布（2026-12-22，代码同 v2.5.0，DEC-021/022）**；**v2.6.0 回执版已发布（2026-12-22，GitHub Release id `492579653`，tag `v2.6.0` → `0353919`；AtomGit 国内镜像 Release/附件已上架，DEC-023；落地事实见 [RECEIPTS.md](../design/RECEIPTS.md)）**；**v3.0.0 开工准备完成（v3.0-0：D-13～D-18 按推荐 A 拍板，cryptography 许可证/打包评审通过，DEC-025，任务书 [TASK_批10_v3.0工作台版.md](TASK_批10_v3.0工作台版.md)；v3.0-1 待开工）**）。v2.5.0 已落地事实见 [CROSS_LIBRARY.md](../design/CROSS_LIBRARY.md)。
 > **修订**：v1.1（2026-12-21 审查后修订，见[设计审查与可行性评估](../reviews/v2.4-v3.0-design-review.md)）；2026-12-22 状态更新（v2.5.1 已发布，v2.5.0 无附件事故由 v2.5.1 补档；v2.6.0 已发布）。
 > **基线**：v2.6.0 已发布（2026-12-22，GitHub Release id `492579653`，tag `v2.6.0` → `0353919`，资产 `SonicCheck_v2.6.0_win64.zip` 170,615,223 bytes；`APP_VERSION=2.6.0`、`SCHEMA_VERSION=6`、`ENGINE_VERSION=1`）；以下 v3.0+ 为规划稿。
 > **配套文档**：[待拍板事项详解](DECISIONS_v2.4-v3.0.md)、[设计审查与可行性评估](../reviews/v2.4-v3.0-design-review.md)、[v2.3.0 交付评审与 v2.4.0 建议方案](../reviews/v2.3.0-review-and-v2.4-plan.xml)、[跨库查询与查重](../design/CROSS_LIBRARY.md)、[多曲库设计](../design/MULTI_LIBRARY.md)、[AI 辅助](../design/AI_ASSIST.md)、[数据模型](../design/DATA_MODEL.md)。
@@ -17,7 +17,7 @@
 | **v2.4.0** | 闭环版 | 把「发现」接到「决定」 | 驾驶舱下钻；AI 重复组建议可采纳/忽略/撤销；诚实空值与换机引导；查询范围文案 | M–L（4 批） | ✅ 已发布 v2.4.0（2026-12-21，含 v2.3.0 能力） |
 | **v2.5.0** | 跨库版 | 一次看多个库，只读跨库查与查重 | 跨库自然语言查询；跨库重复候选（分层证据）；逐库处置入口 | L（6 批） | ✅ 已发布 v2.5.1 补档版（2026-12-22；D-06～D-09 按 A，DEC-021；v2.5.0 GitHub 漏传附件留历史，v2.5.1 代码完全相同） |
 | **v2.6.0** | 回执版 | 每一次决定都有回执、可回看、可撤销 | 统一决策账本 `decision_log`（schema 6）；回执中心；批次/条目级撤销；回执导出 | L（5 批） | ✅ 已发布（D-10～D-12 已拍板 A，2026-12-22，DEC-023；GitHub Release id `492579653`，tag `v2.6.0` → `0353919`；AtomGit 镜像 Release/附件已上架） |
-| **v3.0.0** | 工作台版 | 可信、可携带的本地整理工作台 | 非模态工作台；便携凭据保险箱；AI Provider 能力与发送预览 | XL（6 批） | 远期方向（D-13～D-18） |
+| **v3.0.0** | 工作台版 | 可信、可携带的本地整理工作台 | 非模态工作台；便携凭据保险箱；AI Provider 能力与发送预览 | XL（6 批） | 🔨 开工准备完成（v3.0-0：D-13～D-18 按 A 拍板，DEC-025；任务书 TASK_批10；v3.0-1 待开工） |
 
 **版本依赖**：
 
@@ -715,7 +715,7 @@ CREATE INDEX IF NOT EXISTS idx_decisions_subject ON decision_log(subject);
 - 目标文件：`<active_config_dir>/credential_vault.json`（便携模式下即 `<曲库根>/.soniccheck/config/credential_vault.json`）。`ai_config.json` 结构与 DPAPI 行为保持兼容。
 - **便携文件清单（审查 R-16）**：`core/user_paths.py:27` 的 `_PORTABLE_FILES` 目前只有 `("ai_config.json", "libraries.json", "settings.ini")`；v3.0 必须加入 `"credential_vault.json"`（源不存在时跳过不报错；目标已存在时沿用 `enable_portable` 的「不覆盖」语义，UI 提示先确认/手动处理）。`disable_portable` 仍只删本机指针，保留 U 盘 vault。
 - 加密方案（推荐 D-13 选项 A）：
-  - KDF：`hashlib.scrypt`（stdlib；`n=32768, r=8, p=1, dklen=32`，随机 16B salt）；若环境不支持 scrypt（`ValueError`/`AttributeError`），提示并禁用保险箱（不降级明文）。
+  - KDF：`hashlib.scrypt`（stdlib；`n=32768, r=8, p=1, dklen=32`，随机 16B salt）；**必须显式传 `maxmem=64*1024*1024`**（Python 3.11/OpenSSL 默认 32 MiB 上限会被 `128*n*r=33,554,432` 触发 `ValueError: memory limit exceeded`，v3.0-0 实测）；若环境不支持 scrypt（`ValueError`/`AttributeError`），提示并禁用保险箱（不降级明文）。
   - 加密：AES-256-GCM（`cryptography` 库 `AESGCM`，随机 12B nonce；AAD 绑定 `"soniccheck-vault-v1"`）；密文/标签/base64 存 JSON。
   - 文件不存口令、不存派生密钥；口令只用于解出内存中的 API key；进程退出丢弃。
 - 流程：
@@ -724,7 +724,7 @@ CREATE INDEX IF NOT EXISTS idx_decisions_subject ON decision_log(subject);
   3. 口令错误：可重试 3 次或取消；不记录口令/密钥；不打印明文；失败按「未配置 AI」降级，其他功能照常。
   4. 保存新 key 且 vault 已启用：必须用会话口令（或重新输入口令）重加密 vault；没有口令时要求用户在设置中二选一（输入口令更新保险箱 / 明确确认关闭保险箱），不得留下过期 vault 导致下次解出旧 key。只有用户勾选「在本机记住」才写/刷新 DPAPI 密文字段。
   5. 关闭便携模式：只删本机指针，保留 U 盘配置与 vault（与现有语义一致）。
-- 依赖与降级：`cryptography` 作为可选/新增运行依赖按 D-13 拍板；**只在 `core/portable_vault.py` 的 encrypt/decrypt 函数内部惰性导入**，模块 import 与未安装环境必须可用；未安装时「保险箱」按钮禁用并说明「未安装加密组件，改用换机重填」，绝不退化为明文。`requirements-freeze.txt` 记录实际安装版本；v3.0-0 评估 Windows 打包体积/许可证。`core/portable_vault.py`（Qt-free）封装 `vault_status/encrypt_key/decrypt_key/change_password`，`core/ai_config.py` 只提供纯读/状态判定，`core/dpapi.py` 不变。
+- 依赖与降级：`cryptography` 作为可选/新增运行依赖按 D-13 拍板；**只在 `core/portable_vault.py` 的 encrypt/decrypt 函数内部惰性导入**，模块 import 与未安装环境必须可用；未安装时「保险箱」按钮禁用并说明「未安装加密组件，改用换机重填」，绝不退化为明文。`requirements-freeze.txt` 记录实际安装版本；v3.0-0 评估 Windows 打包体积/许可证（**已完成：cryptography 51.0.1、Apache-2.0 OR BSD-3-Clause、PyInstaller 未压缩增量约 10.11 MiB，见 TASK_批10 §七**）。`core/portable_vault.py`（Qt-free）封装 `vault_status/encrypt_key/decrypt_key/change_password`，`core/ai_config.py` 只提供纯读/状态判定，`core/dpapi.py` 不变。
 - 威胁边界（必须写入说明）：防 U 盘配置文件被随手读取；不防恶意软件/键盘记录/弱口令；忘记口令无法恢复（只能重填 API key 或重新设置）。
 
 #### 4.2.3 AI Provider 能力与发送预览
@@ -763,7 +763,7 @@ CREATE INDEX IF NOT EXISTS idx_decisions_subject ON decision_log(subject);
 
 | 批次 | 内容 | 交付物 |
 |---|---|---|
-| **v3.0-0** | 任务书与 D-13～D-18 拍板；依赖引入评审（cryptography 许可证/打包体积） | 任务书 |
+| **v3.0-0** | 任务书与 D-13～D-18 拍板；依赖引入评审（cryptography 许可证/打包体积） | ✅ 完成：D-13～D-18 按推荐 A（DEC-025）；cryptography 51.0.1（Apache-2.0 OR BSD-3-Clause）实测 PyInstaller 未压缩增量 10.11 MiB；任务书 TASK_批10 |
 | **v3.0-1** | 只读面板抽离（health / cross search / cross dup / receipts widget 化）+ 回归测试 | 独立 commit |
 | **v3.0-2** | `MainWindow.folder_changed` 信号 + `WorkbenchWindow` 壳 + 入口 + 控制器接线 + 巡检登记 + UI 测试 | 独立 commit |
 | **v3.0-3** | 便携凭据保险箱 core（惰性 cryptography）+ `_PORTABLE_FILES` 加入 vault + `ai_config.key_status`/控制器解锁/会话内存 key + 设置同步 + 测试（依赖拍板） | 独立 commit |
@@ -820,6 +820,6 @@ python dev/bench_cross.py            # v3.0 起；改动跨库查询/查重时
 - **D-03** 「采用 AI 重复组建议」的语义（设为保留项，不移动文件）；
 - **D-06 / D-07 / D-08** v2.5 跨库查询范围、跨库处置边界、证据门槛；
 - **D-10** v2.6 `decision_log`（schema 6）；
-- **D-13** v3.0 便携凭据加密是否引入 `cryptography`。
+- **D-13** v3.0 便携凭据加密是否引入 `cryptography`（已拍板 A，2026-12-22，DEC-025；v3.0-0 依赖评审通过）。
 
 其余决策可在对应版本开工前拍板，不阻塞当前 v2.4 设计。
