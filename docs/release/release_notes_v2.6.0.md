@@ -1,6 +1,6 @@
 # SonicCheck v2.6.0 发布说明（回执版）
 
-> 状态：**发版中（2026-12-22；本地打包与冒烟通过，推送 / tag / 发布进行中）**。
+> 状态：**已发布（2026-12-22，GitHub Release 主发布；AtomGit 国内镜像代码/标签已同步，Release 与附件已上架）**。
 > 本版主题：**「回执版」**——每一次决定都有回执、可回看、可撤销。
 > **不变量**：判定口径未变（`core/analyzer.py` 零改动，`ENGINE_VERSION` 仍为 1）；`tracks` / `journal` 表结构未变；
 > 一个曲库一个 `library.db`，绝不合并。**状态库 schema 升级为 6**（新增 `decision_log` 表），旧库首次打开自动迁移。
@@ -95,6 +95,7 @@
 - 状态库只读时仅支持只读查看，迁移/撤销/导出写入会失败并提示；
 - 回执导出为当前库往返读写，撞名自动 `(n)` 不覆盖；
 - 本地打包与冒烟（2026-12-22）已完成：PyInstaller 构建成功，FFmpeg 合成 12 秒 FLAC 冒烟退出码 0、CSV 一行正确；7z 压缩包 `7z t` 通过。
+- GitHub Release 与 AtomGit 国内镜像 Release 均已上架同名同 SHA256 附件：GitHub asset id `921147524`（state=uploaded，size/digest 一致）；AtomGit attach id `472883`（type=attach，size/digest 一致，直链 HTTP 200、Content-Length 170615223）；AtomGit 镜像 main `0353919`、tag `v2.6.0` → `0353919` 已核对。
 
 ## 📥 下载
 
