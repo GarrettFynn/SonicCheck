@@ -57,8 +57,10 @@ threads/   core/      models/        ← 调度 / 引擎 / 数据模型
 | `widgets/suggestion_review_dialog.py` | AI 重复组保留建议复核对话框（纯视图：7 列表、采用/忽略/撤销信号；不写库、不碰文件系统；v2.4） |
 | `widgets/cross_dup_dialog.py` | 跨库重复候选对话框（纯视图：7 列分组树、证据中文标签、弱同名默认隐藏且禁处置；只发扫描/取消/打开库/隔离信号；v2.5） |
 | `widgets/receipt_center_dialog.py` | 回执中心对话框（纯视图：批次主表 + 明细勾选、类型/时间/仅可撤销筛选；发 `undo_requested`/`export_requested`/`refresh_requested`；v2.6） |
+| `widgets/workbench_window.py` | 非模态工作台（v3.0：左健康卡 + 中四标签页 + 右侧可折叠快捷入口；纯视图只发信号，经控制器复用既有对话框与面板） |
+| `widgets/health_panel.py` / `cross_search_panel.py` / `cross_dup_panel.py` / `receipt_panel.py` | v3.0-1 抽离的四个只读纯视图面板（健康卡 / 跨库查歌 / 跨库查重 / 整理记录）；旧对话框为兼容薄包装 |
 
-### core/（40 个模块，不含 `__init__.py`）
+### core/（42 个模块，不含 `__init__.py`）
 
 | 分组 | 模块 | 职责 |
 |---|---|---|
@@ -73,11 +75,12 @@ threads/   core/      models/        ← 调度 / 引擎 / 数据模型
 | | `decisions` | 统一决策账本上层封装：记录/读取/effective override/标记决定批次（v2.6；Qt-free、不写 SQL） |
 | | `dupkeep_decisions` | 重复保留决策：建议 v2 校验、采用/忽略/撤销改成读 `decision_log`、兼容 v2 视图（v2.4/v2.6；Qt-free、不写 SQL） |
 | | `receipts` | 回执聚合（journal + decision_log）、批次/条目级撤销计划与执行、md/csv/html 导出（v2.6；Qt-free、不写 SQL） |
-| 多曲库 / 便携（v2.3.0 C） | `user_paths` | 配置目录解析、`SONICCHECK_CONFIG_DIR` 隔离、便携模式启用/关闭与指针 |
+| 多曲库 / 便携（v2.3.0 C） | `user_paths` | 配置目录解析、`SONICCHECK_CONFIG_DIR` 隔离、便携模式启用/关闭与指针（v3.0 `_PORTABLE_FILES` 增 `credential_vault.json`） |
+| | `portable_vault` | v3.0 便携凭据保险箱：惰性 `cryptography` AES-256-GCM + scrypt（显式 `maxmem=64MiB`）、JSON v1、`vault_status/encrypt_key/decrypt_key/change_password`；缺组件禁用不降级（见 [PORTABLE_VAULT.md](PORTABLE_VAULT.md)） |
 | | `library_registry` | `libraries.json` 多曲库注册表（原子写、坏 JSON 当空表） |
 | | `cockpit` | 健康卡聚合、跨库查歌、目标分类与跨库过滤（只读、离线/未扫描/损坏不抛错；v2.5 扩展） |
 | | `query_filters` | 自然语言查询过滤器纯函数（keyword/格式/阈值/limit；单库与跨库共用等价口径，v2.5） |
-| | `cross_dupes` | 跨库重复候选只读发现：hash/signature/fingerprint/weak_name 分层 + stale 校验（v2.5） |
+| | `cross_dupes` | 跨库重复候选只读发现：hash/signature/fingerprint/weak_name 分层 + stale 校验 + 每库限额/进度/取消（v2.5/v3.0-5） |
 | 去重 | `deduper` | 三路并查（标签 / 内容签名 / 声纹）、隔离区计划 |
 | | `fingerprint` | chromaprint 采集、分片倒排比对 |
 | 文件操作 | `renamer` | 改名计划（支持 `stem_fn`）+ 统一执行器 |
@@ -88,7 +91,7 @@ threads/   core/      models/        ← 调度 / 引擎 / 数据模型
 | | `unlock` / `qqmusic_key` | 格式解锁、QQ 密钥（DPAPI） |
 | AI | `ai_advisor` | 灰区预筛、指标行、六项能力的请求/解析（v2.3.0 E 新增三项） |
 | | `spectrum_png` | 频谱概要 PNG 渲染（纯标准库 zlib/struct，多模态裁决用，v2.3.0 E） |
-| | `ai_client` / `ai_budget` / `ai_config` / `dpapi` | 客户端、预算护栏（含图片 token）、配置、凭据加密 |
+| | `ai_client` / `ai_budget` / `ai_config` / `ai_providers` / `dpapi` | 客户端（provider-aware 鉴权）、预算护栏（含图片 token）、配置 v2/密钥状态、Provider 预设与能力（v3.0-4）、凭据加密 |
 | 导出 | `csv_exporter` / `html_report` / `change_report` | CSV、HTML 证据报告、批次变更报告（v2.6 计入 decision_log） |
 | 杂项 | `quality_marks` / `ffmpeg_locator` / `fsutil` / `update_check` | 质量标记文本、ffmpeg 定位、歌词伴随、更新检查 |
 
@@ -197,6 +200,20 @@ schema 5→6：open() → _upgrade_schema → backup(strict=True) → BEGIN IMME
 回执中心：ReceiptCenterDialog 纯视图 → on_receipts 预览确认 → execute_receipt_undo → 共享 helper 刷新
 ```
 
+### 工作台与便携凭据（v3.0.0，详见 [WORKBENCH.md](WORKBENCH.md) / [PORTABLE_VAULT.md](PORTABLE_VAULT.md)）
+
+```
+顶栏「工作台」→ FileOpsController.on_workbench → 非模态 WorkbenchWindow（已开则激活复用）
+  左 HealthPanel / 中 四标签（总览 · 跨库查歌 · 跨库查重 · 整理记录）/ 右可折叠快捷入口
+  只读刷新：collect_cockpit + 当前库 count_marks/count_ai_cache + list_receipt_batches（不新建库）
+  信号 → 控制器 _workbench_* → 既有服务（_apply_cockpit_request / _execute_cross_search /
+         _cockpit_ai_query / _begin_cross_dup_scan / _apply_receipt_undo / on_marks / on_ai("dupkeep")）
+MainWindow.set_folder 真正切库后 folder_changed.emit → _on_workbench_folder_changed 刷新
+便携凭据：enable_portable 复制 credential_vault.json（目标已存在不覆盖）
+  key_status()=="vault_locked" → VaultLockedBar 非阻塞提示 → on_unlock_ai_vault（最多 3 次口令）
+  → 会话内存 _vault_password/_vault_key；保存设置同步重加密或明确确认关闭；退出/关闭便携清空
+```
+
 ## 五、线程模型
 
 | 工作 | 在哪 | 取消方式 |
@@ -216,7 +233,7 @@ schema 5→6：open() → _upgrade_schema → backup(strict=True) → BEGIN IMME
 |---|---|---|
 | **QSettings**（Windows 注册表；便携模式为 `<曲库>/.soniccheck/config/settings.ini`） | 窗口几何、扫描参数、质量标记文本、最近文件夹、表格列宽 | `main_window.py` |
 | **`<曲库根>/.soniccheck/library.db`** | 分析缓存、变更日志、批次、标记、决策账本 `decision_log`、AI 结论缓存；同目录另有 `tag_backups/`（写标签备份）、`sentinel_snapshot.json`（新歌已见快照）、便携模式下的 `config/`（v2.3.0 C） | `core/library_db.py`、`core/tag_writer.py`、`core/sentinel.py`、`core/user_paths.py` |
-| **`~/.soniccheck/`** | AI 配置（key 走 DPAPI）、QQ 密钥库、崩溃日志、CLI 日志、多曲库注册表 `libraries.json`、便携指针 `portable_root.txt`、便携凭据提示指纹 `portable_key_notice.json`（v2.4；便携模式下 AI 配置/注册表/设置迁到 `<曲库>/.../config/`） | `core/ai_config.py`、`core/library_registry.py`、`core/user_paths.py` 等 |
+| **`~/.soniccheck/`** | AI 配置（key 走 DPAPI）、便携凭据保险箱 `credential_vault.json`（v3.0）、QQ 密钥库、崩溃日志、CLI 日志、多曲库注册表 `libraries.json`、便携指针 `portable_root.txt`、便携凭据提示指纹 `portable_key_notice.json`（v2.4；便携模式下 AI 配置/保险箱/注册表/设置迁到 `<曲库>/.../config/`） | `core/ai_config.py`、`core/portable_vault.py`、`core/library_registry.py`、`core/user_paths.py` 等 |
 
 曲库状态库与便携配置**随曲库走**（换盘符 / 换机器仍有效）；`~/.soniccheck/` 是本机全局。
 `SONICCHECK_CONFIG_DIR` 可整体替换本机配置目录（测试/巡检隔离）。
@@ -233,6 +250,7 @@ schema 5→6：open() → _upgrade_schema → backup(strict=True) → BEGIN IMME
 | 多曲库只读统计、不合并状态库；便携模式只写配置目录与指针，不动音频 | DEC-018、[MULTI_LIBRARY.md](MULTI_LIBRARY.md) |
 | v2.4 决策落点（历史）：`ai_cache(kind='dupkeep_decision')`、schema 5；采用 AI 保留建议只改保留项与待处理标记并协调 marks，不移动/删除/改名文件；决策路径不建文件备份 | DEC-019 |
 | v2.6 决策账本 `decision_log`（schema 6）：人工决定与文件操作统一回执；`decide`/纯决定撤销 `backup=False`；批次+条目级撤销按当前状态校验、冲突跳过；不连锁后续批次；不做多步任务单 | DEC-023、[RECEIPTS.md](RECEIPTS.md) |
+| v3.0 工作台非模态只读复用；便携凭据 scrypt+AES-GCM（`maxmem=64MiB`、惰性 `cryptography`、缺组件禁用不降级）；AI Provider/视觉能力与发送预览；跨库每库限额/进度/取消 | DEC-025、[WORKBENCH.md](WORKBENCH.md)、[PORTABLE_VAULT.md](PORTABLE_VAULT.md)、[CROSS_LIBRARY.md](CROSS_LIBRARY.md) |
 | journal 只追加，撤销写反向记录（撤销的撤销 = 重做） | 批 0 |
 | 缓存键绑 `ENGINE_VERSION` 与 `analyze_seconds`，参数变了必须重算 | 批 0 |
 | 路径一律存相对曲库根（tracks）/ 绝对（journal）；跨层传路径统一 `resolve()` | 批 0、P-021 |
@@ -250,6 +268,9 @@ schema 5→6：open() → _upgrade_schema → backup(strict=True) → BEGIN IMME
 | 新歌哨兵 | [SENTINEL.md](SENTINEL.md) |
 | DRM 合规识别 | [DRM_DETECT.md](DRM_DETECT.md) |
 | 多曲库 / 驾驶舱 / 便携模式 | [MULTI_LIBRARY.md](MULTI_LIBRARY.md) |
+| 工作台窗口（v3.0） | [WORKBENCH.md](WORKBENCH.md) |
+| 便携凭据保险箱（v3.0） | [PORTABLE_VAULT.md](PORTABLE_VAULT.md) |
+| 跨库查询 / 查重（v2.5 / v3.0-5 限额） | [CROSS_LIBRARY.md](CROSS_LIBRARY.md) |
 | 声纹 | [FINGERPRINT_CACHE.md](FINGERPRINT_CACHE.md) |
 | AI | [AI_ASSIST.md](AI_ASSIST.md) |
 | 表格 | `widgets/result_model.py`（Model/View）+ `dev/bench_table.py` 基准 |
@@ -258,9 +279,10 @@ schema 5→6：open() → _upgrade_schema → backup(strict=True) → BEGIN IMME
 ## 九、验证方式
 
 ```bash
-python tests/run_all.py              # 33 套件，必须全绿
-python dev/audit_slots_dynamic.py    # 57 个用户入口，必须无异常
-python tests/test_slot_refs.py       # 槽链静态审计（29 类 309 方法）
+python tests/run_all.py              # 38 套件，必须全绿
+python dev/audit_slots_dynamic.py    # 60 个用户入口，必须无异常
+python tests/test_slot_refs.py       # 槽链静态审计（31 类 362 方法）
+python dev/bench_cross.py            # 3×10k 跨库基准（报告 docs/reviews/bench_cross_v3.0-5.md）
 python dev/compare_new_vs_legacy.py  # 仅在动判定口径时（缺 samples/ 时自动合成样本）
 ```
 

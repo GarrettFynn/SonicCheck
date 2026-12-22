@@ -4,9 +4,11 @@
 > 跨库查歌，以及随 U 盘走的便携配置目录；全程不碰音频文件，状态库只读统计。
 > **v2.5.0 扩展**：驾驶舱新增「AI 语义筛选…」与「跨库查重…」入口，跨库查询过滤器/查重证据分层/
 > 逐库隔离详见 [CROSS_LIBRARY.md](CROSS_LIBRARY.md)；本文件保留多曲库/驾驶舱/便携模式基线事实。
+> **v3.0.0 扩展**：新增非模态工作台（[WORKBENCH.md](WORKBENCH.md)）；便携模式配置目录新增
+> `credential_vault.json`（口令保护 AI Key，[PORTABLE_VAULT.md](PORTABLE_VAULT.md)）。
 > 代码位置：`core/user_paths.py`、`core/library_registry.py`、`core/cockpit.py`、
-> `core/library_db.py`（只读方法）、`widgets/cockpit_dialog.py`、`main_window.py`、
-> `app_controllers.py`。
+> `core/library_db.py`（只读方法）、`core/portable_vault.py`、`widgets/workbench_window.py`、
+> `widgets/cockpit_dialog.py`、`main_window.py`、`app_controllers.py`。
 
 ## 一、目标与非目标
 
@@ -24,7 +26,7 @@
 - 不在注册表里复制健康数据（实时只读各库的状态库，避免过期）；
 - 不修改任何曲库的音频/状态库文件（只读连接；库不存在也不创建）；
 - 不碰判定口径（`core/analyzer.py` 零改动、`ENGINE_VERSION=1`）与 schema
-  （`SCHEMA_VERSION=5`，注册表是独立 JSON，不进 `library.db`）。
+  （v2.6 起 `SCHEMA_VERSION=6`，注册表/便携配置/保险箱均为独立 JSON，不进 `library.db`）。
 
 ## 二、配置目录与便携模式（`core/user_paths.py`）
 
@@ -35,7 +37,7 @@
 | `portable_config_dir(root)` | `<曲库根>/.soniccheck/config/`（内部也调用 `normalize_root`，见 P-028） |
 | `portable_root()` | 读本机指针 `~/.soniccheck/portable_root.txt`；校验曲库目录、`config/` 与 `portable.json` 均存在才生效，U 盘拔掉自动退回空串 |
 | `active_config_dir()` | 当前生效配置目录：便携目录优先，否则本机目录 |
-| `enable_portable(root)` | 启用便携：建 `<root>/.soniccheck/config/`；从当前生效目录复制 `ai_config.json` / `libraries.json` / `settings.ini`（目标已存在不覆盖）；写 `portable.json` marker，**最后**写本机指针（失败不留半启用状态） |
+| `enable_portable(root)` | 启用便携：建 `<root>/.soniccheck/config/`；从当前生效目录复制 `ai_config.json` / `libraries.json` / `settings.ini` / `credential_vault.json`（v3.0；源缺跳过、目标已存在不覆盖；U 盘已有保险箱时说明提示）；写 `portable.json` marker，**最后**写本机指针（失败不留半启用状态） |
 | `disable_portable()` | 关闭便携：只删本机指针，U 盘上的配置原样保留，可随时重开 |
 | `config_location_label()` | 界面展示的配置位置说明 |
 
@@ -45,7 +47,8 @@
 <曲库根>/.soniccheck/config/
 ├── portable.json     # marker：{"version": 1, "root": "<规范化的曲库根>"}
 ├── settings.ini      # QSettings（IniFormat）
-├── ai_config.json    # AI 配置（API key 仍走 DPAPI 加密）
+├── ai_config.json    # AI 配置（API key 仍走 DPAPI；可附加密钥/能力字段）
+├── credential_vault.json  # v3.0 便携凭据保险箱（可选口令加密 AI Key；不存明文）
 └── libraries.json    # 多曲库注册表
 ```
 
@@ -116,7 +119,8 @@
 
 ### 主窗口与控制器
 
-- `main_window.py`：顶栏「曲库驾驶舱」按钮（设置旁）→ `on_cockpit`；
+- `main_window.py`：顶栏「工作台」按钮 → `on_workbench`（v3.0 非模态工作台，见 [WORKBENCH.md](WORKBENCH.md)）、
+  「曲库驾驶舱」按钮 → `on_cockpit`；`folder_changed = pyqtSignal(str)` 在 `set_folder` 真正切库完成后 emit；
   `_initial_settings` / `apply_portable_mode` 见第二节；
 - `app_controllers.ScanController.on_scan_finished`：扫描成功且 `db` 可用且当前有文件夹时
   自动 `register_library`（失败静默，不挡扫描）；
@@ -160,6 +164,7 @@
 | 驾驶舱下钻时正在扫描（v2.4） | 拒绝并提示先停止扫描，不切库、不打开对话框 |
 | 查歌命中离线/未扫描库（v2.4） | 拒绝下钻并说明原因，不自动创建状态库、不自动扫描 |
 | 便携配置换机后 key 解不开（v2.4） | 首次非阻塞提示条 + 「去填写」；同指纹本机只自动提示一次，日志不含 key/密文 |
+| 便携模式配置了保险箱且本机无可用 key（v3.0） | `key_status()=="vault_locked"` → `VaultLockedBar` 非阻塞提示；点「解锁」最多 3 次口令，成功后仅会话内存持有；未装 `cryptography` 时按钮禁用并提示「未安装加密组件，改用换机重填」；详见 [PORTABLE_VAULT.md](PORTABLE_VAULT.md) |
 | 跨库 AI 语义筛选无在线库 / 未配置 / 缓存命中（v2.5） | 无在线库不调 AI；未配置给提示；缓存命中不重新请求 AI，直接本地过滤；详见 `CROSS_LIBRARY.md` |
 | 跨库查重弱/stale/越界/不可写/扫描中/安全模式（v2.5） | 全部拒绝且不改文件；弱同名默认隐藏且禁处置；详见 `CROSS_LIBRARY.md` |
 

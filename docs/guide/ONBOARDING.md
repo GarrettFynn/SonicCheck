@@ -52,7 +52,7 @@ python dev/audit_slots_dynamic.py
 
 来自根 `AGENTS.md`，违反即回退：
 
-1. **提交前 `python tests/run_all.py` 全绿**（当前 27 个套件）。
+1. **提交前 `python tests/run_all.py` 全绿**（当前 38 个套件）。
 2. **触碰 `core/analyzer.py` 判定口径**（假无损三规则 / 六维评分公式）必须附
    `dev/compare_new_vs_legacy.py` 全字段比对 **diff=0**。口径冻结，只增不改
    （DEC-001）。改口径还要递增 `core/analyzer.py` 的 `ENGINE_VERSION`
@@ -81,10 +81,10 @@ main_window.py         主窗口：布局、信号接线、状态记忆、转发
 app_controllers.py     业务控制器（最厚的一层）：
                        ScanController   扫描链 + 标记刷新
                        FileOpsController 文件操作链 + 撤销/报告 + 待处理队列 + AI
-core/                  35 个模块，Qt-free
+core/                  42 个模块，Qt-free
   analyzer.py            判定引擎（口径冻结区）+ ENGINE_VERSION
   scanner.py             递归枚举（含 .m4p；排除 _待清除 / _安全输出 / .soniccheck）
-  library_db.py          SQLite 状态库：tracks/journal/batches/marks/ai_cache（含只读健康/查歌）
+  library_db.py          SQLite 状态库：tracks/journal/batches/marks/ai_cache/decision_log（含只读健康/查歌/跨库查重读取）
   incremental.py         增量判定（size+mtime → quick_hash 二次确认）
   journal.py             append-only 记账 + 按批次撤销
   marks.py               六类标记生成 + 决策记忆
@@ -95,14 +95,18 @@ core/                  35 个模块，Qt-free
   organizer.py           目录归整 + m3u8 歌单导出
   sentinel.py            新歌哨兵（只读增量检测 + 快照 + 新歌标记）
   drm.py                 DRM 合规识别（只鉴定不解锁）
-  user_paths.py          配置目录 / 便携模式（指针、复制配置、失效回退）
+  user_paths.py          配置目录 / 便携模式（指针、复制配置含 credential_vault.json、失效回退）
+  portable_vault.py      v3.0 便携凭据保险箱（惰性 cryptography；scrypt + AES-256-GCM；缺组件禁用不降级）
   library_registry.py    多曲库注册表 libraries.json
-  cockpit.py             多曲库健康卡聚合 + 跨库查歌
+  cockpit.py             多曲库健康卡聚合 + 跨库查歌（v3.0-5 流式/每库限额/进度/取消）
+  cross_dupes.py         v2.5/v3.0-5 跨库重复候选只读发现（hash/signature/fp/weak_name + 限额/进度/取消）
+  receipts.py            v2.6 回执聚合/撤销/导出
   dupkeep_decisions.py   重复保留决策：建议 v2 校验/采用忽略撤销/复核行（v2.4，Qt-free，不写 SQL）
   ai_advisor.py          灰区预筛 + 六项能力的请求/解析
+  ai_providers.py        v3.0 Provider 预设/能力字段/is_ready
   spectrum_png.py        频谱概要 PNG 渲染（纯标准库，多模态裁决用）
-  ai_client.py           OpenAI 兼容客户端（标准库 urllib）
-  ai_budget.py           token 估算（含图片）+ 预算护栏
+  ai_client.py           OpenAI 兼容客户端（标准库 urllib；provider-aware 鉴权）
+  ai_budget.py           token 估算（含图片）+ 预算护栏 + 发送预览
   ai_config.py / dpapi.py 配置与凭据加密
   change_report.py       批次变更报告（MD/CSV/HTML）
   其余：playlist / unlock / qqmusic_key / tag_renamer / html_report /
@@ -111,10 +115,12 @@ core/                  35 个模块，Qt-free
 models/result_item.py  ResultItem（分析结果 + 缓存键字段；含 STATUS_DRM）
 threads/               scan_worker.py（QRunnable，命中缓存零 ffmpeg）
                        scan_manager.py（QThreadPool 调度 + 协作式取消）
-widgets/               21 个组件（+ __init__.py）：result_table / result_model（Model/View）、
-                       cockpit_dialog、suggestion_review_dialog（v2.4）、tag_write_dialog、organize_dialog、marks_dialog、
+widgets/               28 个组件（+ __init__.py）：result_table / result_model（Model/View）、
+                       cockpit_dialog、workbench_window（v3.0 非模态工作台）、health_panel / cross_search_panel /
+                       cross_dup_panel / receipt_panel（v3.0-1 只读面板）、cross_dup_dialog、receipt_center_dialog、
+                       suggestion_review_dialog（v2.4）、tag_write_dialog、organize_dialog、marks_dialog、
                        settings_dialog、rename_dialog、compare_dialog 等
-tests/                 28 套件（test_*.py，自动发现）
+tests/                 38 套件（test_*.py，自动发现）
 dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现，供口径比对）
 ```
 
@@ -128,7 +134,8 @@ dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现�
         └─ 未命中 → analyze_file → on_file_done → 写回 tracks
 扫描结束 → refresh_marks（文件级标记，O(n)）→ 登记多曲库注册表
 整理 ▾ → 写回标签 / 归整目录 / 导出 m3u8 / 新歌哨兵（立即检查或 5 分钟轮询）
-顶栏「曲库驾驶舱」→ 多盘健康卡 / 跨库查歌 / 便携模式开关
+顶栏「工作台」→ 非模态工作台（健康卡 / 跨库查歌 / 跨库查重 / 整理记录 + 右侧快捷入口，v3.0）
+顶栏「曲库驾驶舱」→ 多盘健康卡 / 跨库查歌 / 便携模式开关（含便携凭据保险箱解锁，v3.0）
 打开「待处理队列」→ 顺带算重复组 → 人工处置 → 决定落库 / 移入隔离区（journal）
 ```
 

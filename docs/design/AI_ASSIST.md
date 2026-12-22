@@ -210,14 +210,29 @@
 - 加密失败（DPAPI 不可用）→ `encrypt()` 返回 `None` → `save()` **不写 key 字段**
   并在返回说明里讲清楚，**绝不退化成明文**；
 - 解密失败（换机器 / 换用户 / 损坏）→ 按「未配置」处理；
-- `AIConfig.ready` = 已启用 + 有 key + 有 base_url。
-- **v2.4.0 凭据诊断**：`key_status(cfg_or_path=None)` 返回四态
-  `no_portable`（未启用便携）/`missing`（未填）/`ok`/`undecryptable`（便携换机解不开）；
+- `AIConfig.ready` 为 provider-aware（v3.0-4 起惰性委托 `core.ai_providers.is_ready`：OpenAI 兼容需 enabled+base_url+key；Ollama 只需 enabled+base_url）。
+- **v2.4.0 凭据诊断**：`key_status(cfg_or_path=None)` 五态
+  `no_portable`（未启用便携）/`missing`（未填）/`ok`/`undecryptable`（便携换机解不开）/`vault_locked`
+  （v3.0：同目录有 `credential_vault.json` 且 DPAPI 无可用 key；先判原始 `dpapi:` 前缀，旧明文不误判）；
   `key_fingerprint(path=None)` 为 `blake2b(portable_root()+"\n"+raw_encrypted, digest_size=8).hexdigest()`。
   主窗口 `MainWindow._check_portable_ai_key()` 对 `undecryptable` 显示非阻塞提示条
   「便携凭据在本机解不开，去填写」；按指纹记录在 `base_config_dir()/portable_key_notice.json`
   （保留最近 20 个），**同一配置指纹在每台机器只自动提示一次**；换机状态文件为空会重新提示；
   日志只记状态结论与指纹摘要，绝不输出 key/密文。
+- **v3.0 配置 v2 / Provider / 保险箱**：
+  - `CONFIG_VERSION=2`：新增 `provider_type`（`openai_compatible` / `ollama`，默认前者）与
+    `capabilities={"vision": True}`；旧配置无版本/无字段按 v1 兼容加载，保存时回写 `config_version=2`；
+    `core/ai_providers.py` 提供 `provider_choices` / `normalize_provider_type` / `profile_from_config` /
+    `supports_vision` / `is_ready`（OpenAI 兼容需 enabled+base_url+key；Ollama 只需 enabled+base_url）；
+  - `AIConfig.ready` 惰性委托 `ai_providers.is_ready`；`core/ai_client.chat` provider-aware：
+    OpenAI 兼容空 key 请求前报「请先填写 API Key」，Ollama 空 key 可用且**绝不发送 `Authorization`**，仍只允许 http/https；
+  - **发送预览**：`core/ai_budget.describe_payload(messages)` / `describe_payload_text(...)` 只输出文本条数、
+    图片数、估算 token、是否含文件名/标签，不序列化 `cfg`/`Authorization`；全部 7 个 AI 确认框统一附
+    「将发送：…；不会发送：音频文件、本机绝对路径、API Key」，多模态如实写「频谱 PNG N 张」；
+  - `vision=false` 时 `ResultTable` 多模态入口置灰并写 tooltip，控制器 `verdict_image` / `_ai_multimodal` 也拒绝；
+  - 便携凭据保险箱（口令 + scrypt + AES-256-GCM）与解锁流程见 [PORTABLE_VAULT.md](PORTABLE_VAULT.md)；
+- **v3.0 发送边界（D-15）**：跨库/语义查询仍只发送查询句 + 字段说明与输出 schema，过滤在本地对只读 DB 执行；
+  其他 AI 能力仍按既有边界（指标行/统计摘要/频谱 PNG），不虚假承诺匿名化。
 
 协议：只做 OpenAI 兼容 `POST {base_url}/chat/completions`（`core/ai_client.chat`），
 只用标准库 `urllib`——不引入 requests/httpx，打包体积与依赖面都不动。
@@ -289,8 +304,10 @@ python tests/test_dupkeep_decisions.py # 74 项：决策核心、账本单事务
 python tests/test_receipts.py      # 63 项：回执聚合含 decision_log、AI 采用/撤销经回执（v2.6）
 python tests/test_cross_query.py   # 48 项：v2.5 过滤器等价/只读查询接口/跨库 AI 语义筛选 worker
 python tests/test_cross_ui.py      # 43 项：v2.5 驾驶舱 AI 语义筛选确认/缓存/结果展示 + 跨库查重逐库隔离
-python tests/run_all.py            # 33 套件
-python dev/audit_slots_dynamic.py  # 57 入口（含 6 个 AI 入口、回执中心、跨库查重与便携凭据检查，已屏蔽真实配置）
+python tests/test_ai_provider.py   # 37 项：v3.0 Provider 预设/鉴权/vision/发送预览/旧配置兼容
+python tests/test_portable_vault.py # 54 项：v3.0 保险箱与解锁/设置同步
+python tests/run_all.py            # 38 套件
+python dev/audit_slots_dynamic.py  # 60 入口（含 AI 入口、回执中心、跨库查重、工作台与便携凭据检查，已屏蔽真实配置与请求）
 ```
 
 端到端（需 mock `app_controllers.chat`）：构造含明确样本与灰区样本的

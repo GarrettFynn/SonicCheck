@@ -30,7 +30,8 @@
 <曲库根>/.soniccheck/config/                          # 便携模式配置（v2.3.0 C）
 ├── portable.json                                  # 便携 marker（version/root）
 ├── settings.ini                                   # QSettings（IniFormat）
-├── ai_config.json                                 # AI 配置（key 仍走 DPAPI）
+├── ai_config.json                                 # AI 配置（key 仍走 DPAPI；config_version=2）
+├── credential_vault.json                          # v3.0 便携凭据保险箱（可选口令加密 AI Key，JSON v1）
 └── libraries.json                                 # 多曲库注册表（独立 JSON，不进 library.db）
 
 ~/.soniccheck/ai_config.json                         # 本机 AI 配置（非便携时生效）
@@ -39,8 +40,9 @@
 ~/.soniccheck/settings.ini                           # 便携时的 QSettings 目标（非便携走注册表）
 ```
 
-> 多曲库注册表与便携配置目录见 [MULTI_LIBRARY.md](MULTI_LIBRARY.md)；它们是独立 JSON/INI 文件，不占状态库表。
-> 当前 `SCHEMA_VERSION = 6`（v2.6.0 新增 `decision_log` 决策账本；详见 [RECEIPTS.md](RECEIPTS.md)）。
+> 多曲库注册表与便携配置目录见 [MULTI_LIBRARY.md](MULTI_LIBRARY.md)；保险箱 JSON 见 [PORTABLE_VAULT.md](PORTABLE_VAULT.md)；
+> 它们是独立 JSON/INI 文件，不占状态库表。
+> 当前 `SCHEMA_VERSION = 6`（v2.6.0 新增 `decision_log` 决策账本；v3.0.0 不升 schema，详见 [RECEIPTS.md](RECEIPTS.md)）。
 
 - **WAL + `synchronous=NORMAL`**：扫描时逐条 upsert 也要够快；崩溃最多丢最后几条
   缓存记录（可重算），不影响判定口径。
