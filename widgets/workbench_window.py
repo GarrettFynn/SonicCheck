@@ -1,30 +1,31 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""SonicCheck 工作台窗口（v3.0.0 批 10，v3.0-2）
+"""SonicCheck 工作台（v3.0.0 批 10，v3.0-2；P2b-2 起可嵌入主壳）
 
-非模态主窗口，只承载只读面板与快捷入口：
+非模态只读页面，只承载只读面板与快捷入口：
 - 左侧 HealthPanel：曲库健康卡 / 下钻动作（复用 v3.0-1 面板）；
 - 中间 QTabWidget：总览 / 跨库查歌 / 跨库查重 / 整理记录；
 - 右侧可折叠快捷入口：待处理队列 / AI 建议复核（仍由控制器打开既有
-  MarksDialog / SuggestionReviewDialog，本窗口不重写其交互）。
+  MarksDialog / SuggestionReviewDialog，本页面不重写其交互）。
 
-本窗口不访问文件系统、不写状态库；所有动作通过信号交回控制器。
+P2b-2 单壳：父窗口提供 `mount_workbench` 时自动嵌入主壳工作台页；
+无此父对象时仍可作为独立顶层 QWidget 使用（兼容旧测试与截图脚本）。
+本页面不访问文件系统、不写状态库；所有动作通过信号交回控制器。
 """
 
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QMainWindow,
-                             QPushButton, QSplitter, QTabWidget, QVBoxLayout,
-                             QWidget)
+from PyQt6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton,
+                             QSplitter, QTabWidget, QVBoxLayout, QWidget)
 
 from widgets.cross_dup_panel import CrossDupPanel
 from widgets.cross_search_panel import CrossSearchPanel
 from widgets.health_panel import HealthPanel
 from widgets.receipt_panel import ReceiptPanel
-from widgets.theme import SPACE_MD, SPACE_SM, SPACE_XS, icon
+from widgets.theme import SPACE_MD, SPACE_SM, icon
 
 
-class WorkbenchWindow(QMainWindow):
-    """跨库工作台：四个只读面板 + 待处理/AI 建议快捷入口（非模态）。"""
+class WorkbenchWindow(QWidget):
+    """跨库工作台：四个只读面板 + 待处理/AI 建议快捷入口（可嵌入主壳）。"""
 
     refresh_requested = pyqtSignal()
     open_root_requested = pyqtSignal(str)
@@ -46,24 +47,33 @@ class WorkbenchWindow(QMainWindow):
     closed = pyqtSignal()
 
     def __init__(self, parent=None):
-        super().__init__(parent, Qt.WindowType.Window)
+        super().__init__(parent)
+        self.setObjectName("WorkbenchWindow")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setWindowTitle("SonicCheck 工作台 — 跨库总览 / 查歌 / 查重 / 整理记录")
-        self.resize(1320, 820)
-        self.setMinimumSize(1040, 640)
         self._current_root = ""
         self._right_collapsed = False
+        self._embedded = False
+        self._shell_host = None
         self._build_ui()
         self._connect_signals()
+        mount = getattr(parent, "mount_workbench", None)
+        if callable(mount):
+            self._shell_host = parent
+            self._embedded = True
+            mount(self)
+        else:
+            self.resize(1320, 820)
+            self.setMinimumSize(1040, 640)
 
     # ---------------- UI ----------------
     def _build_ui(self) -> None:
-        central = QWidget(self)
-        root = QVBoxLayout(central)
+        root = QVBoxLayout(self)
         root.setContentsMargins(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD)
         root.setSpacing(SPACE_SM)
 
         # 顶部条：当前曲库 + 刷新 + 侧栏开关
-        header = QFrame(central)
+        header = QFrame(self)
         hlay = QHBoxLayout(header)
         hlay.setContentsMargins(0, 0, 0, 0)
         hlay.setSpacing(SPACE_SM)
@@ -84,7 +94,7 @@ class WorkbenchWindow(QMainWindow):
         root.addWidget(header)
 
         # 三栏：左健康卡 / 中标签页 / 右快捷入口
-        self.splitter = QSplitter(Qt.Orientation.Horizontal, central)
+        self.splitter = QSplitter(Qt.Orientation.Horizontal, self)
         self.splitter.setChildrenCollapsible(False)
 
         left = QWidget(self.splitter)
@@ -145,8 +155,6 @@ class WorkbenchWindow(QMainWindow):
         self.splitter.setStretchFactor(2, 0)
         self.splitter.setSizes([560, 620, 230])
         root.addWidget(self.splitter, 1)
-
-        self.setCentralWidget(central)
 
     def _build_overview_tab(self) -> QWidget:
         tab = QWidget(self)
@@ -283,6 +291,13 @@ class WorkbenchWindow(QMainWindow):
         self.receipt_panel.set_batches(batches)
 
     # ---------------- Qt 事件 ----------------
+    def show(self) -> None:
+        """控制器调用 show() 打开工作台时，先切换到主壳的工作台页。"""
+        activator = getattr(self._shell_host, "activate_workbench_page", None)
+        if callable(activator):
+            activator()
+        super().show()
+
     def showEvent(self, event) -> None:
         """显示时兜底刷新：即使错过 folder_changed 也重读面板数据。"""
         super().showEvent(event)

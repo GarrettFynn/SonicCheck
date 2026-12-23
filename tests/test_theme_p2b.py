@@ -103,13 +103,14 @@ def test_window(app: QApplication) -> MainWindow:
     _pump(app, 3)
     reg = win.action_registry
     ids = [a.id for a in reg.all()]
-    expected = ["select_folder", "start_scan", "stop_scan", "export_report",
-                "open_pending", "focus_search", "toggle_log",
-                "open_workbench", "open_settings", "open_guide",
-                "open_command_palette"]
+    expected = ["nav_scan", "nav_overview", "nav_search", "nav_dupes",
+                "nav_receipts", "select_folder", "start_scan", "stop_scan",
+                "export_report", "open_pending", "focus_search",
+                "toggle_log", "open_workbench", "open_settings",
+                "open_guide", "open_command_palette"]
     check("动作 ID 完整注册", ids == expected, str(ids))
-    check("面板可见 10 个核心动作（不含面板自身）",
-          len(reg.palette_actions()) == 10
+    check("面板可见 15 个核心动作（不含面板自身）",
+          len(reg.palette_actions()) == 15
           and reg.get("open_command_palette").show_in_palette is False)
     check("核心动作全部绑定快捷键",
           all(a.shortcut for a in reg.palette_actions())
@@ -197,8 +198,8 @@ def test_palette(app: QApplication, win: MainWindow) -> None:
           and palette.windowModality() == Qt.WindowModality.WindowModal)
     check("打开时聚焦搜索框",
           QApplication.focusWidget() is palette.edit_search)
-    check("默认列出分组后的 10 个动作",
-          palette.list.count() == 10
+    check("默认列出分组后的 15 个动作",
+          palette.list.count() == 15
           and palette.list.currentRow() == 0)
     acts = [palette.list.item(i).data(ROLE_ACTION)
             for i in range(palette.list.count())]
@@ -206,8 +207,8 @@ def test_palette(app: QApplication, win: MainWindow) -> None:
     for a in acts:
         if not sections or sections[-1] != a.section:
             sections.append(a.section)
-    check("分组顺序稳定（文件→扫描→结果→视图→帮助）",
-          sections == ["文件", "扫描", "结果", "视图", "帮助"],
+    check("分组顺序稳定（页面→文件→扫描→结果→视图→帮助）",
+          sections == ["页面", "文件", "扫描", "结果", "视图", "帮助"],
           str(sections))
 
     # 过滤 + Enter 执行
@@ -248,7 +249,7 @@ def test_palette(app: QApplication, win: MainWindow) -> None:
     palette.edit_search.setText("扫描")
     _pump(app, 2)
     check("过滤到扫描相关动作",
-          palette.list.count() == 2
+          palette.list.count() == 3
           and palette.list.currentRow() == 0)
     QTest.keyClick(palette.edit_search, Qt.Key.Key_Down)
     _pump(app, 1)

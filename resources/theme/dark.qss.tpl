@@ -1172,3 +1172,71 @@ QDialog#CommandPalette {
     color: $text_muted;
     font-size: $font_size_small;
 }
+
+/* --- P2b-2 单壳：左导航 / 工作台嵌入页 / 顶栏曲库切换器 --- */
+#NavRail {
+    background-color: $bg_sidebar;
+    border-right: 1px solid $line_divider;
+}
+#NavRail QLabel[class="NavSection"] {
+    color: $text_muted;
+    font-size: $font_size_small;
+    font-weight: $font_weight_semibold;
+    padding: $space_1 2px;
+}
+#NavRail QLabel[class="NavFootnote"] {
+    color: $text_muted;
+    font-size: $font_size_small;
+    padding: 2px;
+}
+QPushButton[class="navItem"] {
+    background-color: transparent;
+    color: $text_secondary;
+    border: 1px solid transparent;
+    border-radius: $radius_control;
+    padding: 7px $space_2;
+    text-align: left;
+    font-size: $font_size_secondary;
+}
+QPushButton[class="navItem"]:hover {
+    background-color: $bg_hover;
+    border-color: transparent;
+    color: $text_primary;
+}
+QPushButton[class="navItem"]:checked {
+    background-color: $accent_soft;
+    border-color: $accent_border;
+    color: $text_primary;
+}
+QPushButton[class="navItem"]:checked:hover {
+    background-color: $accent_soft;
+    border-color: $accent_border;
+}
+QPushButton[class="navItem"]:focus {
+    border-color: $accent_start;
+}
+
+QToolButton[class="librarySwitcher"] {
+    background-color: $bg_inset;
+    color: $text_secondary;
+    border: 1px solid $line_border;
+    border-radius: $radius_control;
+    padding: 5px $space_3;
+    font-size: $font_size_secondary;
+    text-align: left;
+}
+QToolButton[class="librarySwitcher"]:hover {
+    background-color: $bg_hover;
+    border-color: $line_border_strong;
+    color: $text_primary;
+}
+QToolButton[class="librarySwitcher"]:focus {
+    border-color: $accent_start;
+}
+
+#WorkbenchPage {
+    background-color: $bg_base;
+}
+#WorkbenchWindow {
+    background-color: $bg_base;
+}

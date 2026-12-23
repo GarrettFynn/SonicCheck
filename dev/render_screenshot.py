@@ -8,8 +8,10 @@
   p0_state_empty_1440x900.png        空态（未选文件夹，Inspector 空态）
   p0_state_loading_1440x900.png      加载态（扫描中：已完成/分析中/等待/DRM）
   p0_state_error_1440x900.png        错误态（损坏文件分析失败）
-  p0_workbench_1440x900.png          工作台窗口（卡片化只读面板）
+  p0_workbench_1440x900.png          工作台窗口（卡片化只读面板，独立兼容模式）
   p2b_command_palette.png            命令面板（P2b-1，分组动作 + 快捷键）
+  p2b2_workbench_shell_1440x900.png  单壳工作台页 1440x900（P2b-2 左导航嵌入）
+  p2b2_workbench_shell_1280x800.png  单壳工作台页 1280x800
 
 仓库不含 samples/ 时，用内置 ffmpeg 在临时目录合成 6 个样本：
 真无损 / 有损转码（假无损）/ 疑似升频 / 损坏文件 / DRM 保护 / 假无损（24bit 低 DR）。
@@ -177,6 +179,33 @@ def _render_palette(app: QApplication, out_dir: Path) -> None:
     _pump(app, 2, 0.03)
 
 
+def _render_workbench_shell(app: QApplication, out_dir: Path,
+                            folder: Path) -> None:
+    """P2b-2：单壳内打开工作台页（左导航 + 顶栏曲库切换器）。"""
+    import core.cockpit as cockpit
+    win = _fresh_window(app)
+    win.set_folder(str(folder))
+    # 渲染夹具：隔离本机登记过的曲库，健康卡只展示当前样本曲库
+    orig_list = cockpit.list_libraries
+    cockpit.list_libraries = lambda *_a, **_k: []
+    try:
+        win.on_workbench()
+        _pump(app, 3, 0.08)
+    finally:
+        cockpit.list_libraries = orig_list
+    wb = win.ops._workbench
+    if wb is not None:
+        wb.set_current_library(str(folder))
+        wb.set_summary("曲库健康卡：待处理 3 项，假无损 2 首", 3, 5, False)
+    _pump(app, 3, 0.08)
+    _save(win, out_dir / "p2b2_workbench_shell_1440x900.png")
+    win.resize(1280, 800)
+    _pump(app, 5, 0.1)
+    _save(win, out_dir / "p2b2_workbench_shell_1280x800.png")
+    win.close()
+    _pump(app, 2, 0.03)
+
+
 def main() -> int:
     QApplication.setApplicationName(APP_NAME)
     QApplication.setOrganizationName(ORG_NAME)
@@ -265,6 +294,8 @@ def main() -> int:
         _render_workbench(app, out_dir)
         # 6) 命令面板（P2b-1）
         _render_palette(app, out_dir)
+        # 7) 单壳工作台页（P2b-2）
+        _render_workbench_shell(app, out_dir, sample_dir)
     finally:
         QSettings().clear()
         if tmp_samples is not None:

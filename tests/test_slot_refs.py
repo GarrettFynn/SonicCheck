@@ -65,6 +65,8 @@ LOCAL_FILES = {
     'widgets/action_registry.py': {'ActionRegistry', 'ActionSpec'},
     'widgets/command_palette.py': {'CommandPalette',
                                    'CommandPaletteDelegate'},
+    # P2b-2 单壳左导航
+    'widgets/nav_rail.py': {'NavRail'},
 }
 
 # 实例属性 → 本地类名（MainWindow/控制器里持有的组件）
@@ -83,6 +85,7 @@ INSTANCE_CLASS = {
     '_workbench': 'WorkbenchWindow',
     'action_registry': 'ActionRegistry',
     'command_palette': 'CommandPalette',
+    'nav_rail': 'NavRail',
 }
 
 

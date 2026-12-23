@@ -13,8 +13,9 @@ from PyQt6.QtGui import (QCloseEvent, QDragEnterEvent, QDropEvent, QIcon,
                          QKeySequence, QShortcut)
 from PyQt6.QtWidgets import (QCheckBox, QDialog, QFileDialog, QFrame,
                              QHBoxLayout, QInputDialog,
-                             QLabel, QMainWindow, QMessageBox, QProgressDialog,
-                             QPushButton, QVBoxLayout, QWidget)
+                             QLabel, QMainWindow, QMenu, QMessageBox,
+                             QProgressDialog, QPushButton, QStackedWidget,
+                             QToolButton, QVBoxLayout, QWidget)
 
 from core.ai_config import (key_fingerprint, key_status,
                             load as load_ai)
@@ -50,6 +51,7 @@ from widgets.guide_dialog import GuideDialog
 from widgets.inspector_panel import InspectorPanel
 from widgets.left_panel import LeftPanel
 from widgets.log_panel import LogPanel
+from widgets.nav_rail import NavRail
 from widgets.playlist_dialog import PlaylistDialog
 from widgets.progress_bar import ProgressWidget
 from widgets.rename_dialog import RenameDialog
@@ -67,6 +69,8 @@ ORG_NAME = "SonicCheck"
 
 DEFAULT_W, DEFAULT_H = 1200, 800
 MIN_W, MIN_H = 900, 600
+# P2b-2 单壳：工作台标签页顺序与左导航 key 一一对应
+NAV_WORKBENCH_KEYS = ("overview", "search", "dupes", "receipts")
 
 
 def resource_path(rel: str) -> str:
@@ -183,25 +187,46 @@ class MainWindow(QMainWindow):
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(0)
 
-        self.left_panel = LeftPanel(self)
-        body.addWidget(self.left_panel)
+        body_wrap = QWidget(self)
+        body_wrap.setLayout(body)
+        self.nav_rail = NavRail(body_wrap)
+        body.addWidget(self.nav_rail)
+        self.page_stack = QStackedWidget(body_wrap)
+        self.page_stack.setObjectName("ShellPageStack")
 
-        right = QWidget(self)
+        # 扫描鉴定页：保留原左栏 + 结果区布局，控件对象与接线不变
+        self.scan_page = QWidget(self.page_stack)
+        self.scan_page.setObjectName("ScanPage")
+        scan_lay = QHBoxLayout(self.scan_page)
+        scan_lay.setContentsMargins(0, 0, 0, 0)
+        scan_lay.setSpacing(0)
+        self.left_panel = LeftPanel(self.scan_page)
+        scan_lay.addWidget(self.left_panel)
+
+        right = QWidget(self.scan_page)
         right_lay = QVBoxLayout(right)
         right_lay.setContentsMargins(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_SM)
         right_lay.setSpacing(SPACE_SM)
-        self.result_table = ResultTable(self)
-        self.inspector = InspectorPanel(self)
+        self.result_table = ResultTable(right)
+        self.inspector = InspectorPanel(right)
         self.result_table.set_side_panel(self.inspector)
-        self.progress = ProgressWidget(self)
-        self.summary_bar = SummaryBar(self)
+        self.progress = ProgressWidget(right)
+        self.summary_bar = SummaryBar(right)
         right_lay.addWidget(self.result_table, 1)
         right_lay.addWidget(self.progress)
         right_lay.addWidget(self.summary_bar)
-        body.addWidget(right, 1)
+        scan_lay.addWidget(right, 1)
+        self.page_stack.addWidget(self.scan_page)
 
-        body_wrap = QWidget(self)
-        body_wrap.setLayout(body)
+        # 工作台页：WorkbenchWindow 由控制器懒创建，构造时回调挂载到这里
+        self.workbench_page = QWidget(self.page_stack)
+        self.workbench_page.setObjectName("WorkbenchPage")
+        workbench_lay = QVBoxLayout(self.workbench_page)
+        workbench_lay.setContentsMargins(0, 0, 0, 0)
+        workbench_lay.setSpacing(0)
+        self.page_stack.addWidget(self.workbench_page)
+
+        body.addWidget(self.page_stack, 1)
         root.addWidget(body_wrap, 1)
 
         self.log_panel = LogPanel(self)
@@ -252,6 +277,98 @@ class MainWindow(QMainWindow):
                     return
         self.inspector.clear()
 
+    # ---------------- P2b-2 单壳：左导航 / 工作台页挂载 / 曲库切换 ----------------
+    def mount_workbench(self, workbench) -> None:
+        """WorkbenchWindow 构造时回调：嵌入工作台页并同步标签页高亮。"""
+        layout = self.workbench_page.layout()
+        if layout is not None:
+            workbench.hide()
+            layout.addWidget(workbench)
+        tabs = getattr(workbench, "tabs", None)
+        if tabs is not None:
+            try:
+                tabs.currentChanged.disconnect(self._on_workbench_tab_changed)
+            except (TypeError, RuntimeError):
+                pass
+            tabs.currentChanged.connect(self._on_workbench_tab_changed)
+
+    def activate_workbench_page(self, tab_index=None) -> None:
+        """切到工作台页；tab_index 为空时保持工作台当前标签页。"""
+        self.page_stack.setCurrentWidget(self.workbench_page)
+        wb = getattr(getattr(self, "ops", None), "_workbench", None)
+        if wb is not None:
+            tabs = getattr(wb, "tabs", None)
+            if tabs is not None:
+                if tab_index is not None and 0 <= tab_index < tabs.count():
+                    tabs.setCurrentIndex(tab_index)
+                self._sync_workbench_nav(tabs.currentIndex())
+
+    def _sync_workbench_nav(self, index: int) -> None:
+        if self.page_stack.currentWidget() is not self.workbench_page:
+            return
+        if 0 <= index < len(NAV_WORKBENCH_KEYS):
+            self.nav_rail.set_active(NAV_WORKBENCH_KEYS[index])
+
+    def _on_workbench_tab_changed(self, index: int) -> None:
+        self._sync_workbench_nav(index)
+
+    def _show_scan_page(self) -> None:
+        self.page_stack.setCurrentWidget(self.scan_page)
+        self.nav_rail.set_active("scan")
+
+    def _on_nav_requested(self, key: str) -> None:
+        if key == "scan":
+            self._show_scan_page()
+            return
+        if key in NAV_WORKBENCH_KEYS:
+            self._open_workbench_tab(NAV_WORKBENCH_KEYS.index(key), key)
+
+    def _open_workbench_tab(self, tab_index: int, nav_key: str = "") -> None:
+        """走既有控制器入口打开工作台，再切到指定标签页。"""
+        self.on_workbench()
+        wb = getattr(self.ops, "_workbench", None)
+        if wb is None:
+            self._show_scan_page()
+            return
+        self.activate_workbench_page(tab_index)
+        if nav_key:
+            self.nav_rail.set_active(nav_key)
+
+    def _update_library_switcher(self) -> None:
+        folder = self._current_folder or ""
+        if not folder:
+            self.btn_library.setText("未选择曲库 ▾")
+            self.btn_library.setToolTip("切换当前曲库（最近使用 / 选择文件夹…）")
+            return
+        name = Path(folder).name or folder
+        elided = self.btn_library.fontMetrics().elidedText(
+            name, Qt.TextElideMode.ElideMiddle, 132)
+        self.btn_library.setText(f"{elided} ▾")
+        self.btn_library.setToolTip(
+            f"当前曲库：{folder}\n点击切换最近曲库或选择文件夹")
+
+    def _rebuild_library_menu(self) -> None:
+        menu = self.library_menu
+        menu.clear()
+        folders = self._load_recent_folders()
+        if self._current_folder and self._current_folder not in folders:
+            folders = [self._current_folder] + folders
+        if not folders:
+            empty = menu.addAction("暂无最近曲库")
+            empty.setEnabled(False)
+        else:
+            for folder in folders:
+                name = Path(folder).name or folder
+                act = menu.addAction(name)
+                act.setCheckable(True)
+                act.setChecked(folder == self._current_folder)
+                act.setToolTip(folder)
+                act.triggered.connect(
+                    lambda _checked=False, path=folder: self.set_folder(path))
+        menu.addSeparator()
+        pick = menu.addAction("选择文件夹…")
+        pick.triggered.connect(lambda *_: self.left_panel.btn_select.click())
+
     def _build_header(self) -> QFrame:
         header = QFrame(self)
         header.setObjectName("HeaderBar")
@@ -265,6 +382,22 @@ class MainWindow(QMainWindow):
         title.setObjectName("AppTitle")
         version = QLabel(f"v{APP_VERSION}", header)
         version.setObjectName("VersionLabel")
+
+        self.btn_library = QToolButton(header)
+        self.btn_library.setObjectName("LibrarySwitcher")
+        self.btn_library.setProperty("class", "librarySwitcher")
+        self.btn_library.setIcon(icon("folder", "text_secondary", 14))
+        self.btn_library.setToolButtonStyle(
+            Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.btn_library.setPopupMode(
+            QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.btn_library.setText("未选择曲库 ▾")
+        self.btn_library.setToolTip("切换当前曲库（最近使用 / 选择文件夹…）")
+        self.btn_library.setMinimumWidth(110)
+        self.btn_library.setMaximumWidth(210)
+        self.library_menu = QMenu(self.btn_library)
+        self.library_menu.aboutToShow.connect(self._rebuild_library_menu)
+        self.btn_library.setMenu(self.library_menu)
 
         self.btn_command = QPushButton("搜索 / 命令   Ctrl+K", header)
         self.btn_command.setObjectName("CommandTrigger")
@@ -291,6 +424,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(icon_label)
         lay.addWidget(title)
         lay.addWidget(version)
+        lay.addWidget(self.btn_library)
         lay.addStretch(1)
         lay.addWidget(self.btn_command)
         lay.addWidget(self.btn_workbench)
@@ -448,6 +582,7 @@ class MainWindow(QMainWindow):
 
     def _connect_signals(self) -> None:
         lp = self.left_panel
+        self.nav_rail.navigate_requested.connect(self._on_nav_requested)
         lp.select_clicked.connect(self.on_select_folder)
         lp.folder_dropped.connect(self.set_folder)
         lp.start_clicked.connect(self.on_start_scan)
@@ -495,6 +630,31 @@ class MainWindow(QMainWindow):
         reg = self.action_registry
         lp = self.left_panel
         rt = self.result_table
+
+        reg.register(ActionSpec(
+            id="nav_scan", title="扫描鉴定", section="页面",
+            shortcut="Ctrl+1", callback=self._show_scan_page,
+            keywords=("扫描", "鉴定", "主界面", "首页", "scan", "main")))
+        reg.register(ActionSpec(
+            id="nav_overview", title="总览", section="页面",
+            shortcut="Ctrl+2",
+            callback=lambda: self._open_workbench_tab(0, "overview"),
+            keywords=("工作台", "总览", "曲库", "健康卡", "overview", "workbench")))
+        reg.register(ActionSpec(
+            id="nav_search", title="跨库查歌", section="页面",
+            shortcut="Ctrl+3",
+            callback=lambda: self._open_workbench_tab(1, "search"),
+            keywords=("跨库", "查歌", "搜索", "workbench", "search")))
+        reg.register(ActionSpec(
+            id="nav_dupes", title="跨库查重", section="页面",
+            shortcut="Ctrl+4",
+            callback=lambda: self._open_workbench_tab(2, "dupes"),
+            keywords=("跨库", "查重", "重复", "dupes", "cross")))
+        reg.register(ActionSpec(
+            id="nav_receipts", title="整理记录", section="页面",
+            shortcut="Ctrl+5",
+            callback=lambda: self._open_workbench_tab(3, "receipts"),
+            keywords=("整理", "记录", "回执", "receipts", "history")))
 
         reg.register(ActionSpec(
             id="select_folder", title="选择文件夹", section="文件",
@@ -661,6 +821,7 @@ class MainWindow(QMainWindow):
         folders = folders[:self.RECENT_MAX]
         self._settings.setValue("settings/recent_folders", folders)
         self.left_panel.set_recent_folders(folders)
+        self._update_library_switcher()
 
     def _restore_state(self) -> None:
         geo = self._settings.value("window_geometry")
@@ -683,6 +844,7 @@ class MainWindow(QMainWindow):
         if last and Path(last).is_dir():
             self.set_folder(last)
             self.log_panel.log("已恢复上次使用的文件夹")
+        self._update_library_switcher()
 
     def closeEvent(self, event: QCloseEvent) -> None:
         self._settings.setValue("window_geometry", self.saveGeometry())
