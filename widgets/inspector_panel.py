@@ -106,6 +106,8 @@ class ScoreRing(QWidget):
 class InspectorPanel(QFrame):
     legacy_detail_requested = pyqtSignal(str)
     legacy_compare_requested = pyqtSignal()
+    marks_requested = pyqtSignal(str)
+    suggestion_review_requested = pyqtSignal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -299,6 +301,35 @@ class InspectorPanel(QFrame):
             form.addRow(k, v)
             self.detail_values[key] = v
         lay.addWidget(detail_card)
+
+        # P2c-2：写动作入口（只负责带当前曲目打开既有确认对话框；不直接写）
+        actions_card = QFrame(page)
+        actions_card.setProperty("class", "Inset")
+        act_lay = QVBoxLayout(actions_card)
+        act_lay.setContentsMargins(SPACE_SM, SPACE_XS + 2, SPACE_SM,
+                                   SPACE_XS + 2)
+        act_lay.setSpacing(SPACE_XS)
+        act_head = QLabel("处置入口（打开后仍需确认）", actions_card)
+        act_head.setProperty("class", "InspectorSectionHead")
+        act_lay.addWidget(act_head)
+        self.btn_open_marks = QPushButton("待处理队列（预填当前曲目）…",
+                                          actions_card)
+        self.btn_open_marks.setProperty("class", "ghost")
+        self.btn_open_marks.setToolTip(
+            "打开待处理队列；若当前曲目有待处理标记则预选该行"
+            "（保留/忽略/移入隔离区仍需在对话框中确认）")
+        self.btn_open_marks.clicked.connect(self._emit_marks_request)
+        act_lay.addWidget(self.btn_open_marks)
+        self.btn_open_ai_review = QPushButton("AI 建议复核（预填当前组）…",
+                                              actions_card)
+        self.btn_open_ai_review.setProperty("class", "ghost")
+        self.btn_open_ai_review.setToolTip(
+            "打开已缓存的 AI 重复组保留建议复核；若当前曲目在建议组中则"
+            "预选该组（采用/忽略/撤销仍需在对话框中确认，不自动发请求）")
+        self.btn_open_ai_review.clicked.connect(
+            self._emit_suggestion_review_request)
+        act_lay.addWidget(self.btn_open_ai_review)
+        lay.addWidget(actions_card)
 
         # 兼容入口：旧版详情窗口（默认展示已在 Inspector）
         self.btn_legacy_detail = QPushButton("旧版详情窗口（兼容）", page)
@@ -529,6 +560,16 @@ class InspectorPanel(QFrame):
             self.legacy_detail_requested.emit(
                 str(getattr(self._item, "filepath", "") or ""))
 
+    def _emit_marks_request(self) -> None:
+        if self._item is not None:
+            self.marks_requested.emit(
+                str(getattr(self._item, "filepath", "") or ""))
+
+    def _emit_suggestion_review_request(self) -> None:
+        if self._item is not None:
+            self.suggestion_review_requested.emit(
+                str(getattr(self._item, "filepath", "") or ""))
+
     # ---------------- 数据 ----------------
     @property
     def current_item(self):
@@ -689,8 +730,10 @@ class InspectorPanel(QFrame):
         }
         for key, label_w in self.detail_values.items():
             label_w.setText(values.get(key, "—"))
-        self.btn_legacy_detail.setEnabled(
-            bool(str(item.filepath or "").strip()))
+        has_path = bool(str(item.filepath or "").strip())
+        self.btn_legacy_detail.setEnabled(has_path)
+        self.btn_open_marks.setEnabled(has_path)
+        self.btn_open_ai_review.setEnabled(has_path)
 
         self._activate_mode("detail")
         self._scroll.verticalScrollBar().setValue(0)

@@ -247,6 +247,10 @@ class MainWindow(QMainWindow):
             lambda fp: self.ops.open_detail_legacy(fp))
         self.inspector.legacy_compare_requested.connect(
             lambda: self.ops.open_compare_legacy())
+        self.inspector.marks_requested.connect(
+            lambda fp: self.ops.open_marks_for_item(fp))
+        self.inspector.suggestion_review_requested.connect(
+            lambda fp: self.ops.open_suggestion_review_for_item(fp))
 
     def _on_inspector_row_changed(self, current, _previous) -> None:
         if current is not None and current.isValid():

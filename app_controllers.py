@@ -3289,6 +3289,13 @@ class FileOpsController(QObject):
     # ---------------- 待处理队列（批 1） ----------------
     def on_marks(self) -> None:
         """打开待处理队列：先按当前结果刷新标记（含重复组），再让用户处置"""
+        self._open_marks("")
+
+    def open_marks_for_item(self, filepath: str = "") -> None:
+        """Inspector 入口：打开待处理队列并预填当前曲目（若它有待处理标记）"""
+        self._open_marks(str(filepath or ""))
+
+    def _open_marks(self, focus_path: str = "") -> None:
         mw = self.mw
         db = mw._open_library()
         if db is None:
@@ -3305,7 +3312,10 @@ class FileOpsController(QObject):
             mw.log_panel.log("没有待处理的标记")
             return
 
-        dialog = MarksDialog(rows, mw)
+        dialog = MarksDialog(rows, mw, focus_path=focus_path)
+        if focus_path and not dialog.focus_selected:
+            mw.log_panel.log(
+                "当前曲目没有待处理标记（已打开完整待处理队列）")
         if dialog.exec() != MarksDialog.DialogCode.Accepted:
             return
         d = dialog.decision
@@ -3762,6 +3772,30 @@ class FileOpsController(QObject):
                 for i in (getattr(group, "items", None) or [])]
         return group_key_of(rels)
 
+    @staticmethod
+    def _dupkeep_group_key_for_path(db, groups: list,
+                                    filepath: str) -> str:
+        """当前曲目所属重复组的 group_key；不在任何组中返回空串。"""
+        target = str(filepath or "").strip()
+        if not target:
+            return ""
+        try:
+            norm_target = os.path.normcase(os.path.normpath(target))
+        except (OSError, ValueError):
+            norm_target = target
+        for g in groups or []:
+            for it in (getattr(g, "items", None) or []):
+                fp = str(getattr(it, "filepath", "") or "").strip()
+                if not fp:
+                    continue
+                try:
+                    norm_fp = os.path.normcase(os.path.normpath(fp))
+                except (OSError, ValueError):
+                    norm_fp = fp
+                if norm_fp == norm_target:
+                    return FileOpsController._dupkeep_group_key(db, g)
+        return ""
+
     def _ai_dupkeep(self, cfg, db) -> None:
         """重复组 → 缓存 v2 校验/旧缓存重算 → 预算确认 → 后台请求 → 复核
 
@@ -3892,7 +3926,54 @@ class FileOpsController(QObject):
             self._show_dupkeep_suggestions(db, suggestions)
         return _done
 
-    def _show_dupkeep_suggestions(self, db, suggestions: list) -> None:
+    def open_suggestion_review_for_item(self, filepath: str = "") -> None:
+        """Inspector 入口：打开已缓存的 AI 保留建议复核并预填当前曲目所在组。
+
+        不自动发 AI 请求、不改任何文件；没有缓存时只给只读提示。
+        """
+        mw = self.mw
+        db = mw._open_library()
+        if db is None:
+            mw.log_panel.log("曲库状态库不可用，无法打开 AI 建议复核")
+            return
+        try:
+            groups = self._dupkeep_groups(db)
+        except sqlite3.Error as exc:
+            mw.log_panel.log_error(f"读取重复组失败: {exc}")
+            return
+        if not groups:
+            mw.log_panel.log("没有发现重复组，无可复核的 AI 保留建议")
+            return
+        cached = []
+        for group in groups:
+            key = dupkeep_cache_key(group)
+            try:
+                hit = db.get_ai_cache(key)
+            except sqlite3.Error as exc:
+                mw.log_panel.log_error(f"读取 AI 建议缓存失败: {exc}")
+                return
+            if hit is not None and hit.get("kind") == "dupkeep":
+                norm, _err = validate_suggestion(hit.get("payload"),
+                                                  group, db.root)
+                if norm is not None:
+                    norm["cache_key"] = str(hit.get("key") or key)
+                    norm["model"] = str(hit.get("model")
+                                        or norm.get("model") or "")
+                    cached.append(norm)
+        if not cached:
+            mw.log_panel.log(
+                "没有可复核的 AI 保留建议缓存；请先在 AI 助手生成建议")
+            self._show_readonly_result(
+                "AI 建议复核",
+                "当前没有可复核的 AI 重复组保留建议缓存。\n"
+                "请先在「AI 助手 → 重复组保留建议」生成建议"
+                "（需要联网与确认，不会自动发起请求）。",
+                tone="info")
+            return
+        self._show_dupkeep_suggestions(db, cached, focus_path=filepath)
+
+    def _show_dupkeep_suggestions(self, db, suggestions: list,
+                                  focus_path: str = "") -> None:
         """建议复核对话框：采用/忽略/撤销后原位刷新；关闭后只读状态库刷新表。"""
         mw = self.mw
         suggestions = [dict(s) for s in (suggestions or [])
@@ -3903,6 +3984,9 @@ class FileOpsController(QObject):
         try:
             groups = self._dupkeep_groups(db)
             rows = build_review_rows(db, suggestions, groups, db.root)
+            focus_key = (self._dupkeep_group_key_for_path(db, groups,
+                                                          focus_path)
+                         if focus_path else "")
         except sqlite3.Error as exc:
             mw.log_panel.log_error(f"读取保留建议状态失败: {exc}")
             return
@@ -3916,7 +4000,10 @@ class FileOpsController(QObject):
             if gk and gk not in sug_by_key:
                 sug_by_key[gk] = s
         counts = {"adopt": 0, "ignore": 0, "undo": 0}
-        dialog = SuggestionReviewDialog(rows, mw)
+        dialog = SuggestionReviewDialog(rows, mw, focus_group_key=focus_key)
+        if focus_path and not dialog.focus_selected:
+            mw.log_panel.log(
+                "当前曲目不在可复核的 AI 重复组建议中（已打开完整建议列表）")
 
         def _warn(msg: str) -> None:
             QMessageBox.warning(mw, "AI 重复组保留建议", msg)

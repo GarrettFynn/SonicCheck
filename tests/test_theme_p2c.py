@@ -23,6 +23,9 @@ from models.result_item import (STATUS_DONE, STATUS_DRM,  # noqa: E402
 from widgets import inspector_panel as IP  # noqa: E402
 from widgets.compare_dialog import MODE_COMPARE  # noqa: E402
 from widgets.inspector_panel import InspectorPanel  # noqa: E402
+from widgets.marks_dialog import MarksDialog  # noqa: E402
+from widgets.suggestion_review_dialog import (  # noqa: E402
+    SuggestionReviewDialog)
 
 PASS = FAIL = 0
 
@@ -325,6 +328,169 @@ def main() -> int:
     finally:
         AC.QMessageBox.exec = orig_exec
         w3.close()
+
+    print("7. Inspector 写动作入口（只发请求信号，不直接写）")
+    insp2 = InspectorPanel()
+    mark_reqs, review_reqs = [], []
+    insp2.marks_requested.connect(mark_reqs.append)
+    insp2.suggestion_review_requested.connect(review_reqs.append)
+    insp2.set_item(it_true)
+    check("详情模式出现写动作入口且可用",
+          not insp2.btn_open_marks.isHidden()
+          and not insp2.btn_open_ai_review.isHidden()
+          and insp2.btn_open_marks.isEnabled()
+          and insp2.btn_open_ai_review.isEnabled())
+    insp2.btn_open_marks.click()
+    insp2.btn_open_ai_review.click()
+    check("入口信号携带当前曲目路径",
+          mark_reqs == [it_true.filepath]
+          and review_reqs == [it_true.filepath])
+    check("Inspector 不包含直接写库/隔离动作 API",
+          not hasattr(insp2, "btn_quarantine")
+          and not hasattr(insp2, "btn_keep")
+          and not hasattr(insp2, "btn_adopt"))
+
+    print("8. MarksDialog 预选当前曲目（含路径归一化 / 找不到降级）")
+    rows = [
+        {"id": 1, "severity": "high", "severity_label": "高",
+         "kind": "fake", "kind_label": "假无损", "filename": "a.flac",
+         "abs_path": "C:/tmp/a.flac", "reason": "r1", "suggestion": "s1"},
+        {"id": 2, "severity": "medium", "severity_label": "中",
+         "kind": "upscale", "kind_label": "疑似升频",
+         "filename": "b.flac", "abs_path": "C:\\tmp\\b.flac",
+         "reason": "r2", "suggestion": "s2"},
+    ]
+    md = MarksDialog(rows, focus_path="C:/tmp/b.flac")
+    sel_rows = sorted({i.row() for i in md.table.selectedIndexes()})
+    check("预选命中目标行",
+          md.focus_selected and sel_rows == [1], str(sel_rows))
+    md_miss = MarksDialog(rows, focus_path="C:/tmp/nope.flac")
+    check("目标不存在时不预选且不报错",
+          not md_miss.focus_selected
+          and not md_miss.table.selectedIndexes())
+    md_plain = MarksDialog(rows)
+    check("既有构造方式（不传 focus_path）保持兼容",
+          not md_plain.focus_selected and md_plain.table.rowCount() == 2)
+
+    print("9. SuggestionReviewDialog 预选当前曲目所在组")
+    review_rows = [
+        {"group_key": "gk1", "label": "组A", "members_text": "a.flac / b.flac",
+         "keep_display": "a.flac", "confidence": 0.9, "reason": "更完整",
+         "current_keep": "a.flac", "status": "待决定",
+         "status_key": "pending", "adoptable": True, "can_undo": False},
+        {"group_key": "gk2", "label": "组B", "members_text": "c.flac / d.flac",
+         "keep_display": "c.flac", "confidence": 0.8, "reason": "更完整",
+         "current_keep": "c.flac", "status": "待决定",
+         "status_key": "pending", "adoptable": True, "can_undo": False},
+    ]
+    sd = SuggestionReviewDialog(review_rows, focus_group_key="gk2")
+    sd_sel = sorted({i.row() for i in sd.table.selectedIndexes()})
+    check("复核对话框按 group_key 预选组行",
+          sd.focus_selected and sd_sel == [1], str(sd_sel))
+    sd_miss = SuggestionReviewDialog(review_rows, focus_group_key="nope")
+    check("建议组不存在时不预选",
+          not sd_miss.focus_selected and not sd_miss.table.selectedIndexes())
+
+    print("10. 控制器预填转发与无缓存兜底")
+    w4 = MW.MainWindow()
+    try:
+        w4.inspector.set_item(it_true)
+        wired = []
+        orig_open_marks = w4.ops.open_marks_for_item
+        orig_open_review = w4.ops.open_suggestion_review_for_item
+        w4.ops.open_marks_for_item = lambda fp: wired.append(("marks", fp))
+        w4.ops.open_suggestion_review_for_item = lambda fp: wired.append(
+            ("review", fp))
+        w4.inspector.btn_open_marks.click()
+        w4.inspector.btn_open_ai_review.click()
+        check("MainWindow 把 Inspector 入口接到控制器且带当前路径",
+              wired == [("marks", it_true.filepath),
+                        ("review", it_true.filepath)], str(wired))
+        w4.ops.open_marks_for_item = orig_open_marks
+        w4.ops.open_suggestion_review_for_item = orig_open_review
+
+        # MarksDialog 控制器转发 focus_path（不真正弹窗/不写库）
+        from PyQt6.QtWidgets import QDialog
+
+        captured_dialog = {}
+        orig_marks = AC.MarksDialog
+
+        class FakeMarksDialog:
+            DialogCode = QDialog.DialogCode
+
+            def __init__(self, rows_, parent=None, focus_path=""):
+                captured_dialog["focus"] = focus_path
+                self.focus_selected = True
+                self.decision = type("D", (), {
+                    "keep": [], "ignored": [], "quarantine": []})()
+                captured_dialog["rows"] = len(rows_)
+
+            def exec(self):
+                return self.DialogCode.Rejected
+
+        orig_pending = AC.pending_marks
+        orig_enrich = AC.enrich
+        AC.MarksDialog = FakeMarksDialog
+        AC.pending_marks = lambda db: [{"id": 1, "abs_path": "C:/tmp/a.flac",
+                                         "severity": "high"}]
+        AC.enrich = lambda db, rows_: rows_
+        try:
+            w4._open_library = lambda: object()
+            w4.scan.refresh_marks = lambda *a, **k: None
+            w4.ops.open_marks_for_item(it_true.filepath)
+            check("待处理队列入口把当前曲目路径传给 MarksDialog",
+                  captured_dialog.get("focus") == it_true.filepath
+                  and captured_dialog.get("rows") == 1,
+                  str(captured_dialog))
+        finally:
+            AC.MarksDialog = orig_marks
+            AC.pending_marks = orig_pending
+            AC.enrich = orig_enrich
+
+        # 无缓存：不进复核弹窗、不自动发 AI 请求，给只读结果提示
+        class FakeNoCacheDB:
+            root = str(ROOT)
+
+            def get_ai_cache(self, _key):
+                return None
+
+        from core.deduper import DupGroup
+        w4._open_library = lambda: FakeNoCacheDB()
+        w4.ops._dupkeep_groups = lambda db_: [DupGroup(
+            label="晴天", items=[it_true, it_fake])]
+        w4.ops.open_suggestion_review_for_item(it_true.filepath)
+        check("无缓存建议时给出只读提示且不弹窗/不请求 AI",
+              w4.inspector.current_mode == "result"
+              and w4.inspector.result_title.text() == "AI 建议复核"
+              and "当前没有可复核" in w4.inspector.result_text.text()
+              and "没有可复核的 AI 保留建议缓存"
+              in w4.log_panel.view.toPlainText())
+
+        # 有缓存：转发 focus_path 给 _show_dupkeep_suggestions
+        cached_hit = []
+        w4.ops._show_dupkeep_suggestions = (
+            lambda db_, s_, focus_path="": cached_hit.append(
+                (len(s_), focus_path)))
+
+        class FakeCacheDB:
+            root = str(ROOT)
+
+            def get_ai_cache(self, _key):
+                return {"kind": "dupkeep", "key": "k1", "model": "m",
+                        "payload": {"version": 2}}
+
+        w4._open_library = lambda: FakeCacheDB()
+        orig_validate = AC.validate_suggestion
+        AC.validate_suggestion = lambda payload, group, root, *a, **k: (
+            {"group_key": "gk", "members": []}, "")
+        try:
+            w4.ops.open_suggestion_review_for_item(it_true.filepath)
+            check("有缓存建议时带当前路径进入复核流程",
+                  cached_hit == [(1, it_true.filepath)], str(cached_hit))
+        finally:
+            AC.validate_suggestion = orig_validate
+    finally:
+        w4.close()
 
     print(f"\n结果: {PASS}/{PASS + FAIL} 通过")
     return 0 if FAIL == 0 else 1

@@ -14,6 +14,8 @@
   p2b2_workbench_shell_1280x800.png  单壳工作台页 1280x800
   p2c1_inspector_compare_1440x900.png Inspector 只读对比（P2c-1）
   p2c1_inspector_result_1440x900.png Inspector 只读结果（P2c-1）
+  p2c2_marks_dialog.png              待处理队列（P2c-2 预填选中行）
+  p2c2_suggestion_review.png         AI 建议复核（P2c-2 预填选中组）
 
 仓库不含 samples/ 时，用内置 ffmpeg 在临时目录合成 6 个样本：
 真无损 / 有损转码（假无损）/ 疑似升频 / 损坏文件 / DRM 保护 / 假无损（24bit 低 DR）。
@@ -208,6 +210,53 @@ def _render_workbench_shell(app: QApplication, out_dir: Path,
     _pump(app, 2, 0.03)
 
 
+def _render_p2c2_dialogs(app: QApplication, out_dir: Path) -> None:
+    """P2c-2：Inspector 写动作入口打开的既有对话框（预填选中行/组）。"""
+    from widgets.marks_dialog import MarksDialog
+    from widgets.suggestion_review_dialog import SuggestionReviewDialog
+    mark_rows = [
+        {"id": 1, "severity": "high", "severity_label": "高危",
+         "kind": "fake", "kind_label": "假无损",
+         "filename": "02_晴天_有损转码.flac",
+         "abs_path": r"D:\Music\02_晴天_有损转码.flac",
+         "reason": "频谱在 15000Hz 处断崖式截断",
+         "suggestion": "倾向假无损，建议替换无损源"},
+        {"id": 2, "severity": "medium", "severity_label": "中危",
+         "kind": "upscale", "kind_label": "疑似升频",
+         "filename": "03_七里香_疑似升频.flac",
+         "abs_path": r"D:\Music\03_七里香_疑似升频.flac",
+         "reason": "96000Hz 采样但 -60dB 截止仅 18500Hz",
+         "suggestion": "核对来源，保留项可忽略"},
+    ]
+    md = MarksDialog(mark_rows, focus_path=r"D:\Music\02_晴天_有损转码.flac")
+    md.show()
+    _pump(app, 2, 0.05)
+    _save(md, out_dir / "p2c2_marks_dialog.png")
+    md.close()
+    _pump(app, 2, 0.03)
+
+    review_rows = [
+        {"group_key": "gk1", "label": "晴天",
+         "members_text": "01_晴天_无损.flac / 02_晴天_有损转码.flac",
+         "keep_display": "01_晴天_无损.flac", "confidence": 0.94,
+         "reason": "无损源，频谱完整", "current_keep": "01_晴天_无损.flac",
+         "status": "待决定", "status_key": "pending",
+         "adoptable": True, "can_undo": False},
+        {"group_key": "gk2", "label": "七里香",
+         "members_text": "03_七里香_疑似升频.flac / 04_七里香_原版.flac",
+         "keep_display": "04_七里香_原版.flac", "confidence": 0.88,
+         "reason": "原版动态范围更高", "current_keep": "03_七里香_疑似升频.flac",
+         "status": "待决定", "status_key": "pending",
+         "adoptable": True, "can_undo": False},
+    ]
+    sd = SuggestionReviewDialog(review_rows, focus_group_key="gk1")
+    sd.show()
+    _pump(app, 2, 0.05)
+    _save(sd, out_dir / "p2c2_suggestion_review.png")
+    sd.close()
+    _pump(app, 2, 0.03)
+
+
 def main() -> int:
     QApplication.setApplicationName(APP_NAME)
     QApplication.setOrganizationName(ORG_NAME)
@@ -314,6 +363,8 @@ def main() -> int:
         _render_palette(app, out_dir)
         # 7) 单壳工作台页（P2b-2）
         _render_workbench_shell(app, out_dir, sample_dir)
+        # 8) P2c-2 预填对话框
+        _render_p2c2_dialogs(app, out_dir)
     finally:
         QSettings().clear()
         if tmp_samples is not None:

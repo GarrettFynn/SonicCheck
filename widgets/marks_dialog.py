@@ -14,6 +14,7 @@
 updatesEnabled，避免逐行重绘——P-012 的教训是"逐行插行"而非控件本身）。
 """
 
+import os
 from dataclasses import dataclass, field
 
 from PyQt6.QtCore import Qt
@@ -60,12 +61,13 @@ class MarksDecision:
 
 
 class MarksDialog(QDialog):
-    def __init__(self, rows: list, parent=None):
+    def __init__(self, rows: list, parent=None, focus_path: str = ""):
         super().__init__(parent)
         self.setWindowTitle("待处理队列")
         self.resize(1000, 560)
         self._rows = [dict(r) for r in rows]
         self._decision = MarksDecision()
+        self.focus_selected = False
 
         lay = QVBoxLayout(self)
         high = sum(1 for r in self._rows if r.get("severity") == "high")
@@ -116,6 +118,33 @@ class MarksDialog(QDialog):
         btn_close.clicked.connect(self.accept)
         for b in (self.btn_keep, self.btn_ignore, self.btn_quarantine):
             b.setEnabled(bool(self._rows))
+        if focus_path:
+            self.focus_selected = self.select_path(focus_path)
+
+    def select_path(self, abs_path: str) -> bool:
+        """按绝对路径预选行（Inspector 发起入口时用）；找不到返回 False。"""
+        target = str(abs_path or "").strip()
+        if not target:
+            return False
+        try:
+            norm_target = os.path.normcase(os.path.normpath(target))
+        except (OSError, ValueError):
+            norm_target = target
+        for i, r in enumerate(self._rows):
+            rp = str(r.get("abs_path") or "").strip()
+            if not rp:
+                continue
+            try:
+                norm_rp = os.path.normcase(os.path.normpath(rp))
+            except (OSError, ValueError):
+                norm_rp = rp
+            if norm_rp == norm_target:
+                self.table.selectRow(i)
+                item = self.table.item(i, 0)
+                if item is not None:
+                    self.table.scrollToItem(item)
+                return True
+        return False
 
     # ---------------- 填充 ----------------
     def _fill(self) -> None:

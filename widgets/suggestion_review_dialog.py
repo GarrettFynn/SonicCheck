@@ -31,11 +31,13 @@ class SuggestionReviewDialog(QDialog):
     ignore_requested = pyqtSignal(dict)
     undo_requested = pyqtSignal(str)
 
-    def __init__(self, rows: list, parent=None):
+    def __init__(self, rows: list, parent=None,
+                 focus_group_key: str = ""):
         super().__init__(parent)
         self.setWindowTitle("AI 重复组保留建议复核")
         self.setMinimumSize(980, 420)
         self._rows: list = []
+        self.focus_selected = False
         lay = QVBoxLayout(self)
         self.lbl_hint = QLabel(
             "以下均为 AI 建议：采用只改保留项与待处理标记，"
@@ -79,6 +81,23 @@ class SuggestionReviewDialog(QDialog):
         self.btn_close.clicked.connect(self.reject)
         self.table.itemSelectionChanged.connect(self._update_buttons)
         self.set_rows(rows)
+        if focus_group_key:
+            self.focus_selected = self.select_group(focus_group_key)
+
+    def select_group(self, group_key: str) -> bool:
+        """按 group_key 预选行（Inspector 发起入口时用）；找不到返回 False。"""
+        target = str(group_key or "")
+        if not target:
+            return False
+        for i, r in enumerate(self._rows):
+            if str(r.get("group_key") or "") == target:
+                self.table.selectRow(i)
+                item = self.table.item(i, 0)
+                if item is not None:
+                    self.table.scrollToItem(item)
+                self._update_buttons()
+                return True
+        return False
 
     def set_rows(self, rows: list) -> None:
         """刷新表格（采用/忽略/撤销后不关闭对话框直接重绘）。"""
