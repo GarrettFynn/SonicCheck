@@ -1982,8 +1982,8 @@ class FileOpsController(QObject):
                                     "曲目已不在该库或记录缺失")
                 return
             item = item_from_cache(str(Path(abs_path).resolve()), row)
-            DetailDialog(item, mw).exec()
-            mw.log_panel.log(f"已打开只读曲目详情：{rel_path}")
+            mw.inspector.show_detail(item)
+            mw.log_panel.log(f"已在 Inspector 打开只读曲目详情：{rel_path}")
             return
 
     # ---------------- 跨库查重（v2.5.0，D-07/D-08） ----------------
@@ -2623,22 +2623,68 @@ class FileOpsController(QObject):
                 f"m3u8 跳过: {Path(p).name if p else '(条目)'} ← {why}")
 
     # ---------------- 对比 / 去重 / 还原 ----------------
+    def _show_readonly_result(self, title: str, text: str, details: str = "",
+                              tone: str = "info", action_text: str = "",
+                              action_callback=None) -> None:
+        """只读结果展示：默认进右侧 Inspector；无 Inspector 的兼容环境退回弹窗。"""
+        mw = self.mw
+        inspector = getattr(mw, "inspector", None)
+        if inspector is not None:
+            inspector.show_result(title, text, details=details, tone=tone,
+                                  action_text=action_text,
+                                  action_callback=action_callback)
+            return
+        box = QMessageBox(mw)
+        box.setWindowTitle(title)
+        box.setText(text)
+        if details:
+            box.setDetailedText(details)
+        btn = None
+        if action_text and callable(action_callback):
+            btn = box.addButton(action_text, QMessageBox.ButtonRole.ActionRole)
+        box.exec()
+        if btn is not None and box.clickedButton() is btn:
+            action_callback()
+
     def on_show_detail(self, filepath: str) -> None:
-        """功能 A：双击行查看详情"""
+        """功能 A：双击行查看详情（默认在 Inspector 只读展示）"""
+        mw = self.mw
+        item = mw._results.get(filepath)
+        if item and item.status == STATUS_DONE:
+            mw.inspector.show_detail(item)
+        elif item and item.status == STATUS_DRM:
+            self._show_readonly_result(
+                "DRM 保护",
+                f"{item.filename}\n{item.error_message or '受 DRM 保护'}\n\n"
+                f"{item.detail.get('drm_hint', channel_hint())}",
+                tone="warn")
+
+    def open_detail_legacy(self, filepath: str) -> None:
+        """兼容入口：仍打开旧版 DetailDialog（默认已由 Inspector 接管）。"""
         mw = self.mw
         item = mw._results.get(filepath)
         if item and item.status == STATUS_DONE:
             DetailDialog(item, mw).exec()
-        elif item and item.status == STATUS_DRM:
-            QMessageBox.information(
-                mw, "DRM 保护",
-                f"{item.filename}\n{item.error_message or '受 DRM 保护'}\n\n"
-                f"{item.detail.get('drm_hint', channel_hint())}")
+        else:
+            self.on_show_detail(filepath)
 
     def on_compare(self) -> None:
-        """功能 B：同名/同内容文件对比"""
+        """功能 B：同名/同内容文件对比（只读对比进 Inspector）"""
         mw = self.mw
         groups = find_duplicate_groups(list(mw._results.values()))
+        if not groups:
+            mw.log_panel.log("未发现同名或同内容的重复文件")
+            return
+        focus = getattr(mw.inspector, "current_item", None)
+        mw.inspector.show_compare(groups, focus_item=focus)
+        mw.log_panel.log(
+            f"已在 Inspector 展示重复组对比：{len(groups)} 组（只读，未改动文件）")
+
+    def open_compare_legacy(self, groups=None) -> None:
+        """兼容入口：仍打开旧版 CompareDialog（MODE_COMPARE 只读对比）。"""
+        mw = self.mw
+        if groups is None:
+            groups = find_duplicate_groups(list(mw._results.values()))
         if not groups:
             mw.log_panel.log("未发现同名或同内容的重复文件")
             return
@@ -3694,11 +3740,11 @@ class FileOpsController(QObject):
         for a in sorted(actions, key=lambda x: order.get(x.get("priority"), 1)):
             lines.append(f"{tags.get(a.get('priority'), '')}"
                          f"{a.get('title', '')}\n    {a.get('detail', '')}")
-        box = QMessageBox(mw)
-        box.setWindowTitle("整库整理顾问")
-        box.setText(f"AI 建议（{len(actions)} 条行动）：")
-        box.setDetailedText("\n\n".join(lines))
-        box.exec()
+        self._show_readonly_result(
+            "整库整理顾问", f"AI 建议（{len(actions)} 条行动）：",
+            details="\n\n".join(lines), tone="info")
+        mw.log_panel.log(
+            f"整库顾问已展示：{len(actions)} 条行动（只读，未改动任何文件）")
 
     # ---- 能力四：重复组保留建议（v2.3.0 E；v2.4 复核/决策闭环） ----
     def _dupkeep_groups(self, db) -> list:
@@ -4180,18 +4226,16 @@ class FileOpsController(QObject):
                 f"{idx}. {item.filename} | {artist} - {name}"
                 f" | 评分 {float(getattr(item, 'score', 0) or 0):.1f}"
                 f" | {verdict}")
-        box = QMessageBox(mw)
-        box.setWindowTitle("自然语言查询结果")
         text = (f"「{query}」在当前扫描结果命中 {len(hits)} 首"
                 "（仅已分析成功的曲目）")
         if not hits:
             text += "\n当前没有命中；可先扫描更多曲库，再试。"
         if explain:
             text += f"\nAI 理解：{explain}"
-        box.setText(text)
-        if lines:
-            box.setDetailedText("（前 100 条）\n" + "\n".join(lines))
-        box.exec()
+        self._show_readonly_result(
+            "自然语言查询结果", text,
+            details=("（前 100 条）\n" + "\n".join(lines)) if lines else "",
+            tone="info")
         mw.log_panel.log(
             f"自然语言查询「{query}」在当前扫描结果命中 {len(hits)} 首"
             "（仅已分析成功的曲目；仅展示，未改动任何文件）")
@@ -4406,14 +4450,11 @@ class FileOpsController(QObject):
             mw.log_panel.log("传输校验已取消")
             return
         report = format_report(result)
-        box = QMessageBox(mw)
-        box.setWindowTitle("传输校验结果")
-        box.setText(format_summary(result))
-        box.setDetailedText(report)
-        btn_save = box.addButton("导出报告", QMessageBox.ButtonRole.ActionRole)
-        box.exec()
-        if box.clickedButton() is btn_save:
-            self._export_verify_report(report)
+        self._show_readonly_result(
+            "传输校验结果", format_summary(result), details=report,
+            tone="ok" if result.get("ok") else "warn",
+            action_text="导出报告",
+            action_callback=lambda: self._export_verify_report(report))
         if result.get("ok"):
             mw.log_panel.log("传输校验：全部一致")
         else:

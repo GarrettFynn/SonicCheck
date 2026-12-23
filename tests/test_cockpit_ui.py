@@ -533,15 +533,18 @@ def main():
         check("目标库已在主窗口且结果为空", w7._results == {})
         w7.ops._apply_cockpit_request({
             "kind": "open_track", "root": s_root, "rel_path": "歌手/s.flac"})
-        check("查歌目标不在结果表：只读 read_track 重建详情且不改 _results",
-              len(detail_seen) == 1
-              and detail_seen[0].filename == "s.flac"
-              and detail_seen[0].status == "done"
-              and detail_seen[0].detail.get("spectrum") == b"\x01\x02\x03\x04"
+        shown_item = w7.inspector.current_item
+        check("查歌目标不在结果表：只读 read_track 重建详情进 Inspector 且不改 _results",
+              shown_item is not None
+              and shown_item.filename == "s.flac"
+              and shown_item.status == "done"
+              and shown_item.detail.get("spectrum") == b"\x01\x02\x03\x04"
+              and detail_seen == []
               and w7._results == {}
               and rt_calls == [(s_root, "歌手/s.flac")],
-              str(detail_seen))
+              str(shown_item))
         # 文件缺失
+        w7.inspector.clear()
         detail_seen.clear()
         rt_calls.clear()
         QMessageBox.warning = staticmethod(fake_warn)
@@ -550,7 +553,8 @@ def main():
             "kind": "open_track", "root": s_root,
             "rel_path": "missing.flac"})
         check("查歌文件缺失：提示且不开详情",
-              detail_seen == [] and rt_calls == [] and warn_msgs
+              w7.inspector.current_item is None
+              and detail_seen == [] and rt_calls == [] and warn_msgs
               and "曲目已不在该库或记录缺失" in warn_msgs[-1][1],
               str(warn_msgs[-1:]))
         # 记录缺失（文件存在但库里无记录）
@@ -562,10 +566,12 @@ def main():
         w7.ops._apply_cockpit_request({
             "kind": "open_track", "root": s_root, "rel_path": "孤儿.flac"})
         check("查歌记录缺失：提示且不开详情",
-              detail_seen == [] and rt_calls
+              w7.inspector.current_item is None
+              and detail_seen == [] and rt_calls
               and warn_msgs and "曲目已不在该库或记录缺失"
               in warn_msgs[-1][1])
         # 同一库已在结果表 → select_path 选中，不开详情
+        w7.inspector.clear()
         row = LibraryDB.read_track(s_root, "歌手/s.flac")
         item = item_from_cache(str(song_file.resolve()), row)
         w7._results[item.filepath] = item
@@ -574,7 +580,7 @@ def main():
         rt_calls.clear()
         w7.ops._apply_cockpit_request({
             "kind": "open_track", "root": s_root, "rel_path": "歌手/s.flac"})
-        check("同库已在结果表：select_path 选中行且不调 read_track/详情",
+        check("同库已在结果表：select_path 选中行且不调 read_track/旧详情弹窗",
               detail_seen == [] and rt_calls == []
               and w7.result_table.selected_paths() == [item.filepath],
               str(w7.result_table.selected_paths()))

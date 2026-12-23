@@ -243,6 +243,10 @@ class MainWindow(QMainWindow):
             sel.selectionChanged.connect(self._on_inspector_selection_changed)
         self.result_table.model.dataChanged.connect(self._sync_inspector)
         self.result_table.model.modelReset.connect(self._sync_inspector)
+        self.inspector.legacy_detail_requested.connect(
+            lambda fp: self.ops.open_detail_legacy(fp))
+        self.inspector.legacy_compare_requested.connect(
+            lambda: self.ops.open_compare_legacy())
 
     def _on_inspector_row_changed(self, current, _previous) -> None:
         if current is not None and current.isValid():
@@ -275,7 +279,7 @@ class MainWindow(QMainWindow):
                 if item is not None:
                     self.inspector.set_item(item)
                     return
-        self.inspector.clear()
+        self.inspector.clear_selection()
 
     # ---------------- P2b-2 单壳：左导航 / 工作台页挂载 / 曲库切换 ----------------
     def mount_workbench(self, workbench) -> None:

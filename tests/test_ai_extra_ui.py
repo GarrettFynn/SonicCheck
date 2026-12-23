@@ -384,14 +384,17 @@ def main():
                             "min_score": 80},
                 "explain": "周杰伦 80 分以上真无损"},
                 ensure_ascii=False), {})])
-            check("展示作用范围内命中 2 首与前 100 条清单（仅真无损）",
-                  len(shown) == 1
-                  and shown[0]["title"] == "自然语言查询结果"
+            ins = w.inspector
+            check("展示作用范围内命中 2 首与前 100 条清单（Inspector 只读结果，无弹窗）",
+                  len(shown) == 0
+                  and ins.current_mode == "result"
+                  and ins.result_title.text() == "自然语言查询结果"
                   and "「周杰伦的真无损，评分80以上」在当前扫描结果命中 2 首"
-                       "（仅已分析成功的曲目）" in shown[0]["text"]
-                  and "a.flac" in shown[0]["detail"]
-                  and "c.flac" in shown[0]["detail"]
-                  and "b.mp3" not in shown[0]["detail"], str(shown))
+                       "（仅已分析成功的曲目）" in ins.result_text.text()
+                  and "a.flac" in ins.result_detail.toPlainText()
+                  and "c.flac" in ins.result_detail.toPlainText()
+                  and "b.mp3" not in ins.result_detail.toPlainText(),
+                  ins.result_text.text() + "\n" + ins.result_detail.toPlainText())
             qkey = query_cache_key("周杰伦的真无损，评分80以上")
             qhit = db.get_ai_cache(qkey)
             check("筛选条件写入 ai_cache(kind='query')",
@@ -400,19 +403,23 @@ def main():
                   str(qhit))
             captured.clear()
             shown.clear()
+            w.inspector.clear()
             w.on_ai("query")
             check("同查询句命中缓存不再请求，仍本地过滤展示",
-                  captured == [] and len(shown) == 1
-                  and "在当前扫描结果命中 2 首" in shown[0]["text"])
+                  captured == [] and len(shown) == 0
+                  and w.inspector.current_mode == "result"
+                  and "在当前扫描结果命中 2 首" in w.inspector.result_text.text())
             shown.clear()
             w.ops._show_query_results(
                 "没有这首歌", {"artist": "不存在的歌手"})
             check("0 命中文案含当前扫描结果与重试提示",
-                  len(shown) == 1
+                  len(shown) == 0
+                  and w.inspector.current_mode == "result"
                   and "在当前扫描结果命中 0 首（仅已分析成功的曲目）"
-                  in shown[0]["text"]
+                  in w.inspector.result_text.text()
                   and "当前没有命中；可先扫描更多曲库，再试。"
-                  in shown[0]["text"], str(shown))
+                  in w.inspector.result_text.text(),
+                  w.inspector.result_text.text())
 
             print("5. 多模态灰区裁决：PNG data URL / 缓存 verdict+multimodal")
             db.clear_ai_cache()

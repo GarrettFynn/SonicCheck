@@ -1240,3 +1240,69 @@ QToolButton[class="librarySwitcher"]:focus {
 #WorkbenchWindow {
     background-color: $bg_base;
 }
+
+/* --- P2c-1 Inspector：只读详情 / 对比 / 结果 --- */
+QLabel#InspectorResultTitle {
+    color: $text_primary;
+    font-size: $font_size_title;
+    font-weight: $font_weight_semibold;
+}
+QLabel#InspectorResultText {
+    color: $text_secondary;
+    font-size: $font_size_secondary;
+}
+QPlainTextEdit#InspectorResultDetail {
+    background-color: $bg_inset;
+    border: 1px solid $line_border;
+    border-radius: $radius_control;
+    color: $text_secondary;
+    font-family: $font_mono;
+    font-size: $font_size_small;
+    padding: $space_2;
+}
+QTableWidget#InspectorCompareTable {
+    background-color: $bg_inset;
+    alternate-background-color: $bg_raised;
+    border: 1px solid $line_border;
+    border-radius: $radius_control;
+    color: $text_secondary;
+    font-size: $font_size_small;
+    gridline-color: $line_divider;
+    outline: 0;
+}
+QTableWidget#InspectorCompareTable::item {
+    padding: 3px $space_1;
+}
+QComboBox#InspectorCompareGroup {
+    background-color: $bg_inset;
+    border: 1px solid $line_border;
+    border-radius: $radius_control;
+    color: $text_primary;
+    padding: 4px $space_2;
+    font-size: $font_size_secondary;
+}
+QComboBox#InspectorCompareGroup:focus {
+    border-color: $accent_start;
+}
+QLabel[class="InspectorMeta"] {
+    color: $text_muted;
+    font-size: $font_size_small;
+}
+QLabel[class="InspectorDetailValue"] {
+    color: $text_secondary;
+    font-size: $font_size_small;
+}
+QPushButton[class="inspectorLink"] {
+    background-color: transparent;
+    border: none;
+    color: $text_muted;
+    font-size: $font_size_small;
+    padding: 2px 0;
+    text-align: left;
+}
+QPushButton[class="inspectorLink"]:hover {
+    color: $accent_text;
+}
+QPushButton[class="inspectorLink"]:disabled {
+    color: $text_disabled;
+}

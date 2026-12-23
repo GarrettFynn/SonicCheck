@@ -263,9 +263,15 @@ def main() -> int:
     # 5. Inspector 只读 + 与列表同色
     print("5. Inspector 只读版")
     insp = InspectorPanel()
-    check("Inspector 初始为空态", insp.current_item is None)
-    check("Inspector 无任何按钮（只读）",
-          len(insp.findChildren(QAbstractButton)) == 0)
+    check("Inspector 初始为空态且模式条隐藏",
+          insp.current_item is None and insp.current_mode == "empty"
+          and insp.mode_bar.isHidden())
+    check("Inspector 详情模式只读（无写动作按钮，仅隐藏的模式条/兼容入口）",
+          (insp.set_item(it_true) or True)
+          and insp.current_mode == "detail"
+          and not insp.btn_legacy_detail.isHidden()
+          and not hasattr(insp, "btn_quarantine")
+          and not hasattr(insp, "btn_apply"))
     check("Inspector 含 ScoreRing / SpectrumView",
           len(insp.findChildren(ScoreRing)) == 1
           and hasattr(insp.spectrum, "set_data"))

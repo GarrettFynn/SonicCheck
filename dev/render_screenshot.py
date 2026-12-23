@@ -12,6 +12,8 @@
   p2b_command_palette.png            命令面板（P2b-1，分组动作 + 快捷键）
   p2b2_workbench_shell_1440x900.png  单壳工作台页 1440x900（P2b-2 左导航嵌入）
   p2b2_workbench_shell_1280x800.png  单壳工作台页 1280x800
+  p2c1_inspector_compare_1440x900.png Inspector 只读对比（P2c-1）
+  p2c1_inspector_result_1440x900.png Inspector 只读结果（P2c-1）
 
 仓库不含 samples/ 时，用内置 ffmpeg 在临时目录合成 6 个样本：
 真无损 / 有损转码（假无损）/ 疑似升频 / 损坏文件 / DRM 保护 / 假无损（24bit 低 DR）。
@@ -234,6 +236,22 @@ def main() -> int:
         win.resize(1280, 800)
         _pump(app, 5, 0.1)
         _save(win, out_dir / "m2_scan_screenshot_1280x800.png")
+
+        # P2c-1 Inspector 只读对比 / 只读结果（用真实扫描结果构造展示夹具）
+        from core.deduper import DupGroup
+        win.resize(1440, 900)
+        done_items = sorted(
+            [r for r in results.values() if r.status == "done"],
+            key=lambda x: float(x.score or 0), reverse=True)
+        if len(done_items) >= 2:
+            g = DupGroup(label="夜曲（截图夹具）",
+                         items=done_items[:2], fp_note="声纹相似 91%")
+            win.inspector.show_compare([g])
+            _pump(app, 4, 0.08)
+            _save(win, out_dir / "p2c1_inspector_compare_1440x900.png")
+        win.ops._show_query_results("假无损", {"is_fake": True})
+        _pump(app, 4, 0.08)
+        _save(win, out_dir / "p2c1_inspector_result_1440x900.png")
         win.close()
         _pump(app, 2, 0.05)
 

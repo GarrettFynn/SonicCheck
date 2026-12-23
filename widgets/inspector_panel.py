@@ -1,24 +1,44 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""右侧只读 Inspector（P1）：展示选中行的判定、评分、频谱与证据。
+"""右侧 Inspector（P1 只读 → P2c-1 只读展示接管）。
 
-只读：不提供任何动作按钮，不改判定、不写文件/状态库；双击行仍走既有
-DetailDialog 控制器接线（P2 才讨论接管）。
+P2c-1 起 Inspector 承担三类只读展示：
+- 详情：选中行的核心证据 + 完整元数据（接管 DetailDialog 展示职责）；
+- 对比：重复组的只读指标表 + 双文件叠加频谱（接管 CompareDialog 的
+  MODE_COMPARE 展示职责；MODE_DEDUPE 写确认仍保留原对话框）；
+- 结果：整库顾问 / 自然语言查询 / 传输校验等只读结果，不再弹模态框。
+
+旧版 DetailDialog / CompareDialog 仍由控制器通过兼容入口按需打开。
 """
 
-from PyQt6.QtCore import QRectF, Qt
+from pathlib import Path
+
+from PyQt6.QtCore import QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import QPainter, QPen
-from PyQt6.QtWidgets import (QAbstractScrollArea, QFrame, QHBoxLayout, QLabel,
-                             QScrollArea, QSizePolicy, QStackedWidget,
-                             QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import (QAbstractScrollArea, QComboBox, QFormLayout,
+                             QFrame, QHBoxLayout, QHeaderView, QLabel,
+                             QPlainTextEdit, QPushButton, QScrollArea,
+                             QSizePolicy, QStackedWidget, QTableWidget,
+                             QTableWidgetItem, QVBoxLayout, QWidget)
 
 from models.result_item import STATUS_DONE
+from widgets.compare_dialog import METRIC_ROWS
 from widgets.result_style import (duration_text, format_text, item_subtitle,
                                   score_value, tone_color, tone_token,
                                   verdict_for, verdict_summary)
 from widgets.spectrum_view import SpectrumView
 from widgets.theme import SPACE_MD, SPACE_SM, SPACE_XS, color, icon
-from widgets.ui_kit import Badge, EmptyState
+from widgets.ui_kit import Badge, EmptyState, SegmentedControl
+
+
+def _fmt_size(path: str) -> str:
+    try:
+        size = Path(path).stat().st_size
+    except OSError:
+        return "未知"
+    if size >= 1024 * 1024:
+        return f"{size / 1024 / 1024:.1f} MB"
+    return f"{size / 1024:.1f} KB"
 
 
 class ScoreRing(QWidget):
@@ -84,15 +104,22 @@ class ScoreRing(QWidget):
 
 
 class InspectorPanel(QFrame):
+    legacy_detail_requested = pyqtSignal(str)
+    legacy_compare_requested = pyqtSignal()
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("InspectorPanel")
         self.setProperty("class", "Card")
         self.setMinimumWidth(224)
-        self.setMaximumWidth(288)
+        self.setMaximumWidth(320)
         self.setSizePolicy(QSizePolicy.Policy.Preferred,
                            QSizePolicy.Policy.Expanding)
         self._item = None
+        self._compare_groups = []
+        self._result_payload = None
+        self._result_action_callback = None
+        self._mode = "empty"
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(SPACE_MD, SPACE_SM, SPACE_MD, SPACE_SM)
@@ -111,29 +138,42 @@ class InspectorPanel(QFrame):
         head.addStretch(1)
         lay.addLayout(head)
 
+        self.mode_bar = SegmentedControl(["详情", "对比", "结果"], 0, self)
+        self.mode_bar.currentChanged.connect(self._on_mode_clicked)
+        self.mode_bar.hide()
+        lay.addWidget(self.mode_bar)
+
         self.stack = QStackedWidget(self)
         self.empty_state = EmptyState(
             "选择一首曲目",
-            "单击结果表中的行查看判定、频谱与指标；双击仍打开完整详情。",
+            "单击结果表中的行查看判定、频谱与指标；详情、对比与只读结果都在此展示。",
             "wave", self)
         self.stack.addWidget(self.empty_state)
         self._content = self._build_content()
-        self._scroll = QScrollArea(self)
-        self._scroll.setObjectName("InspectorScroll")
-        self._scroll.setWidgetResizable(True)
-        self._scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self._scroll.setHorizontalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self._scroll.setVerticalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        self._scroll.setSizeAdjustPolicy(
-            QAbstractScrollArea.SizeAdjustPolicy.AdjustIgnored)
-        self._scroll.setWidget(self._content)
+        self._scroll = self._make_scroll(self._content)
         self.stack.addWidget(self._scroll)
+        self._compare_scroll = self._make_scroll(self._build_compare_page())
+        self.stack.addWidget(self._compare_scroll)
+        self._result_scroll = self._make_scroll(self._build_result_page())
+        self.stack.addWidget(self._result_scroll)
         self.stack.setCurrentWidget(self.empty_state)
         lay.addWidget(self.stack, 1)
 
-    # ---------------- 内容区 ----------------
+    def _make_scroll(self, page: QWidget) -> QScrollArea:
+        scroll = QScrollArea(self)
+        scroll.setObjectName("InspectorScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        scroll.setSizeAdjustPolicy(
+            QAbstractScrollArea.SizeAdjustPolicy.AdjustIgnored)
+        scroll.setWidget(page)
+        return scroll
+
+    # ---------------- 详情页 ----------------
     def _build_content(self) -> QWidget:
         page = QWidget(self)
         lay = QVBoxLayout(page)
@@ -143,6 +183,9 @@ class InspectorPanel(QFrame):
         self.lbl_name = QLabel("—", page)
         self.lbl_name.setObjectName("InspectorFilename")
         self.lbl_name.setWordWrap(True)
+        self.lbl_name.setMinimumWidth(0)
+        self.lbl_name.setSizePolicy(QSizePolicy.Policy.Ignored,
+                                    QSizePolicy.Policy.Preferred)
         self.lbl_name.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse)
         lay.addWidget(self.lbl_name)
@@ -150,6 +193,9 @@ class InspectorPanel(QFrame):
         self.lbl_meta = QLabel("—", page)
         self.lbl_meta.setObjectName("InspectorMeta")
         self.lbl_meta.setWordWrap(True)
+        self.lbl_meta.setMinimumWidth(0)
+        self.lbl_meta.setSizePolicy(QSizePolicy.Policy.Ignored,
+                                    QSizePolicy.Policy.Preferred)
         lay.addWidget(self.lbl_meta)
 
         # 评分卡：环 + 判定徽章 + 摘要
@@ -171,6 +217,9 @@ class InspectorPanel(QFrame):
         self.lbl_summary = QLabel("—", score_card)
         self.lbl_summary.setObjectName("InspectorSummary")
         self.lbl_summary.setWordWrap(True)
+        self.lbl_summary.setMinimumWidth(0)
+        self.lbl_summary.setSizePolicy(QSizePolicy.Policy.Ignored,
+                                       QSizePolicy.Policy.Preferred)
         copy.addWidget(self.lbl_summary)
         sc_lay.addLayout(copy, 1)
         lay.addWidget(score_card)
@@ -200,6 +249,9 @@ class InspectorPanel(QFrame):
                                      spec_card)
         self.lbl_spec_empty.setProperty("class", "InspectorMeta")
         self.lbl_spec_empty.setWordWrap(True)
+        self.lbl_spec_empty.setMinimumWidth(0)
+        self.lbl_spec_empty.setSizePolicy(QSizePolicy.Policy.Ignored,
+                                          QSizePolicy.Policy.Preferred)
         spec_lay.addWidget(self.lbl_spec_empty)
         self.lbl_spec_empty.hide()
         lay.addWidget(spec_card)
@@ -215,6 +267,47 @@ class InspectorPanel(QFrame):
                 self.ev_format_icon.parentWidget()):
             lay.addWidget(widget)
 
+        # 完整详情（接管 DetailDialog 的展示字段）
+        detail_card = QFrame(page)
+        detail_card.setProperty("class", "Inset")
+        form = QFormLayout(detail_card)
+        form.setContentsMargins(SPACE_SM, SPACE_XS + 2, SPACE_SM,
+                                SPACE_XS + 2)
+        form.setHorizontalSpacing(SPACE_SM)
+        form.setVerticalSpacing(2)
+        self.detail_values = {}
+        for key, title in (
+                ("path", "完整路径"), ("size", "文件大小"),
+                ("tag_title", "歌名(标签)"), ("tag_artist", "歌手(标签)"),
+                ("format", "格式 / 编码"), ("tech", "采样 / 位深"),
+                ("bitrate", "比特率"), ("duration", "时长 / 声道"),
+                ("cut40", "-40dB 截止"), ("cut60", "-60dB 截止"),
+                ("cut80", "-80dB 截止"), ("cliff", "频谱断崖"),
+                ("correlation", "立体声相关"), ("peak", "峰值电平"),
+                ("score", "综合评分"), ("verdict", "判定"),
+                ("reasons", "判定原因")):
+            k = QLabel(title, detail_card)
+            k.setProperty("class", "InspectorMeta")
+            v = QLabel("—", detail_card)
+            v.setProperty("class", "InspectorDetailValue")
+            v.setWordWrap(True)
+            v.setMinimumWidth(0)
+            v.setSizePolicy(QSizePolicy.Policy.Ignored,
+                            QSizePolicy.Policy.Preferred)
+            v.setTextInteractionFlags(
+                Qt.TextInteractionFlag.TextSelectableByMouse)
+            form.addRow(k, v)
+            self.detail_values[key] = v
+        lay.addWidget(detail_card)
+
+        # 兼容入口：旧版详情窗口（默认展示已在 Inspector）
+        self.btn_legacy_detail = QPushButton("旧版详情窗口（兼容）", page)
+        self.btn_legacy_detail.setProperty("class", "inspectorLink")
+        self.btn_legacy_detail.setToolTip(
+            "仍打开独立 DetailDialog 窗口（兼容入口；默认双击已在 Inspector 展示）")
+        self.btn_legacy_detail.clicked.connect(self._emit_legacy_detail)
+        lay.addWidget(self.btn_legacy_detail,
+                      alignment=Qt.AlignmentFlag.AlignLeft)
         lay.addStretch(1)
         return page
 
@@ -236,23 +329,270 @@ class InspectorPanel(QFrame):
         lay.addWidget(val)
         return ic, val
 
+    # ---------------- 对比页 ----------------
+    def _build_compare_page(self) -> QWidget:
+        page = QWidget(self)
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(SPACE_XS)
+
+        self.lbl_compare_hint = QLabel("—", page)
+        self.lbl_compare_hint.setProperty("class", "InspectorMeta")
+        self.lbl_compare_hint.setWordWrap(True)
+        self.lbl_compare_hint.setMinimumWidth(0)
+        self.lbl_compare_hint.setSizePolicy(QSizePolicy.Policy.Ignored,
+                                            QSizePolicy.Policy.Preferred)
+        lay.addWidget(self.lbl_compare_hint)
+
+        self.compare_group_combo = QComboBox(page)
+        self.compare_group_combo.setObjectName("InspectorCompareGroup")
+        self.compare_group_combo.setToolTip("选择要查看的重复组")
+        self.compare_group_combo.currentIndexChanged.connect(
+            self._show_compare_group)
+        lay.addWidget(self.compare_group_combo)
+
+        self.compare_table = QTableWidget(0, 1, page)
+        self.compare_table.setObjectName("InspectorCompareTable")
+        self.compare_table.setEditTriggers(
+            QTableWidget.EditTrigger.NoEditTriggers)
+        self.compare_table.setSelectionMode(
+            QTableWidget.SelectionMode.NoSelection)
+        self.compare_table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.compare_table.verticalHeader().setVisible(False)
+        self.compare_table.setWordWrap(False)
+        self.compare_table.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.compare_table.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.compare_table.setMinimumHeight(160)
+        lay.addWidget(self.compare_table)
+
+        self.compare_spectrum = SpectrumView(page)
+        self.compare_spectrum.setMinimumHeight(92)
+        self.compare_spectrum.setFixedHeight(92)
+        self.compare_spectrum.hide()
+        lay.addWidget(self.compare_spectrum)
+
+        self.btn_legacy_compare = QPushButton("旧版对比窗口（兼容）", page)
+        self.btn_legacy_compare.setProperty("class", "inspectorLink")
+        self.btn_legacy_compare.setToolTip(
+            "仍打开独立 CompareDialog 窗口（兼容入口；只读对比默认在 Inspector 展示）")
+        self.btn_legacy_compare.clicked.connect(
+            lambda: self.legacy_compare_requested.emit())
+        lay.addWidget(self.btn_legacy_compare,
+                      alignment=Qt.AlignmentFlag.AlignLeft)
+        lay.addStretch(1)
+        return page
+
+    def _show_compare_group(self, idx: int) -> None:
+        if idx < 0 or idx >= len(self._compare_groups):
+            return
+        g = self._compare_groups[idx]
+        files = list(getattr(g, "items", None) or [])
+        self.lbl_compare_hint.setText(
+            f"组「{g.label}」共 {len(files)} 个文件，按评分降序"
+            + (f"；{g.fp_note}" if getattr(g, "fp_note", "") else ""))
+        rows = list(METRIC_ROWS)
+        self.compare_table.clear()
+        self.compare_table.setRowCount(len(rows))
+        self.compare_table.setColumnCount(len(files) + 1)
+        self.compare_table.setHorizontalHeaderLabels(
+            ["指标"] + [str(f.filename) for f in files])
+        for r, (name, getter) in enumerate(rows):
+            head = QTableWidgetItem(name)
+            self.compare_table.setItem(r, 0, head)
+            for c, item in enumerate(files, start=1):
+                try:
+                    val = getter(item)
+                except Exception:
+                    val = "—"
+                cell = QTableWidgetItem(str(val))
+                cell.setToolTip(
+                    str(getattr(item, "filepath", "")) if name == "文件路径"
+                    else str(val))
+                self.compare_table.setItem(r, c, cell)
+        hdr = self.compare_table.horizontalHeader()
+        hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        for c in range(1, len(files) + 1):
+            hdr.setSectionResizeMode(c, QHeaderView.ResizeMode.Stretch)
+        self.compare_table.resizeRowsToContents()
+        self.compare_table.setFixedHeight(34 + len(rows) * 26)
+
+        if len(files) == 2 and all(
+                (getattr(i, "detail", None) or {}).get("spectrum")
+                for i in files):
+            s0, s1 = files
+            d0 = s0.detail or {}
+            cut = ((d0.get("cutoffs") or {}).get(
+                "-60dB", getattr(s0, "cutoff_60db", 0)) or 0)
+            self.compare_spectrum.setVisible(True)
+            self.compare_spectrum.set_data(
+                d0.get("spectrum", b""),
+                cliff_freq=d0.get("cliff_freq", 0), cutoff_60db=cut)
+            self.compare_spectrum.set_overlay((s1.detail or {}).get(
+                "spectrum", b""))
+        else:
+            self.compare_spectrum.setVisible(False)
+            self.compare_spectrum.set_overlay(b"")
+
+    # ---------------- 结果页 ----------------
+    def _build_result_page(self) -> QWidget:
+        page = QWidget(self)
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(SPACE_XS)
+
+        self.result_title = QLabel("—", page)
+        self.result_title.setObjectName("InspectorResultTitle")
+        self.result_title.setWordWrap(True)
+        self.result_title.setMinimumWidth(0)
+        self.result_title.setSizePolicy(QSizePolicy.Policy.Ignored,
+                                        QSizePolicy.Policy.Preferred)
+        lay.addWidget(self.result_title)
+
+        self.result_text = QLabel("—", page)
+        self.result_text.setObjectName("InspectorResultText")
+        self.result_text.setWordWrap(True)
+        self.result_text.setMinimumWidth(0)
+        self.result_text.setSizePolicy(QSizePolicy.Policy.Ignored,
+                                       QSizePolicy.Policy.Preferred)
+        self.result_text.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse)
+        lay.addWidget(self.result_text)
+
+        self.result_detail = QPlainTextEdit(page)
+        self.result_detail.setObjectName("InspectorResultDetail")
+        self.result_detail.setReadOnly(True)
+        self.result_detail.setLineWrapMode(
+            QPlainTextEdit.LineWrapMode.WidgetWidth)
+        self.result_detail.setMinimumHeight(220)
+        self.result_detail.hide()
+        lay.addWidget(self.result_detail)
+
+        self.btn_result_action = QPushButton("", page)
+        self.btn_result_action.setProperty("class", "ghost")
+        self.btn_result_action.clicked.connect(self._on_result_action)
+        self.btn_result_action.hide()
+        lay.addWidget(self.btn_result_action,
+                      alignment=Qt.AlignmentFlag.AlignLeft)
+        lay.addStretch(1)
+        return page
+
+    def _on_result_action(self) -> None:
+        cb = self._result_action_callback
+        if callable(cb):
+            cb()
+
+    # ---------------- 模式切换 ----------------
+    def _update_mode_tabs(self) -> None:
+        buttons = self.mode_bar.buttons
+        if len(buttons) == 3:
+            buttons[0].setEnabled(self._item is not None)
+            buttons[1].setEnabled(bool(self._compare_groups))
+            buttons[2].setEnabled(self._result_payload is not None)
+        has_any = (self._item is not None or bool(self._compare_groups)
+                   or self._result_payload is not None)
+        self.mode_bar.setVisible(has_any)
+
+    def _sync_mode_selection(self) -> None:
+        idx = {"detail": 0, "compare": 1, "result": 2}.get(self._mode, -1)
+        self.mode_bar.blockSignals(True)
+        if idx >= 0:
+            self.mode_bar.setCurrentIndex(idx)
+        self.mode_bar.blockSignals(False)
+
+    def _activate_mode(self, mode: str) -> None:
+        self._mode = mode
+        self._update_mode_tabs()
+        self._sync_mode_selection()
+        if mode == "detail":
+            self.stack.setCurrentWidget(self._scroll)
+        elif mode == "compare":
+            self.stack.setCurrentWidget(self._compare_scroll)
+        elif mode == "result":
+            self.stack.setCurrentWidget(self._result_scroll)
+        else:
+            self.stack.setCurrentWidget(self.empty_state)
+
+    def _on_mode_clicked(self, idx: int) -> None:
+        if idx == 0 and self._item is not None:
+            self._activate_mode("detail")
+        elif idx == 1 and self._compare_groups:
+            self._activate_mode("compare")
+        elif idx == 2 and self._result_payload is not None:
+            self._activate_mode("result")
+        else:
+            self._sync_mode_selection()
+
+    def _emit_legacy_detail(self) -> None:
+        if self._item is not None:
+            self.legacy_detail_requested.emit(
+                str(getattr(self._item, "filepath", "") or ""))
+
     # ---------------- 数据 ----------------
     @property
     def current_item(self):
         return self._item
 
+    @property
+    def current_mode(self) -> str:
+        return self._mode
+
+    @property
+    def current_compare_groups(self) -> list:
+        return list(self._compare_groups)
+
+    @property
+    def current_result(self):
+        return self._result_payload
+
     def clear(self) -> None:
         self._item = None
+        self._compare_groups = []
+        self._result_payload = None
+        self._result_action_callback = None
+        self._mode = "empty"
         self.spectrum.set_data(b"")
+        self.compare_spectrum.set_data(b"")
+        self.compare_spectrum.set_overlay(b"")
+        self.compare_spectrum.hide()
+        self.compare_group_combo.blockSignals(True)
+        self.compare_group_combo.clear()
+        self.compare_group_combo.blockSignals(False)
+        self.compare_table.setRowCount(0)
+        self.compare_table.setColumnCount(1)
+        self.result_title.setText("—")
+        self.result_text.setText("—")
+        self.result_detail.clear()
+        self.result_detail.hide()
+        self.btn_result_action.hide()
+        self.mode_bar.hide()
+        self._sync_mode_selection()
         self.stack.setCurrentWidget(self.empty_state)
         self._scroll.verticalScrollBar().setValue(0)
+        self._compare_scroll.verticalScrollBar().setValue(0)
+        self._result_scroll.verticalScrollBar().setValue(0)
+
+    def clear_selection(self) -> None:
+        """列表无选中行时调用：清详情；对比/结果展示保持不被打断。"""
+        self._item = None
+        if self._mode in ("detail", "empty"):
+            self._mode = "empty"
+            self._sync_mode_selection()
+            self.stack.setCurrentWidget(self.empty_state)
+        self._update_mode_tabs()
+
+    def show_detail(self, item) -> None:
+        self.set_item(item)
 
     def set_item(self, item) -> None:
         if item is None:
-            self.clear()
+            self.clear_selection()
             return
         self._item = item
         detail = item.detail or {}
+        meta = detail.get("meta") or {}
+        cutoffs = detail.get("cutoffs") or {}
         self.lbl_name.setText(str(item.filename or item.stem or "—"))
         self.lbl_name.setToolTip(str(item.filepath or ""))
         meta_bits = [item_subtitle(item)]
@@ -269,8 +609,6 @@ class InspectorPanel(QFrame):
         self.lbl_summary.setText(verdict_summary(item))
         self.lbl_summary.setToolTip(str(item.error_message or ""))
 
-        cutoffs = detail.get("cutoffs") or {}
-        done = item.status == STATUS_DONE
         try:
             cutoff = float(cutoffs.get("-60dB", item.cutoff_60db) or 0)
         except (TypeError, ValueError):
@@ -283,16 +621,19 @@ class InspectorPanel(QFrame):
         raw_spec = detail.get("spectrum", b"")
         self.spectrum.set_data(raw_spec,
                                cliff_freq=cliff,
-                               cutoff_60db=cutoff if done else 0)
+                               cutoff_60db=cutoff if item.status == STATUS_DONE else 0)
         self.spectrum.set_overlay(b"")
         has_spec = bool(raw_spec)
         self.spectrum.setVisible(has_spec)
         self.lbl_spec_empty.setVisible(not has_spec)
         self.lbl_cutoff.setText(
-            f"{cutoff / 1000:.1f} kHz" if done and cutoff > 0 else "—")
+            f"{cutoff / 1000:.1f} kHz"
+            if item.status == STATUS_DONE and cutoff > 0 else "—")
         self.ev_cutoff.setText(
-            f"{cutoff / 1000:.1f} kHz" if done and cutoff > 0 else "—")
-        self.ev_dr.setText(f"DR {dr:.1f}" if done and dr > 0 else "—")
+            f"{cutoff / 1000:.1f} kHz"
+            if item.status == STATUS_DONE and cutoff > 0 else "—")
+        self.ev_dr.setText(f"DR {dr:.1f}"
+                           if item.status == STATUS_DONE and dr > 0 else "—")
         self.ev_format.setText(format_text(item))
 
         tok = tone_token(tone)
@@ -303,5 +644,105 @@ class InspectorPanel(QFrame):
                     self.ev_format_icon):
             lbl.setPixmap(icon(icon_name, tok, 14).pixmap(14, 14))
 
-        self.stack.setCurrentWidget(self._scroll)
+        # 完整详情字段
+        def _cut(key):
+            try:
+                return f"{float(cutoffs.get(key, 0) or 0):.0f} Hz"
+            except (TypeError, ValueError):
+                return "—"
+        br = meta.get("bitrate", 0) or 0
+        dur_s = meta.get("duration", 0) or 0
+        try:
+            dur_text = (f"{int(dur_s // 60)}:{int(dur_s % 60):02d}"
+                        if dur_s else "—")
+        except (TypeError, ValueError):
+            dur_text = "—"
+        try:
+            corr = f"{float(detail.get('correlation', 0) or 0):.3f}"
+        except (TypeError, ValueError):
+            corr = "—"
+        try:
+            peak = f"{float(detail.get('peak', 0) or 0):.2f} dB"
+        except (TypeError, ValueError):
+            peak = "—"
+        try:
+            dr_text = f"{float(detail.get('dr', item.dr) or 0):.1f} dB"
+        except (TypeError, ValueError):
+            dr_text = "—"
+        cliff_text = (f"{detail.get('cliff_freq', 0):.0f} Hz 处断崖"
+                      if detail.get("cliff") else "无")
+        values = {
+            "path": str(item.filepath or "—"),
+            "size": _fmt_size(str(item.filepath or "")),
+            "tag_title": str(meta.get("title") or "—"),
+            "tag_artist": str(meta.get("artist") or "—"),
+            "format": f"{meta.get('format', '?')} / {meta.get('codec', '?')}",
+            "tech": (f"{meta.get('sample_rate', 0)} Hz / "
+                     f"{meta.get('bit_depth', 0)} bit"),
+            "bitrate": f"{br // 1000} kbps" if br else "—",
+            "duration": f"{dur_text} / {meta.get('channels', 0)} 声道",
+            "cut40": _cut("-40dB"), "cut60": _cut("-60dB"),
+            "cut80": _cut("-80dB"), "cliff": cliff_text,
+            "correlation": corr, "peak": peak, "score": str(item.score),
+            "verdict": "假无损" if item.is_fake else "真无损",
+            "reasons": "\n".join(item.fake_reasons) if item.fake_reasons else "—",
+        }
+        for key, label_w in self.detail_values.items():
+            label_w.setText(values.get(key, "—"))
+        self.btn_legacy_detail.setEnabled(
+            bool(str(item.filepath or "").strip()))
+
+        self._activate_mode("detail")
         self._scroll.verticalScrollBar().setValue(0)
+
+    def show_compare(self, groups: list, focus_item=None) -> None:
+        self._compare_groups = list(groups or [])
+        self.compare_group_combo.blockSignals(True)
+        self.compare_group_combo.clear()
+        for g in self._compare_groups:
+            self.compare_group_combo.addItem(
+                f"{getattr(g, 'label', '组')}（{len(getattr(g, 'items', []) or [])} 个）")
+        idx = 0
+        focus = focus_item if focus_item is not None else self._item
+        if focus is not None:
+            fp = getattr(focus, "filepath", None)
+            for i, g in enumerate(self._compare_groups):
+                if any(x is focus or (fp and getattr(x, "filepath", None) == fp)
+                       for x in (getattr(g, "items", None) or [])):
+                    idx = i
+                    break
+        if self._compare_groups:
+            self.compare_group_combo.setCurrentIndex(idx)
+        self.compare_group_combo.blockSignals(False)
+        if self._compare_groups:
+            self._show_compare_group(idx)
+        else:
+            self.lbl_compare_hint.setText("当前没有重复组")
+            self.compare_table.setRowCount(0)
+            self.compare_spectrum.hide()
+        self._activate_mode("compare")
+        self._compare_scroll.verticalScrollBar().setValue(0)
+
+    def show_result(self, title: str, text: str, details: str = "",
+                    tone: str = "info", action_text: str = "",
+                    action_callback=None) -> None:
+        self.result_title.setText(str(title or "—"))
+        self.result_title.setProperty("tone", tone)
+        self.result_text.setText(str(text or ""))
+        details = str(details or "")
+        self.result_detail.setPlainText(details)
+        self.result_detail.setVisible(bool(details))
+        self._result_action_callback = action_callback
+        self.btn_result_action.setText(str(action_text or ""))
+        self.btn_result_action.setVisible(bool(action_text))
+        self._result_payload = {
+            "title": str(title or ""), "text": str(text or ""),
+            "details": details, "tone": tone,
+            "action_text": str(action_text or ""),
+        }
+        self._activate_mode("result")
+        self._result_scroll.verticalScrollBar().setValue(0)
+        style = self.result_title.style()
+        if style is not None:
+            style.unpolish(self.result_title)
+            style.polish(self.result_title)
