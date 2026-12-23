@@ -28,7 +28,7 @@ class SummaryBar(QFrame):
                                    icon_name="note")
         self.card_fake = StatCard("疑似假无损", "—", "占已扫描曲目 —",
                                   icon_name="alert")
-        self.card_true = StatCard("通过无损", "—", "占已扫描曲目 —",
+        self.card_true = StatCard("真无损", "—", "占已扫描曲目 —",
                                   icon_name="shield")
         self.card_avg = StatCard("平均评分", "—", "满分 100",
                                  icon_name="spark")
@@ -38,7 +38,7 @@ class SummaryBar(QFrame):
             lay.addWidget(card, 1)
 
     def update_stats(self, total: int, fake_count: int,
-                     avg_score: float) -> None:
+                     avg_score: float, true_count: int | None = None) -> None:
         if total <= 0:  # 防除零
             self.label.setText("汇总: 共 0 首")
             self.card_total.set_value("0", "已扫描完成")
@@ -55,7 +55,10 @@ class SummaryBar(QFrame):
         self.card_fake.set_value(str(fake_count),
                                  f"占已扫描曲目 {pct:.1f}%")
         self.card_fake.set_accent(fake_count > 0)
-        true_count = max(0, total - fake_count)
+        if true_count is None:
+            true_count = max(0, total - fake_count)
+        else:
+            true_count = max(0, min(total, int(true_count)))
         self.card_true.set_value(
             str(true_count), f"占比 {true_count / total * 100:.1f}%")
         try:
@@ -63,6 +66,10 @@ class SummaryBar(QFrame):
         except (TypeError, ValueError):
             avg_text = "—"
         self.card_avg.set_value(avg_text, "满分 100")
+
+    def occupied_height(self) -> int:
+        """汇总条当前占用高度（供 Toast 避让）。"""
+        return self.height()
 
     def reset(self) -> None:
         self.label.setText("汇总: 尚未开始扫描")

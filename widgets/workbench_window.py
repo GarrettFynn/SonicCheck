@@ -61,6 +61,8 @@ class WorkbenchWindow(QWidget):
         if callable(mount):
             self._shell_host = parent
             self._embedded = True
+            # 嵌入单壳后由左导航承担一级标签切换，隐藏内层重复 tabBar
+            self.tabs.tabBar().setVisible(False)
             mount(self)
         else:
             self.resize(1320, 820)

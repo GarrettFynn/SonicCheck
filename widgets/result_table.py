@@ -93,7 +93,7 @@ class ResultTable(QWidget):
         # 主操作：在工具栏保持可见；其余批处理动作收进「更多 ▾」
         self.btn_export = QPushButton("导出CSV", self)
         self.btn_export.setEnabled(False)   # M3 启用
-        self.btn_report = QPushButton("导出报告(HTML)", self)
+        self.btn_report = QPushButton("导出报告", self)
         self.btn_report.setEnabled(False)   # V13-5：有结果后启用
         self.btn_report.setProperty("class", "toolbarPrimary")
         self.btn_report.setIcon(icon("download", "accent_text", 14))
@@ -116,7 +116,6 @@ class ResultTable(QWidget):
         # 无记录时由控制器在日志里说明，不做误禁用）
         # 批 1：待处理队列（标记 ≠ 删除，处置由人工确认）
         self.btn_marks = QPushButton("待处理队列", self)
-        self.btn_marks.setIcon(icon("alert", "sem_warn", 14))
         self.btn_marks.setToolTip(
             "集中查看重复/假无损/疑似升频/评分偏低的标记，逐条或批量处置")
         self.btn_undo_batch = QPushButton("撤销上一批", self)
@@ -130,21 +129,18 @@ class ResultTable(QWidget):
             "查看整理回执中心：批次/条目明细、条目级撤销、导出回执")
         # 批 2：AI 助手收进下拉菜单（避免第二排按钮溢出）
         self.btn_ai = QPushButton("AI 助手 ▾", self)
-        self.btn_ai.setIcon(icon("spark", "text_secondary", 14))
         self.btn_ai.setToolTip(
             "灰区音质裁决 / 多模态频谱裁决 / 命名建议 / 整库整理顾问 / "
             "重复组保留建议 / 自然语言查询（AI 只给建议，不改判定）")
         self.btn_ai.setMenu(self._build_ai_menu())
         # 批 3：传输清单收进下拉菜单（第二排控件已够多，不再堆按钮）
         self.btn_manifest = QPushButton("传输清单 ▾", self)
-        self.btn_manifest.setIcon(icon("drive", "text_secondary", 14))
         self.btn_manifest.setToolTip(
             "导出传输清单（路径/大小/hash/判定/评分/标记）"
             "，或校验目标介质（只读，不改任何文件）")
         self.btn_manifest.setMenu(self._build_manifest_menu())
         # v2.2.0：整理闭环（写回标签 / 按模板归整目录 / 导出 m3u8）
         self.btn_organize = QPushButton("整理 ▾", self)
-        self.btn_organize.setIcon(icon("archive", "text_secondary", 14))
         self.btn_organize.setToolTip(
             "写回标签（歌名/歌手/专辑/音轨/年份/封面）、按模板归整目录、"
             "导出歌单 m3u8")
@@ -202,6 +198,10 @@ class ResultTable(QWidget):
             if b.property("class") != "toolbarPrimary":
                 b.setProperty("class", "toolbar")
         self._sync_more_actions()
+        for b in (self.btn_report, self.btn_marks, self.btn_organize,
+                  self.btn_manifest, self.btn_ai, self.btn_more):
+            b.ensurePolished()
+            b.setMinimumWidth(b.sizeHint().width())
 
         self.btn_compare.clicked.connect(self.compare_clicked)
         self.btn_dedupe.clicked.connect(self.dedupe_clicked)
@@ -233,11 +233,15 @@ class ResultTable(QWidget):
         self.table.viewport().setMouseTracking(True)
         self.delegate = ResultItemDelegate(self.table)
         self.table.setItemDelegate(self.delegate)
-        self.table.horizontalHeader().setSectionResizeMode(
-            0, QHeaderView.ResizeMode.Stretch)
-        for col in range(1, len(COLUMNS)):
-            self.table.horizontalHeader().setSectionResizeMode(
-                col, QHeaderView.ResizeMode.ResizeToContents)
+        hdr = self.table.horizontalHeader()
+        hdr.setStretchLastSection(False)
+        for col in range(len(COLUMNS)):
+            hdr.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)
+        self.table.setHorizontalScrollMode(
+            QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.table.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self._apply_column_widths()
         self.table.setAlternatingRowColors(False)
         self.table.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableView.SelectionMode.ExtendedSelection)
@@ -285,6 +289,21 @@ class ResultTable(QWidget):
         self._sync_empty_overlay()
 
     # ---------------- 右侧 Inspector（P1 只读） ----------------
+    FILE_COL_MIN = 220
+
+    def _apply_column_widths(self) -> None:
+        """按可用宽度分配列宽：文件名列保底 220px，不足时横向滚动。"""
+        hdr = self.table.horizontalHeader()
+        if hdr.count() < len(COLUMNS):
+            return
+        fixed = [ResultItemDelegate.COL_WIDTHS.get(c, 96)
+                 for c in range(1, len(COLUMNS))]
+        viewport_w = max(1, self.table.viewport().width())
+        file_w = max(self.FILE_COL_MIN, viewport_w - sum(fixed))
+        self.table.setColumnWidth(0, file_w)
+        for col, width in enumerate(fixed, start=1):
+            self.table.setColumnWidth(col, width)
+
     def set_side_panel(self, widget, width: int = 260) -> None:
         """把只读 Inspector 放在结果表右侧；不改变表格 API 与信号。"""
         if widget is None:
@@ -311,6 +330,7 @@ class ResultTable(QWidget):
             elif et == QEvent.Type.Leave:
                 self.delegate.set_hover_row(-1)
             elif et == QEvent.Type.Resize:
+                self._apply_column_widths()
                 self._sync_empty_overlay()
         return super().eventFilter(obj, event)
 
@@ -357,7 +377,20 @@ class ResultTable(QWidget):
         self.empty_state.setGeometry(viewport.rect())
         filtered = (self.combo_filter.currentText() != "全部"
                     or bool(self.edit_search.text().strip()))
-        if self._view_mode in ("loading", "error"):
+        if self._view_mode == "loading":
+            p = self._view_payload
+            self._state_action = p.get("action", "")
+            self.empty_state.set_state(
+                p.get("title", ""), p.get("hint", ""),
+                p.get("icon_name", "wave"),
+                action_text=p.get("action_text", ""))
+        elif filtered:
+            # 筛选无匹配优先于过期错误态；真实加载态仍优先展示
+            self._state_action = "clear_filter"
+            self.empty_state.set_state(
+                "没有匹配的曲目", "调整筛选条件或搜索关键词后再试。", "search",
+                action_text="清除筛选")
+        elif self._view_mode == "error":
             p = self._view_payload
             self._state_action = p.get("action", "")
             self.empty_state.set_state(
@@ -369,13 +402,7 @@ class ResultTable(QWidget):
             self._state_action = p.get("action", "choose_folder")
             self.empty_state.set_state(
                 p.get("title", "还没有曲目"), p.get("hint", ""),
-                p.get("icon_name", "wave"),
-                action_text=p.get("action_text", "选择文件夹…"))
-        elif filtered:
-            self._state_action = "clear_filter"
-            self.empty_state.set_state(
-                "没有匹配的曲目", "调整筛选条件或搜索关键词后再试。", "search",
-                action_text="清除筛选")
+                p.get("icon_name", "wave"), action_text=p.get("action_text", "选择文件夹…"))
         else:
             self._state_action = "choose_folder"
             self.empty_state.set_state(

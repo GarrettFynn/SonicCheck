@@ -18,8 +18,6 @@ def shortcut_rows(registry) -> list:
             rows.append((action.shortcut, action.title, action.section))
     rows.extend([
         ("↑ / ↓", "结果表移动选中行（Inspector 同步）", "结果表"),
-        ("J / K", "结果表下一首 / 上一首（仅结果表聚焦时）", "结果表"),
-        ("Enter", "展开 / 聚焦 Inspector 详情（仅结果表聚焦时）", "结果表"),
         ("Esc", "关闭浮层 / 取消当前操作", "全局"),
     ])
     return rows

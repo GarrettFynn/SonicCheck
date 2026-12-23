@@ -1018,17 +1018,31 @@ QCheckBox::indicator, QRadioButton::indicator {
     width: 14px;
     height: 14px;
     border: 1px solid $line_border_strong;
-    border-radius: 4px;
     background-color: $bg_inset;
+}
+
+QCheckBox::indicator {
+    border-radius: 4px;
+}
+
+QRadioButton::indicator {
+    border-radius: 7px;
 }
 
 QCheckBox::indicator:hover, QRadioButton::indicator:hover {
     border-color: $accent_start;
 }
 
-QCheckBox::indicator:checked, QRadioButton::indicator:checked {
+QCheckBox::indicator:checked {
     background-color: $accent_start;
     border-color: $accent_start;
+    image: $check_icon_url;
+}
+
+QRadioButton::indicator:checked {
+    background-color: $accent_start;
+    border-color: $accent_start;
+    image: $radio_icon_url;
 }
 
 QCheckBox::indicator:disabled, QRadioButton::indicator:disabled {

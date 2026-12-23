@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import (QDialog, QDialogButtonBox, QHBoxLayout,
                              QTableWidget, QTableWidgetItem, QVBoxLayout,
                              QWidget)
 
+from widgets.result_style import verdict_for
 from widgets.theme import SPACE_MD, SPACE_SM, color as token_color
 
 COLOR_KEEP = token_color("sem_ok")
@@ -21,7 +22,7 @@ COLOR_CLEAR = token_color("sem_bad")
 
 METRIC_ROWS = [
     ("评分", lambda i: f"{i.score}"),
-    ("判定", lambda i: "假无损" if i.is_fake else "真无损"),
+    ("判定", lambda i: verdict_for(i)[0]),
     ("格式", lambda i: i.detail['meta'].get('format', '?')),
     ("采样率", lambda i: f"{i.detail['meta'].get('sample_rate', 0)} Hz"),
     ("位深度", lambda i: f"{i.detail['meta'].get('bit_depth', 0)} bit"),

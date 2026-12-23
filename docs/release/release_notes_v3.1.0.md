@@ -1,6 +1,6 @@
 # SonicCheck v3.1.0 发布说明（Modern Dark 改版）
 
-> 状态：**待发布**（P0–P3 本地验收与打包冒烟已完成；推送、打 tag、GitHub Release 与 AtomGit 镜像待批准）。
+> 状态：**待发布**（P0–P3 本地验收、独立交叉审查与审查修复已完成；推送、打 tag、GitHub Release 与 AtomGit 镜像同步待批准）。
 > 本版主题：**Modern Dark 界面改版**——PyQt6 Widgets + QSS 换皮 + 单壳信息架构。
 > **不变量**：判定口径未变（`core/analyzer.py` 零改动，`ENGINE_VERSION=1`）；状态库 schema 未变（`SCHEMA_VERSION=6`）；
 > 不换 GUI 框架，结果表仍为 `QTableView + model`，无 per-row widget；`main.load_stylesheet(app)` 名称与签名保留；
@@ -19,7 +19,7 @@
 
 ## 🧩 P1 组件与列表升级
 
-- 新增 `widgets/ui_kit/`：`Card`、`Badge`、`IconButton`、`SegmentedControl`、`EmptyState`、`Toast`、`StatCard`、`SearchBox` 等。
+- 新增 `widgets/ui_kit/`：`Card`、`Badge`、`IconButton`、`SegmentedControl`、`EmptyState`、`Toast`、`StatCard`、`ScoreBar`、`Sparkline` 与 `motion` 动效工具；搜索框沿用普通 `QLineEdit`（对象名 `SearchEdit`）。
 - 结果表引入 delegate 绘制判定徽章/标记，新增统计卡与只读 Inspector 面板。
 - `tests/test_theme_p1.py` 覆盖组件与结果表行为。
 
@@ -27,45 +27,59 @@
 
 - **P2a 壳层视觉收口**：顶栏分级、左栏卡片、日志默认折叠、工具栏单排与「更多」菜单。
 - **P2b-1 动作注册表**：全局动作统一登记、快捷键与 `Ctrl+K` 命令面板、隐藏日志抽屉切换。
-- **P2b-2 单壳合壳**：新增 `widgets/nav_rail.py`（固定宽 148，五项：扫描鉴定 / 总览 / 跨库查歌 / 跨库查重 / 整理记录）；`MainWindow` 左导航 + `QStackedWidget`（扫描页 / 工作台页），`WorkbenchWindow` 改为可嵌入 `QWidget`；顶栏曲库切换器。
+- **P2b-2 单壳合壳**：新增 `widgets/nav_rail.py`（固定宽 148，五项：扫描鉴定 / 总览 / 跨库查歌 / 跨库查重 / 整理记录）；`MainWindow` 左导航 + `QStackedWidget`（扫描页 / 工作台页），`WorkbenchWindow` 改为可嵌入 `QWidget`；顶栏曲库切换器。嵌入后隐藏内层重复标签栏，由左导航统一切换。
 - **P2c-1 / P2c-2 Inspector**：只读详情 / 对比 / 结果模式；详情页「处置入口」接入待处理队列与 AI 建议复核，预选当前行/组。
-- **P2d 入口收口**：顶栏旧入口退役；左栏扫描设置摘要与 `ScanSettingsDialog`（线程数 / 分析时长 / 安全模式 / 格式解锁），保存后 Toast 可撤销；旧控件与对话框保留隐藏兼容。
+- **P2d 入口收口**：顶栏旧入口退役；左栏扫描设置摘要与 `ScanSettingsDialog`（线程数 / 分析时长 / 安全模式 / 格式解锁），保存后 Toast 可撤销；旧控件与对话框保留隐藏兼容。点「格式解锁…」只进入解锁流程，不保存弹层内未确认参数。
 
 ## ✨ P3 打磨
 
-- **快捷键与帮助**：动作注册表扩展至 21 项；新增 `Ctrl+N` 新建扫描、`Ctrl+/` 快捷键帮助（`widgets/shortcuts_dialog.py`）；结果表聚焦时 `J / K` 移动选中行、`Enter` 展开并聚焦 Inspector 详情，输入框内不拦截按键。
-- **Toast 与动效**：Toast 支持操作按钮（撤销）、底部避让日志条与淡入；`widgets/ui_kit/motion.py` 支持 Windows「显示动画」系统设置、`SONICCHECK_REDUCE_MOTION` 环境变量覆盖、离屏平台自动关闭。
-- **三态覆盖层**：`widgets/result_table.py` 新增 `set_view_state`，统一空态（选择文件夹…）、筛选无匹配（清除筛选）、加载态（正在扫描曲库… / 停止扫描）、错误态（无法打开文件夹 / 重新选择文件夹；缺少 ffmpeg/ffprobe 时提示查看使用指南）。
+- **快捷键与帮助**：动作注册表扩展至 21 项；新增 `Ctrl+N` 新建扫描、`Ctrl+/` 快捷键帮助（`widgets/shortcuts_dialog.py`）；结果表聚焦时 `J / K` 移动选中行、`Enter` 展开并聚焦 Inspector 详情，输入框内不拦截按键；帮助页直接读取动作注册表，不再重复硬编码上下文键。
+- **Toast 与动效**：Toast 支持操作按钮（撤销）、避开状态栏 / 汇总统计卡 / 日志条并随日志抽屉展开重定位，纯提示不拦截鼠标；`widgets/ui_kit/motion.py` 支持 Windows「显示动画」系统设置、`SONICCHECK_REDUCE_MOTION` 环境变量覆盖、离屏平台自动关闭。
+- **三态覆盖层**：`widgets/result_table.py` 新增 `set_view_state`，统一空态（选择文件夹…）、筛选无匹配（清除筛选）、加载态（正在扫描曲库… / 停止扫描）、错误态（无法打开文件夹 / 重新选择文件夹；缺少 ffmpeg/ffprobe 时提示查看使用指南）；筛选无匹配优先于过期的错误态，真实加载态保持最高优先级。
 - **设置页重排**：`widgets/settings_dialog.py` 改为 `QScrollArea + SettingsCard` 两列卡片网格；字段对象、`values()` 键结构与 QSettings 键不变。
 - 修复窄面板 `EmptyState` 提示文字折行溢出（Inspector 右栏不再重叠）。
 
+## 🔧 交叉审查修复（发布前）
+
+- **列宽与按钮（P1-01）**：结果表文件名列保底 220px，其余列按固定紧凑宽分配，不足时允许横向滚动；左栏「选择文件夹」独占整行、最近文件夹移到栏目标题行；工具栏按钮最小宽度按 `sizeHint` 锁定并保持单排不截断。
+- **判定口径统一（P1-02 / P2-05）**：Inspector 详情判定行、Inspector 对比表、`CompareDialog` 判定行全部复用 `verdict_for(item)` 六态；底部统计卡改名「真无损」并只计严格真无损；扫描过程日志与结束汇总日志按六态明细计数。
+- **清点阶段取消（P1-03）**：枚举 worker 增加协作取消标志与代次校验；清点阶段点击「停止扫描」立即恢复按钮/加载态，迟到枚举结果直接丢弃。
+- **状态与交互（P2-03 / P2-04 / P2-06 / P2-07）**：搜索无匹配不再被过期错误态覆盖；扫描设置里点格式解锁不保存未确认参数；空目录重扫先清旧行/结果/汇总并给出明确空态；Inspector 对比表按内容宽度铺开、支持横向滚动并给文件表头补完整路径 tooltip。
+- **视觉修复（P2-01 / P2-02）**：QCheckBox / QRadioButton 使用运行时绝对路径 SVG 资源绘制白色勾号与圆点（兼容冻结 `_internal` 与任意工作目录）；Toast 计入状态栏、统计卡与日志高度并监听日志面板尺寸变化重定位。
+- **发布物料（P1-04）**：发布说明移除未跟踪任务书死链、修正组件名与验收数据并披露已知边界；README 在正式发布前保持 v3.0.0 为当前正式版本。
+- **顺带清理（P3-01～P3-03 / P3-06）**：快捷键帮助去重；嵌入工作台隐藏内层 tabBar；健康表「（当前）/（未登记）」后缀去重；基准脚本打印阈值与断言一致并补充回填/搜索断言。
+
 ## ✅ 验收记录
 
-- **全量测试**：`tests/run_all.py` 46 个套件全绿；`tests/test_theme_p3.py` 46/46；`tests/test_slot_refs.py` 50 个类 544 个方法通过（新增 `widgets/ui_kit/motion.py`、`widgets/shortcuts_dialog.py` 已登记）。
+- **全量测试**：`tests/run_all.py` 47 个套件全绿；`tests/test_theme_p3.py` 46/46；新增 `tests/test_theme_review_fixes.py` 39/39（覆盖 P1-01～P1-04、P2-01～P2-07、P3-01～P3-03）；`tests/test_slot_refs.py` 50 个类 547 个方法通过。
 - **Token 对比度**：正文对卡片底 15.03:1、次要文字 7.11:1，均 ≥4.5:1；语义色 `ok` 9.67:1 / `warn` 11.13:1 / `bad` 6.72:1，均 ≥3:1。
-- **列表性能**：`dev/bench_table.py` 2 万行——插入 1.02s、回填 0.32s、评分排序 0.458s、搜索过滤 0.133s，不慢于 P1 基线。
-- **截图走查**：1440×900 与 1280×800 两档主界面；空态 / 加载态 / 错误态、四种判定态、Toast、快捷键帮助页、设置页、扫描设置弹层与 Inspector 对比/结果；顶栏无截断或重叠。
+- **列表性能**：`dev/bench_table.py` 2 万行——本机 5 轮中位：插入 1.58s（较 P1 基线 +13.7%）、回填 0.57s（持平）、评分排序 0.795s（-2.7%）、搜索过滤 0.229s（+1.3%），均在 P1 基线 +15% 容差内；独立交叉审查 6 轮中位亦全部在容差内（插入 1.405s、回填 0.520s、排序 0.672s、搜索 0.211s）。
+- **截图走查**：1440×900 与 1280×800 两档主界面；空态 / 加载态 / 错误态、四种判定态、Toast、快捷键帮助页、设置页、扫描设置弹层与 Inspector 对比/结果；修复后重渲染核对文件名列、工具栏按钮、Toast 定位、勾选框/单选钮与对比表头。
 - **本地打包冒烟**：`pyinstaller --noconfirm --clean SonicCheck.spec` 成功；冻结版 GUI 启动正常、Modern Dark 生效；冻结版 `--scan` 合成音频退出码 0、CSV 正常产出；首次启动自动弹出既有「使用指南」对话框。
 
 ## ⚠️ 已知问题与边界
 
 - 本版只改 UI/UX，不改判定口径、扫描逻辑与数据结构；旧兼容入口仍保留隐藏对象，未删除。
-- 正式发版 zip（`SonicCheck_v3.1.0_win64.zip`）与 SHA256 待发布打包后补录；当前仅完成本地临时目录打包冒烟。
-- Gitee 继续弃用（DEC-020），不再推送或发布。
+- 独立交叉审查指出的 P1-01～P1-04、P2-01～P2-07 与 P3-01～P3-03 已在本轮修复并补回归测试；仍保留的已知边界：
+  - 结果模型 `DisplayRole` / 排序筛选与旧控制器筛选仍沿用二态 `is_fake` 契约；屏幕绘制、Inspector 详情/对比、汇总卡与扫描结束日志已统一六态 `verdict_for`，模型字段迁移留待后续版本评估。
+  - `TEXT_MUTED` 对卡片底与主按钮渐变中间过渡带对比度低于 4.5:1，属次要文字/装饰渐变边界（禁用态豁免），留待后续主题打磨。
+  - 原生窗口内真实鼠标/键盘端到端点击、125%/150% DPI 缩放、万级以上真实音频慢盘长压测、屏幕阅读器、超长路径与非管理员权限场景未纳入本次自动化验收，发布前需人工复验。
+- 正式发版 zip（`SonicCheck_v3.1.0_win64.zip`）与 SHA256 将在推送、打 tag 与 Release 批准后生成并补录；当前仅完成本地临时目录打包冒烟。
+- Gitee 继续弃用（DEC-020），不推送也不发布。
 
-## 📥 下载（发布后生效）
+## 📥 下载（待发布批准后生效）
 
 | 文件 | 说明 |
 |---|---|
-| **SonicCheck_v3.1.0_win64.zip** | Windows 10/11 64 位，解压即用，ffmpeg 已内置（待打包上传） |
+| **SonicCheck_v3.1.0_win64.zip** | Windows 10/11 64 位，解压即用，ffmpeg 已内置；文件名、大小与 SHA256 以正式 Release 附件为准 |
 
-- GitHub Release：待打 tag `v3.1.0` 后发布
-- AtomGit 国内镜像：待 GitHub 发布后同步
+- GitHub Release：待创建 `v3.1.0` tag 并发布后提供下载
+- AtomGit 国内镜像：GitHub 发布后由 Pull 镜像同步代码与 tag；Release 附件需手工上传同一 zip
 
 > 完整更新历史见各版 `docs/release/release_notes_*.md`；上一已发布版本 [v3.0.0 工作台版](release_notes_v3.0.0.md)。
 
 ## 📚 相关文档
 
 - 设计：[ARCHITECTURE.md](../design/ARCHITECTURE.md)、[WORKBENCH.md](../design/WORKBENCH.md)、[DATA_MODEL.md](../design/DATA_MODEL.md)
-- 任务书：[TASK_ModernDark界面改版.md](../tasks/TASK_ModernDark界面改版.md)（工作区本地文件）
+- 任务书：`docs/tasks/TASK_ModernDark界面改版.md`（仅工作区本地文件，未纳入版本库）
 - 上一已发布版本：[v3.0.0 工作台版](release_notes_v3.0.0.md)

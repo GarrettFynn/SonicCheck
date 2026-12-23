@@ -118,6 +118,7 @@ from widgets.organize_dialog import OrganizePreviewDialog
 from widgets.rename_dialog import RenameDialog
 from widgets.settings_dialog import SettingsDialog
 from widgets.suggestion_review_dialog import SuggestionReviewDialog
+from widgets.result_style import verdict_for
 from widgets.tag_write_dialog import TagWriteDialog, TagWritePreviewDialog
 from widgets.unlock_dialog import UnlockDialog
 
@@ -237,7 +238,7 @@ class _MatchWorker(QRunnable):
 
 
 class _EnumSignals(QObject):
-    done = pyqtSignal(list, int)   # files, skipped_dirs
+    done = pyqtSignal(list, int, bool)   # files, skipped_dirs, cancelled
 
 
 class _AISignals(QObject):
@@ -374,10 +375,18 @@ class _EnumWorker(QRunnable):
         super().__init__()
         self.root = root
         self.signals = _EnumSignals()
+        self._cancel = threading.Event()
+
+    def cancel(self) -> None:
+        self._cancel.set()
 
     def run(self) -> None:
+        if self._cancel.is_set():
+            self.signals.done.emit([], 0, True)
+            return
         files, skipped = find_audio_files(self.root)
-        self.signals.done.emit(files, skipped)
+        cancelled = self._cancel.is_set()
+        self.signals.done.emit([] if cancelled else files, skipped, cancelled)
 
 
 class _ManifestSignals(QObject):
@@ -440,6 +449,7 @@ class ScanController(QObject):
         self.mw = mw
         self._enumerating = False
         self._enum_worker = None
+        self._enum_gen = 0
         self._scan_batch_id = 0   # 本次扫描的批次号（曲库状态库）
 
     # ---- 属性转发（窗口代码习惯 mw.scan.xxx） ----
@@ -472,28 +482,40 @@ class ScanController(QObject):
         self._enumerating = True
         mw.left_panel.set_scanning(True)
         mw.progress.set_current_file("正在清点文件…")
+        self._enum_gen += 1
+        gen = self._enum_gen
         self._enum_worker = _EnumWorker(mw._current_folder)
-        self._enum_worker.signals.done.connect(self._on_files_enumerated)
+        self._enum_worker.signals.done.connect(
+            lambda files, skipped, cancelled, g=gen:
+            self._on_files_enumerated(files, skipped, cancelled, g))
         QThreadPool.globalInstance().start(self._enum_worker)
 
-    def _on_files_enumerated(self, files: list, skipped_dirs: int) -> None:
+    def _on_files_enumerated(self, files: list, skipped_dirs: int,
+                             cancelled: bool = False, gen=None) -> None:
         mw = self.mw
+        if cancelled or (gen is not None and gen != self._enum_gen):
+            return
         self._enumerating = False
         if skipped_dirs > 0:
             mw.log_panel.log_error(
                 f"有 {skipped_dirs} 个子文件夹无法访问（权限不足或已损坏），已跳过")
-        if not files:
-            mw.left_panel.set_scanning(False)
-            mw.progress.set_current_file("—")
-            mw.log_panel.log("该文件夹（含子文件夹）中没有找到音频文件")
-            return
-
-        # ⑦-8：重复开始 = 清空重扫
+        # ⑦-8：重复开始 = 清空重扫；空目录也必须先清掉旧结果，
+        # 否则移空文件夹后重扫仍残留上次的行与汇总。
         mw.result_table.clear_rows()
         mw._results.clear()
         mw.progress.reset()
         mw.summary_bar.reset()
         mw.result_table.set_actions_enabled(False)
+        if not files:
+            mw.left_panel.set_scanning(False)
+            mw.progress.set_current_file("—")
+            mw.log_panel.log("该文件夹（含子文件夹）中没有找到音频文件")
+            mw.result_table.set_view_state(
+                "empty", title="没有找到音频文件",
+                hint="该文件夹（含子文件夹）中没有可扫描的音频，请选择其他文件夹。",
+                icon_name="search", action_text="重新选择文件夹",
+                action="choose_folder")
+            return
 
         # v2.2.0 D：先识别 DRM 文件（只读鉴定，不进入 analyzer 判定）
         drm_map = {}
@@ -600,7 +622,21 @@ class ScanController(QObject):
             mw.log_panel.log_error(f"写入曲库状态库失败: {exc}")
 
     def on_stop_scan(self) -> None:
-        self.mw._scan_manager.stop()
+        mw = self.mw
+        if self._enumerating:
+            # 清点阶段尚未进入 ScanManager：取消本轮枚举并立即恢复 UI，
+            # 稍后返回的枚举结果按代次丢弃。
+            self._enum_gen += 1
+            worker = self._enum_worker
+            if worker is not None:
+                worker.cancel()
+            self._enum_worker = None
+            self._enumerating = False
+            mw.left_panel.set_scanning(False)
+            mw.progress.set_current_file("—")
+            mw.log_panel.log("已取消扫描（清点文件阶段）")
+            return
+        mw._scan_manager.stop()
 
     def on_file_started(self, filepath: str) -> None:
         mw = self.mw
@@ -616,7 +652,7 @@ class ScanController(QObject):
         if item.status == STATUS_DONE:
             if not item.from_cache:
                 self._save_to_library(item)
-            kind = "假无损" if item.is_fake else "真无损"
+            kind = verdict_for(item)[0]
             mw.log_panel.log(f"{item.filename} → {kind}，评分 {item.score}")
         else:
             mw.log_panel.log(f"❌ {item.filename} 分析失败: {item.error_message}")
@@ -644,15 +680,21 @@ class ScanController(QObject):
         # M3：有分析成功的结果才可用导出/重命名
         mw.result_table.set_actions_enabled(len(done_items) > 0)
         # M4：结束汇总日志（自然完成与停止都给出明细）
-        true_cnt = sum(1 for i in done_items if not i.is_fake)
-        fake_cnt = len(done_items) - true_cnt
+        counts: dict[str, int] = {}
+        for i in done_items:
+            label = verdict_for(i)[0]
+            counts[label] = counts.get(label, 0) + 1
+        parts = [f"真无损 {counts.get('真无损', 0)} 首"]
+        for label in ("疑似升频", "假无损", "有损转码"):
+            if counts.get(label):
+                parts.append(f"{label} {counts[label]} 首")
         drm_cnt = sum(1 for i in mw._results.values()
                       if i.status == STATUS_DRM)
         err_cnt = sum(1 for i in mw._results.values()
                       if i.status not in (STATUS_DONE, STATUS_DRM))
-        detail = (f"真无损 {true_cnt} 首，假无损 {fake_cnt} 首，"
-                  + (f"DRM 保护 {drm_cnt} 首，" if drm_cnt else "")
-                  + f"失败 {err_cnt} 首")
+        detail = ("，".join(parts)
+                  + (f"，DRM 保护 {drm_cnt} 首" if drm_cnt else "")
+                  + f"，失败 {err_cnt} 首")
         if stopped:
             suffix = f"，{cancelled_rows} 首已取消" if cancelled_rows else ""
             mw.log_panel.log(f"扫描已停止，已出结果 {len(done_items)} 首"

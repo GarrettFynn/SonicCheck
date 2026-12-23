@@ -27,9 +27,17 @@ def load_template() -> str:
     return template_path().read_text(encoding="utf-8")
 
 
+def control_asset_url(name: str) -> str:
+    """QSS image: url(...) 用的运行时绝对路径（兼容冻结 _MEIPASS 与任意 CWD）。"""
+    path = (_resource_root() / "resources" / "controls" / name).resolve()
+    return path.as_posix()
+
+
 def render_qss(overrides: dict | None = None) -> str:
     """把模板渲染成 QSS 字符串；overrides 可覆盖任意 token（测试用）。"""
     data = dict(TOKENS)
+    data["check_icon_url"] = f'url("{control_asset_url("check.svg")}")'
+    data["radio_icon_url"] = f'url("{control_asset_url("radio-dot.svg")}")'
     if overrides:
         data.update(overrides)
     return Template(load_template()).substitute(data)

@@ -124,9 +124,9 @@ class HealthPanel(QWidget):
             row = self.table.rowCount()
             self.table.insertRow(row)
             name = str(r.get("name") or "")
-            if r.get("current"):
+            if r.get("current") and "（当前）" not in name:
                 name = f"{name}（当前）" if name else "当前曲库"
-            if not r.get("registered", True):
+            if not r.get("registered", True) and "（未登记）" not in name:
                 name = f"{name}（未登记）" if name else "未登记曲库"
             countable = self._is_countable(r)
             if countable:

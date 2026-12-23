@@ -427,8 +427,14 @@ class InspectorPanel(QFrame):
         self.compare_table.clear()
         self.compare_table.setRowCount(len(rows))
         self.compare_table.setColumnCount(len(files) + 1)
-        self.compare_table.setHorizontalHeaderLabels(
-            ["指标"] + [str(f.filename) for f in files])
+        labels = ["指标"] + [str(f.filename) for f in files]
+        self.compare_table.setHorizontalHeaderLabels(labels)
+        for c, label in enumerate(labels):
+            hitem = self.compare_table.horizontalHeaderItem(c)
+            if hitem is not None:
+                hitem.setToolTip(
+                    str(getattr(files[c - 1], "filepath", "")) if c > 0
+                    else label)
         for r, (name, getter) in enumerate(rows):
             head = QTableWidgetItem(name)
             self.compare_table.setItem(r, 0, head)
@@ -442,12 +448,11 @@ class InspectorPanel(QFrame):
                     str(getattr(item, "filepath", "")) if name == "文件路径"
                     else str(val))
                 self.compare_table.setItem(r, c, cell)
+        # 窄 Inspector 下按内容宽度铺开并允许横向滚动，避免文件名表头截断
         hdr = self.compare_table.horizontalHeader()
-        hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        for c in range(1, len(files) + 1):
-            hdr.setSectionResizeMode(c, QHeaderView.ResizeMode.Stretch)
+        hdr.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.compare_table.resizeRowsToContents()
-        self.compare_table.setFixedHeight(34 + len(rows) * 26)
+        self.compare_table.setFixedHeight(50 + len(rows) * 26)
 
         if len(files) == 2 and all(
                 (getattr(i, "detail", None) or {}).get("spectrum")
@@ -736,7 +741,7 @@ class InspectorPanel(QFrame):
             "cut40": _cut("-40dB"), "cut60": _cut("-60dB"),
             "cut80": _cut("-80dB"), "cliff": cliff_text,
             "correlation": corr, "peak": peak, "score": str(item.score),
-            "verdict": "假无损" if item.is_fake else "真无损",
+            "verdict": verdict_for(item)[0],
             "reasons": "\n".join(item.fake_reasons) if item.fake_reasons else "—",
         }
         for key, label_w in self.detail_values.items():

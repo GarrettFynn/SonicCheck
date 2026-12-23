@@ -57,6 +57,7 @@ from widgets.playlist_dialog import PlaylistDialog
 from widgets.progress_bar import ProgressWidget
 from widgets.rename_dialog import RenameDialog
 from widgets.result_model import RESULT_ITEM_ROLE
+from widgets.result_style import verdict_for
 from widgets.result_table import ResultTable
 from widgets.scan_settings_dialog import ScanSettingsDialog
 from widgets.settings_dialog import SettingsDialog
@@ -237,10 +238,15 @@ class MainWindow(QMainWindow):
 
         self.log_panel = LogPanel(self)
         root.addWidget(self.log_panel)
+        self.status_bar = self.statusBar()
         self.toast = Toast(
             self,
             bottom_inset_provider=(
-                lambda: self.log_panel.occupied_height() + SPACE_SM))
+                lambda: self.status_bar.height()
+                + self.log_panel.occupied_height()
+                + self.summary_bar.occupied_height() + SPACE_SM),
+            reposition_widgets=(self.log_panel, self.summary_bar,
+                                self.status_bar))
 
         self.setCentralWidget(central)
         self._wire_inspector()
@@ -1123,6 +1129,10 @@ class MainWindow(QMainWindow):
         }, self)
         if dialog.exec() != ScanSettingsDialog.DialogCode.Accepted:
             return
+        if getattr(dialog, "want_unlock", False):
+            # 点「格式解锁…」只做解锁，不保存本次弹层里未确认的参数改动
+            self.on_unlock()
+            return
         v = dialog.values()
         lp.spin_threads.setValue(int(v["threads"]))
         lp.spin_seconds.setValue(int(v["seconds"]))
@@ -1140,8 +1150,6 @@ class MainWindow(QMainWindow):
         self._show_toast(
             f"扫描设置已更新：{lp.scan_summary_text()}", "ok",
             action_text="撤销", action_callback=undo)
-        if getattr(dialog, "want_unlock", False):
-            self.on_unlock()
 
     @property
     def safe_mode_on(self) -> bool:
@@ -1235,8 +1243,10 @@ class MainWindow(QMainWindow):
                       if i.status == STATUS_DONE]
         total = len(done_items)
         fake = sum(1 for i in done_items if i.is_fake)
+        true_cnt = sum(1 for i in done_items
+                       if verdict_for(i)[0] == "真无损")
         avg = (sum(i.score for i in done_items) / total) if total else 0.0
-        self.summary_bar.update_stats(total, fake, avg)
+        self.summary_bar.update_stats(total, fake, avg, true_count=true_cnt)
 
     # ---------------- 操作范围选择（M4.6） ----------------
     def _pick_scope(self, title: str, allow_fake_filter: bool = False,
