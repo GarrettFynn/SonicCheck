@@ -25,6 +25,9 @@ _QSETTINGS_DIR = tempfile.mkdtemp(prefix="soniccheck_review_settings_")
 QSettings.setDefaultFormat(QSettings.Format.IniFormat)
 QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope,
                   _QSETTINGS_DIR)
+# 隔离曲库注册表/配置文件，避免 MainWindow.set_folder 写入真实 ~/.soniccheck
+_CFG_DIR = tempfile.mkdtemp(prefix="soniccheck_review_cfg_")
+os.environ["SONICCHECK_CONFIG_DIR"] = _CFG_DIR
 from PyQt6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox,  # noqa: E402
                              QRadioButton, QStyle, QStyleOptionButton,
                              QVBoxLayout, QWidget)
@@ -228,6 +231,34 @@ def test_enum_cancel(app: QApplication) -> None:
                   and "清点文件夹失败" in win.log_panel.view.toPlainText(),
                   f"enum={win.scan._enumerating} "
                   f"mode={win.result_table._view_mode}")
+
+            # R3 P2-A：同目录已有旧结果时重扫异常，必须清空旧行/结果并禁用动作
+            win.set_folder(td)
+            for idx in range(2):
+                old = item(f"旧结果{idx}.flac")
+                win._results[old.filepath] = old
+                win.result_table.add_row(old)
+            win._refresh_summary()
+            win.on_start_scan()
+            deadline = time.time() + 2.0
+            while win.scan._enumerating and time.time() < deadline:
+                pump(app)
+                time.sleep(0.02)
+            pump(app, 4)
+            check("重扫枚举异常清空旧行/结果并显示错误覆盖层、禁用动作",
+                  win.result_table.proxy.rowCount() == 0
+                  and not win._results
+                  and win.summary_bar.card_total.value_label.text() == "—"
+                  and not win.result_table.btn_export.isEnabled()
+                  and not win.result_table.btn_rename.isEnabled()
+                  and not win.result_table.btn_restore.isEnabled()
+                  and win.result_table.empty_state.isVisible()
+                  and win.result_table.empty_state.title_label.text()
+                  == "无法读取文件夹",
+                  f"rows={win.result_table.proxy.rowCount()} "
+                  f"results={len(win._results)} "
+                  f"overlay={win.result_table.empty_state.isVisible()} "
+                  f"export={win.result_table.btn_export.isEnabled()}")
     finally:
         release.set()
         AC.find_audio_files = orig_find
@@ -454,6 +485,8 @@ def test_scan_settings_unlock(app: QApplication) -> None:
     print("9. P2-04 扫描设置里点「格式解锁…」不保存未确认参数")
     QSettings().clear()
     win = MW.MainWindow()
+    win.show()
+    pump(app)
     lp = win.left_panel
     lp.spin_threads.setValue(8)
     win._settings.setValue("settings/threads", 8)
@@ -509,6 +542,23 @@ def test_scan_settings_unlock(app: QApplication) -> None:
           and lp.scan_summary_text() == "8 线程 · 30 秒 · 安全模式关",
           f"toast={win.toast.label.text()!r} "
           f"summary={lp.scan_summary_text()!r}")
+
+    # R3 P2-B：左栏手动开关安全模式后点撤销，也必须静默回滚且不弹反向 Toast
+    lp.chk_safe.setChecked(True)
+    pump(app)
+    check("手动开启安全模式弹出撤销 Toast",
+          win.toast.isVisible() and "\u5b89\u5168\u6a21\u5f0f\u5df2\u5f00\u542f"
+          in win.toast.label.text(),
+          f"visible={win.toast.isVisible()} text={win.toast.label.text()!r}")
+    win.toast.action_btn.click()
+    pump(app)
+    check("手动撤销安全模式静默回滚且不残留反向 Toast",
+          not lp.chk_safe.isChecked()
+          and win._settings.value("settings/safe", True, type=bool) is False
+          and not win.toast.isVisible()
+          and "\u5b89\u5168\u6a21\u5f0f\u5df2\u5173\u95ed"
+          not in win.toast.label.text(),
+          f"visible={win.toast.isVisible()} text={win.toast.label.text()!r}")
     win.close()
     pump(app)
     QSettings().clear()
@@ -643,6 +693,12 @@ def test_release_notes() -> None:
     check("README 下载区不再直接引导下载未发布的 v3.1.0 安装包",
           "下载当前正式版 `SonicCheck_v3.0.0_win64.zip`" in readme
           and "下载 `SonicCheck_v3.1.0_win64.zip`" not in readme)
+    check("README 结果表列数与六态状态描述与当前界面一致",
+          "结果表六列：文件名 / 评分 / 截止(-60dB) / DR(dB) / 状态 / 标记"
+          in readme
+          and "结果表五列" not in readme
+          and "真无损 / 疑似升频 / 假无损 / 有损转码 / 失败 / DRM 保护"
+          in readme)
 
 
 def main() -> int:
@@ -667,6 +723,7 @@ def main() -> int:
     finally:
         QSettings().clear()
         shutil.rmtree(_QSETTINGS_DIR, ignore_errors=True)
+        shutil.rmtree(_CFG_DIR, ignore_errors=True)
     print(f"\n结果: {PASS}/{PASS + FAIL} 通过")
     return 0 if FAIL == 0 else 1
 

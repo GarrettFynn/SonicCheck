@@ -7,15 +7,25 @@
 """
 
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 # CI（英文 Windows 镜像）控制台是 cp1252，▶/✓/中文输出直接
 # UnicodeEncodeError——统一重配为 UTF-8，并给子进程注入同样编码
 for _stream in (sys.stdout, sys.stderr):
     _stream.reconfigure(encoding='utf-8', errors='replace')
-_CHILD_ENV = {**os.environ, 'PYTHONIOENCODING': 'utf-8'}
+_OWN_CFG_DIR = ""
+if not os.environ.get('SONICCHECK_CONFIG_DIR'):
+    _OWN_CFG_DIR = tempfile.mkdtemp(prefix='soniccheck_run_all_cfg_')
+_CHILD_ENV = {
+    **os.environ,
+    'PYTHONIOENCODING': 'utf-8',
+    'SONICCHECK_CONFIG_DIR': (os.environ.get('SONICCHECK_CONFIG_DIR')
+                              or _OWN_CFG_DIR),
+}
 
 
 def main() -> int:
@@ -26,12 +36,16 @@ def main() -> int:
         return 1
 
     failed = []
-    for suite in suites:
-        print(f"\n{'=' * 64}\n▶ {suite.name}\n{'=' * 64}", flush=True)
-        r = subprocess.run([sys.executable, str(suite)], cwd=str(here),
-                           env=_CHILD_ENV)
-        if r.returncode != 0:
-            failed.append(suite.name)
+    try:
+        for suite in suites:
+            print(f"\n{'=' * 64}\n▶ {suite.name}\n{'=' * 64}", flush=True)
+            r = subprocess.run([sys.executable, str(suite)], cwd=str(here),
+                               env=_CHILD_ENV)
+            if r.returncode != 0:
+                failed.append(suite.name)
+    finally:
+        if _OWN_CFG_DIR:
+            shutil.rmtree(_OWN_CFG_DIR, ignore_errors=True)
 
     print(f"\n{'=' * 64}")
     if failed:

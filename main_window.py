@@ -1205,8 +1205,8 @@ class MainWindow(QMainWindow):
                 "安全模式已开启" if checked else "安全模式已关闭",
                 "ok" if checked else "info",
                 action_text="撤销",
-                action_callback=lambda: self.left_panel.chk_safe.setChecked(
-                    not checked))
+                action_callback=lambda: self._apply_safe_checked(
+                    not checked, announce=False))
 
     def _update_safe_label(self) -> None:
         if self.safe_mode_on and self._current_folder:

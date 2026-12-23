@@ -264,10 +264,10 @@ def test_shortcuts_and_toast_wiring(app: QApplication) -> None:
           and win.toast.action_text == "撤销")
     win.toast.action_btn.click()
     app.processEvents()
-    check("Toast「撤销」回滚安全模式并可再次撤销",
+    check("Toast「撤销」静默回滚安全模式且不弹反向 Toast",
           not win.left_panel.chk_safe.isChecked()
-          and win.toast.isVisible()
-          and "安全模式已关闭" in win.toast.label.text())
+          and not win.toast.isVisible()
+          and "安全模式已关闭" not in win.toast.label.text())
     # Toast 位于折叠日志条上方
     win.log_panel.btn_toggle.setChecked(False)
     app.processEvents()

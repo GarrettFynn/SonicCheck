@@ -509,7 +509,14 @@ class ScanController(QObject):
         self._enum_worker = None
         if error:
             mw.left_panel.set_scanning(False)
+            # R3 P2-A：重扫异常时也先清空上一轮旧行/结果与动作，避免旧数据留在
+            # 错误覆盖层下面仍可被导出/重命名。
+            mw.result_table.clear_rows()
+            mw._results.clear()
             mw.progress.reset()
+            mw.summary_bar.reset()
+            mw.result_table.set_actions_enabled(False)
+            mw.result_table.set_restore_enabled(False)
             mw.log_panel.log_error(f"清点文件夹失败: {error}")
             mw.result_table.set_view_state(
                 "error", title="无法读取文件夹",

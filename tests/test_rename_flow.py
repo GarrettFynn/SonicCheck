@@ -10,6 +10,7 @@
 """
 
 import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -19,16 +20,23 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-# QSettings 必须在任何 Qt 窗口构造前隔离到临时目录（防清真实注册表）
-from PyQt6.QtCore import QSettings  # noqa: E402
+# QSettings 与曲库注册表必须在任何 Qt 窗口构造前隔离到临时目录
+from PyQt6.QtCore import (QCoreApplication, QEvent, QSettings,  # noqa: E402
+                          QThreadPool)
 
+_QSETTINGS_DIR = Path(tempfile.mkdtemp(prefix="rename_flow_qs_"))
 QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope,
-                  str(Path(tempfile.mkdtemp(prefix="rename_flow_"))))
+                  str(_QSETTINGS_DIR))
 QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+_CFG_DIR = Path(tempfile.mkdtemp(prefix="rename_flow_cfg_"))
+os.environ.setdefault("SONICCHECK_CONFIG_DIR", str(_CFG_DIR))
+_TMP_DIRS = []
 
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication([])
+QSettings().setValue("settings/check_updates", False)
+QSettings().setValue("guide_seen", True)
 
 import main_window as MW  # noqa: E402
 from models.result_item import STATUS_DONE, ResultItem  # noqa: E402
@@ -47,6 +55,7 @@ def check(name, cond, extra=""):
 def make_window_with_songs():
     w = MW.MainWindow()
     d = Path(tempfile.mkdtemp(prefix="rename_flow_"))
+    _TMP_DIRS.extend([d, d.parent / (d.name + "_安全输出")])
     w.set_folder(str(d))
     titles = [("晴天", "周杰伦"), ("海阔天空", "Beyond"), ("红日", "李克勤")]
     for i, (title, artist) in enumerate(titles):
@@ -115,7 +124,13 @@ def main():
     check("改名件在安全输出目录", bool(hit),
           str(hit[0]) if hit else str(list(safe_out.rglob("*"))[:3]))
     check("原件未动", w2.is_file())
+    # R3 P2-C：显式销毁 Qt 对象并等后台任务收尾，避免退出析构偶发 0xC0000005
     w.close()
+    w.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    app.processEvents()
+    QThreadPool.globalInstance().waitForDone(3000)
+    app.processEvents()
 
     failed = [n for n, ok in PASS if not ok]
     print(f"\n结果: {len(PASS) - len(failed)}/{len(PASS)} 通过")
@@ -125,4 +140,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    finally:
+        QSettings().sync()
+        for _tmp in _TMP_DIRS:
+            shutil.rmtree(_tmp, ignore_errors=True)
+        shutil.rmtree(_QSETTINGS_DIR, ignore_errors=True)
+        shutil.rmtree(_CFG_DIR, ignore_errors=True)
