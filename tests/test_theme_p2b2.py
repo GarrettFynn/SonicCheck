@@ -108,8 +108,7 @@ def test_shell_structure(app: QApplication, win: MainWindow,
         win.resize(width, height)
         _pump(app)
         header_children = (win.btn_command, win.btn_workbench,
-                           win.btn_cockpit, win.btn_settings,
-                           win.btn_library)
+                           win.btn_settings, win.btn_library)
         within = all(
             _x_in_win(w, win) >= 0
             and _x_in_win(w, win) + w.width() <= win.width()
@@ -121,10 +120,11 @@ def test_shell_structure(app: QApplication, win: MainWindow,
             <= _x_in_win(win.btn_workbench, win))
         not_clipped = all(
             w.width() >= w.sizeHint().width()
-            for w in (win.btn_command, win.btn_workbench, win.btn_cockpit,
+            for w in (win.btn_command, win.btn_workbench,
                       win.btn_settings))
-        check(f"{width}×{height} 顶栏完整无重叠",
-              within and no_overlap and not_clipped,
+        check(f"{width}×{height} 顶栏完整无重叠（驾驶舱旧入口隐藏）",
+              within and no_overlap and not_clipped
+              and not win.btn_cockpit.isVisible(),
               f"lib_x={_x_in_win(win.btn_library, win)} "
               f"cmd_x={_x_in_win(win.btn_command, win)} "
               f"settings_right="

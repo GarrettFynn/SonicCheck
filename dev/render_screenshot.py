@@ -45,6 +45,7 @@ from main_window import APP_NAME, ORG_NAME, MainWindow  # noqa: E402
 from models.result_item import (STATUS_DRM, ResultItem)  # noqa: E402
 from widgets.result_model import RESULT_ITEM_ROLE  # noqa: E402
 from widgets.result_style import verdict_for  # noqa: E402
+from widgets.scan_settings_dialog import ScanSettingsDialog  # noqa: E402
 from widgets.workbench_window import WorkbenchWindow  # noqa: E402
 
 
@@ -257,6 +258,16 @@ def _render_p2c2_dialogs(app: QApplication, out_dir: Path) -> None:
     _pump(app, 2, 0.03)
 
 
+def _render_p2d_scan_settings(app, out_dir: Path) -> None:
+    """P2d：左栏扫描设置弹层截图（字段与 SettingsDialog 扫描组一致）。"""
+    dlg = ScanSettingsDialog({"threads": 8, "seconds": 30, "safe": False})
+    dlg.show()
+    _pump(app, 2, 0.05)
+    _save(dlg, out_dir / "p2d_scan_settings_dialog.png")
+    dlg.close()
+    _pump(app, 2, 0.03)
+
+
 def main() -> int:
     QApplication.setApplicationName(APP_NAME)
     QApplication.setOrganizationName(ORG_NAME)
@@ -365,6 +376,8 @@ def main() -> int:
         _render_workbench_shell(app, out_dir, sample_dir)
         # 8) P2c-2 预填对话框
         _render_p2c2_dialogs(app, out_dir)
+        # 9) P2d 扫描设置弹层
+        _render_p2d_scan_settings(app, out_dir)
     finally:
         QSettings().clear()
         if tmp_samples is not None:

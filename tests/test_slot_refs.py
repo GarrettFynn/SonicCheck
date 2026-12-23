@@ -67,6 +67,8 @@ LOCAL_FILES = {
                                    'CommandPaletteDelegate'},
     # P2b-2 单壳左导航
     'widgets/nav_rail.py': {'NavRail'},
+    # P2d 扫描设置弹层
+    'widgets/scan_settings_dialog.py': {'ScanSettingsDialog'},
 }
 
 # 实例属性 → 本地类名（MainWindow/控制器里持有的组件）

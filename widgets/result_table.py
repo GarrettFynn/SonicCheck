@@ -163,7 +163,9 @@ class ResultTable(QWidget):
         self.more_menu = QMenu(self.btn_more)
         self._more_action_buttons = []
         more_groups = (
-            (self.btn_export, self.btn_rename, self.btn_receipts),
+            # P2d：整理记录（ReceiptCenterDialog）旧入口退役，不再进菜单；
+            # btn_receipts 对象与信号保留供兼容调用/旧测试复用
+            (self.btn_export, self.btn_rename),
             (self.btn_compare, self.btn_dedupe, self.btn_restore,
              self.btn_tag_rename, self.btn_playlist),
             (self.btn_undo_batch, self.btn_change_report),

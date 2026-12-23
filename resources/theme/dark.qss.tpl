@@ -1306,3 +1306,11 @@ QPushButton[class="inspectorLink"]:hover {
 QPushButton[class="inspectorLink"]:disabled {
     color: $text_disabled;
 }
+QLabel#ScanSummary {
+    color: $text_secondary;
+    font-size: $font_size_small;
+}
+QPushButton#ScanSettingsButton {
+    padding: 6px $space_2;
+    text-align: left;
+}

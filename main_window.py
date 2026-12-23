@@ -57,6 +57,7 @@ from widgets.progress_bar import ProgressWidget
 from widgets.rename_dialog import RenameDialog
 from widgets.result_model import RESULT_ITEM_ROLE
 from widgets.result_table import ResultTable
+from widgets.scan_settings_dialog import ScanSettingsDialog
 from widgets.settings_dialog import SettingsDialog
 from widgets.summary_bar import SummaryBar
 from widgets.theme import SPACE_LG, SPACE_MD, SPACE_SM, icon
@@ -424,6 +425,8 @@ class MainWindow(QMainWindow):
         self.btn_cockpit.setIcon(icon("stack", "text_secondary", 14))
         self.btn_cockpit.setToolTip(
             "多曲库健康卡、跨库查歌、下钻与便携模式（v2.4）")
+        # P2d：旧路径退役——入口隐藏不再进顶栏布局，对象保留供兼容调用
+        self.btn_cockpit.hide()
         self.btn_settings = QPushButton("设置", header)
         self.btn_settings.setProperty("class", "headerBtn")
         self.btn_settings.setIcon(icon("sliders", "text_secondary", 14))
@@ -436,7 +439,6 @@ class MainWindow(QMainWindow):
         lay.addStretch(1)
         lay.addWidget(self.btn_command)
         lay.addWidget(self.btn_workbench)
-        lay.addWidget(self.btn_cockpit)
         lay.addWidget(self.btn_settings)
         return header
 
@@ -597,6 +599,7 @@ class MainWindow(QMainWindow):
         lp.stop_clicked.connect(self.on_stop_scan)
         lp.guide_clicked.connect(self.on_guide)
         lp.unlock_clicked.connect(self.on_unlock)
+        lp.scan_settings_clicked.connect(self.on_scan_settings)
         lp.chk_safe.toggled.connect(self._on_safe_toggled)
         self.result_table.export_clicked.connect(self.on_export_csv)
         self.result_table.report_clicked.connect(self.on_report)
@@ -970,6 +973,25 @@ class MainWindow(QMainWindow):
     def on_unlock(self) -> None:
         return self.ops.on_unlock()
 
+    def on_scan_settings(self) -> None:
+        """P2d：左栏扫描设置弹层——复用左栏隐藏参数控件与 QSettings 键。"""
+        lp = self.left_panel
+        dialog = ScanSettingsDialog({
+            "threads": lp.spin_threads.value(),
+            "seconds": lp.spin_seconds.value(),
+            "safe": lp.chk_safe.isChecked(),
+        }, self)
+        if dialog.exec() != ScanSettingsDialog.DialogCode.Accepted:
+            return
+        v = dialog.values()
+        lp.spin_threads.setValue(int(v["threads"]))
+        lp.spin_seconds.setValue(int(v["seconds"]))
+        lp.chk_safe.setChecked(bool(v["safe"]))
+        lp.refresh_scan_summary()
+        self.log_panel.log(f"扫描设置已更新：{lp.scan_summary_text()}")
+        if getattr(dialog, "want_unlock", False):
+            self.on_unlock()
+
     @property
     def safe_mode_on(self) -> bool:
         return self.left_panel.chk_safe.isChecked()
@@ -1007,6 +1029,7 @@ class MainWindow(QMainWindow):
                 "安全模式已开启（选择文件夹后显示输出目录）")
         else:
             self.left_panel.safe_label.setText("")
+        self.left_panel.refresh_scan_summary()
 
     def _refresh_restore_enabled(self) -> None:
         """还原按钮：非安全模式、非扫描中、当前文件夹有可还原记录时可用"""
