@@ -107,7 +107,7 @@ from core.tag_renamer import (FMT_ARTIST_TITLE, FMT_TITLE_ARTIST,
                               build_tag_rename_plan)
 from core.user_paths import portable_root
 from models.result_item import (STATUS_ANALYZING, STATUS_DONE, STATUS_DRM,
-                                ResultItem)
+                                STATUS_ERROR, ResultItem)
 from threads.scan_manager import ScanManager
 from widgets.compare_dialog import MODE_COMPARE, MODE_DEDUPE, CompareDialog
 from widgets.cockpit_dialog import CockpitDialog
@@ -238,7 +238,8 @@ class _MatchWorker(QRunnable):
 
 
 class _EnumSignals(QObject):
-    done = pyqtSignal(list, int, bool)   # files, skipped_dirs, cancelled
+    # files, skipped_dirs, cancelled, error_message
+    done = pyqtSignal(list, int, bool, str)
 
 
 class _AISignals(QObject):
@@ -382,11 +383,18 @@ class _EnumWorker(QRunnable):
 
     def run(self) -> None:
         if self._cancel.is_set():
-            self.signals.done.emit([], 0, True)
+            self.signals.done.emit([], 0, True, "")
             return
-        files, skipped = find_audio_files(self.root)
+        try:
+            files, skipped = find_audio_files(self.root)
+        except Exception as exc:  # noqa: BLE001 - 枚举失败必须回主线程复位 UI
+            cancelled = self._cancel.is_set()
+            self.signals.done.emit(
+                [], 0, cancelled, "" if cancelled else str(exc) or "未知错误")
+            return
         cancelled = self._cancel.is_set()
-        self.signals.done.emit([] if cancelled else files, skipped, cancelled)
+        self.signals.done.emit(
+            [] if cancelled else files, skipped, cancelled, "")
 
 
 class _ManifestSignals(QObject):
@@ -481,21 +489,34 @@ class ScanController(QObject):
         # 审查修复⑨：目录枚举移入后台（万级曲库在 UI 线程 rglob 会假死）
         self._enumerating = True
         mw.left_panel.set_scanning(True)
+        mw.progress.reset()
         mw.progress.set_current_file("正在清点文件…")
         self._enum_gen += 1
         gen = self._enum_gen
         self._enum_worker = _EnumWorker(mw._current_folder)
         self._enum_worker.signals.done.connect(
-            lambda files, skipped, cancelled, g=gen:
-            self._on_files_enumerated(files, skipped, cancelled, g))
+            lambda files, skipped, cancelled, err, g=gen:
+            self._on_files_enumerated(files, skipped, cancelled, g, err))
         QThreadPool.globalInstance().start(self._enum_worker)
 
     def _on_files_enumerated(self, files: list, skipped_dirs: int,
-                             cancelled: bool = False, gen=None) -> None:
+                             cancelled: bool = False, gen=None,
+                             error: str = "") -> None:
         mw = self.mw
         if cancelled or (gen is not None and gen != self._enum_gen):
             return
         self._enumerating = False
+        self._enum_worker = None
+        if error:
+            mw.left_panel.set_scanning(False)
+            mw.progress.reset()
+            mw.log_panel.log_error(f"清点文件夹失败: {error}")
+            mw.result_table.set_view_state(
+                "error", title="无法读取文件夹",
+                hint=f"清点文件失败：{error}",
+                icon_name="alert", action_text="重新选择文件夹",
+                action="choose_folder")
+            return
         if skipped_dirs > 0:
             mw.log_panel.log_error(
                 f"有 {skipped_dirs} 个子文件夹无法访问（权限不足或已损坏），已跳过")
@@ -633,7 +654,7 @@ class ScanController(QObject):
             self._enum_worker = None
             self._enumerating = False
             mw.left_panel.set_scanning(False)
-            mw.progress.set_current_file("—")
+            mw.progress.reset()
             mw.log_panel.log("已取消扫描（清点文件阶段）")
             return
         mw._scan_manager.stop()
@@ -691,7 +712,7 @@ class ScanController(QObject):
         drm_cnt = sum(1 for i in mw._results.values()
                       if i.status == STATUS_DRM)
         err_cnt = sum(1 for i in mw._results.values()
-                      if i.status not in (STATUS_DONE, STATUS_DRM))
+                      if i.status == STATUS_ERROR)
         detail = ("，".join(parts)
                   + (f"，DRM 保护 {drm_cnt} 首" if drm_cnt else "")
                   + f"，失败 {err_cnt} 首")
@@ -4350,7 +4371,7 @@ class FileOpsController(QObject):
             m = d.get("meta") or {}
             name = m.get("title") or item.stem or item.filename
             artist = m.get("artist") or "未知歌手"
-            verdict = "假无损" if getattr(item, "is_fake", False) else "真无损"
+            verdict = verdict_for(item)[0]
             lines.append(
                 f"{idx}. {item.filename} | {artist} - {name}"
                 f" | 评分 {float(getattr(item, 'score', 0) or 0):.1f}"

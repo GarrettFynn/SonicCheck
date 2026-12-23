@@ -15,9 +15,9 @@ from pathlib import Path
 
 from PyQt6.QtCore import QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import QPainter, QPen
-from PyQt6.QtWidgets import (QAbstractScrollArea, QComboBox, QFormLayout,
-                             QFrame, QHBoxLayout, QHeaderView, QLabel,
-                             QPlainTextEdit, QPushButton, QScrollArea,
+from PyQt6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QComboBox,
+                             QFormLayout, QFrame, QHBoxLayout, QHeaderView,
+                             QLabel, QPlainTextEdit, QPushButton, QScrollArea,
                              QSizePolicy, QStackedWidget, QTableWidget,
                              QTableWidgetItem, QVBoxLayout, QWidget)
 
@@ -392,9 +392,13 @@ class InspectorPanel(QFrame):
         self.compare_table.verticalHeader().setVisible(False)
         self.compare_table.setWordWrap(False)
         self.compare_table.setVerticalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.compare_table.setHorizontalScrollBarPolicy(
             Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.compare_table.setVerticalScrollMode(
+            QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.compare_table.setHorizontalScrollMode(
+            QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.compare_table.setMinimumHeight(160)
         lay.addWidget(self.compare_table)
 
@@ -443,16 +447,47 @@ class InspectorPanel(QFrame):
                     val = getter(item)
                 except Exception:
                     val = "—"
-                cell = QTableWidgetItem(str(val))
-                cell.setToolTip(
-                    str(getattr(item, "filepath", "")) if name == "文件路径"
-                    else str(val))
+                if name == "文件路径":
+                    full_path = str(getattr(item, "filepath", "") or val)
+                    display = Path(full_path).name or full_path
+                else:
+                    full_path = str(val)
+                    display = str(val)
+                cell = QTableWidgetItem(display)
+                cell.setToolTip(full_path)
                 self.compare_table.setItem(r, c, cell)
-        # 窄 Inspector 下按内容宽度铺开并允许横向滚动，避免文件名表头截断
+        # 窄 Inspector 下按表头/普通单元格算列宽并封顶，路径只放 tooltip；
+        # 横向滚动改为像素级，避免整列跳档。
         hdr = self.compare_table.horizontalHeader()
-        hdr.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        hdr.setStretchLastSection(False)
+        fm = self.compare_table.fontMetrics()
+        metric_w = max(68, fm.horizontalAdvance(labels[0]) + 24)
+        for r in range(len(rows)):
+            head = self.compare_table.item(r, 0)
+            if head is not None:
+                metric_w = max(metric_w, fm.horizontalAdvance(head.text()) + 24)
+        self.compare_table.setColumnWidth(0, min(metric_w, 160))
+        path_row = next((r for r, (name, _fn) in enumerate(rows)
+                         if name == "文件路径"), -1)
+        for c in range(1, len(labels)):
+            max_w = fm.horizontalAdvance(labels[c]) + 24
+            for r in range(len(rows)):
+                if r == path_row:
+                    continue
+                cell = self.compare_table.item(r, c)
+                if cell is not None:
+                    max_w = max(max_w, fm.horizontalAdvance(cell.text()) + 24)
+            self.compare_table.setColumnWidth(c, max(96, min(max_w, 240)))
         self.compare_table.resizeRowsToContents()
-        self.compare_table.setFixedHeight(50 + len(rows) * 26)
+        hdr_h = max(hdr.height(), hdr.sizeHint().height())
+        rows_h = sum(self.compare_table.rowHeight(r)
+                     for r in range(self.compare_table.rowCount()))
+        hb = self.compare_table.horizontalScrollBar()
+        hbar_h = max(hb.sizeHint().height(), 10)
+        frame = self.compare_table.frameWidth() * 2
+        self.compare_table.setFixedHeight(
+            hdr_h + rows_h + hbar_h + frame + 2)
 
         if len(files) == 2 and all(
                 (getattr(i, "detail", None) or {}).get("spectrum")

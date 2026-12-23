@@ -1136,14 +1136,14 @@ class MainWindow(QMainWindow):
         v = dialog.values()
         lp.spin_threads.setValue(int(v["threads"]))
         lp.spin_seconds.setValue(int(v["seconds"]))
-        lp.chk_safe.setChecked(bool(v["safe"]))
+        self._apply_safe_checked(bool(v["safe"]), announce=True)
         lp.refresh_scan_summary()
         self.log_panel.log(f"扫描设置已更新：{lp.scan_summary_text()}")
 
         def undo() -> None:
             lp.spin_threads.setValue(old[0])
             lp.spin_seconds.setValue(old[1])
-            lp.chk_safe.setChecked(old[2])
+            self._apply_safe_checked(old[2], announce=False)
             lp.refresh_scan_summary()
             self.log_panel.log(f"已撤销扫描设置变更：{lp.scan_summary_text()}")
 
@@ -1168,6 +1168,28 @@ class MainWindow(QMainWindow):
         except ValueError:
             rel = Path(p.name)
         return str(self._safe_root() / rel)
+
+    def _apply_safe_checked(self, checked: bool, *,
+                            announce: bool = True) -> None:
+        """程序化写回安全模式：阻断 toggled，避免二次 Toast 与撤销回弹。"""
+        lp = self.left_panel
+        checked = bool(checked)
+        changed = lp.chk_safe.isChecked() != checked
+        was_blocked = lp.chk_safe.blockSignals(True)
+        try:
+            lp.chk_safe.setChecked(checked)
+        finally:
+            lp.chk_safe.blockSignals(was_blocked)
+        self._settings.setValue("settings/safe", checked)
+        self._update_safe_label()
+        self._refresh_restore_enabled()
+        if announce and changed:
+            if checked:
+                self.log_panel.log(
+                    "安全模式已开启：所有产出将写入安全输出目录，原文件零改动")
+            else:
+                self.log_panel.log(
+                    "安全模式已关闭：重命名/去重将直接作用于原文件")
 
     def _on_safe_toggled(self, checked: bool) -> None:
         self._settings.setValue("settings/safe", checked)

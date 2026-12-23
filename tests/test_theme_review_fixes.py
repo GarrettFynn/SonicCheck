@@ -6,6 +6,8 @@
 """
 
 import os
+import re
+import shutil
 import sys
 import tempfile
 import threading
@@ -17,14 +19,22 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from PyQt6.QtCore import QSettings, QThreadPool, Qt  # noqa: E402
-from PyQt6.QtWidgets import (QApplication, QCheckBox, QRadioButton,  # noqa: E402
+
+# 测试隔离：避免直接运行本文件时 QSettings().clear() 清空真实注册表配置
+_QSETTINGS_DIR = tempfile.mkdtemp(prefix="soniccheck_review_settings_")
+QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope,
+                  _QSETTINGS_DIR)
+from PyQt6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox,  # noqa: E402
+                             QRadioButton, QStyle, QStyleOptionButton,
                              QVBoxLayout, QWidget)
 
 import app_controllers as AC  # noqa: E402
 import main_window as MW  # noqa: E402
 from main import load_stylesheet  # noqa: E402
-from models.result_item import (STATUS_DONE, STATUS_DRM,  # noqa: E402
-                                STATUS_ERROR, ResultItem)
+from models.result_item import (STATUS_ANALYZING, STATUS_DONE,  # noqa: E402
+                                STATUS_DRM, STATUS_ERROR, STATUS_PENDING,
+                                ResultItem)
 from widgets.compare_dialog import METRIC_ROWS  # noqa: E402
 from widgets.health_panel import HealthPanel  # noqa: E402
 from widgets.inspector_panel import InspectorPanel  # noqa: E402
@@ -193,6 +203,31 @@ def test_enum_cancel(app: QApplication) -> None:
             check("迟到枚举结果不产生行/结果/扫描",
                   win.result_table.proxy.rowCount() == 0
                   and not win._results and not win._scan_manager.is_running)
+
+        # 异常分支：枚举抛错也必须回到主线程复位 UI，不能让 loading 永久悬挂
+        def fail_find(_root):
+            raise OSError("SIMULATED_ENUM_IO_ERROR")
+
+        AC.find_audio_files = fail_find
+        with tempfile.TemporaryDirectory() as td:
+            win.set_folder(td)
+            win.on_start_scan()
+            deadline = time.time() + 2.0
+            while win.scan._enumerating and time.time() < deadline:
+                pump(app)
+                time.sleep(0.02)
+            pump(app, 4)
+            check("枚举异常自动恢复按钮/扫描态并给错误提示",
+                  not win.scan._enumerating
+                  and not win.left_panel._scanning
+                  and win.left_panel.btn_start.isEnabled()
+                  and win.left_panel.btn_select.isEnabled()
+                  and win.result_table._view_mode == "error"
+                  and win.result_table.empty_state.title_label.text()
+                  == "无法读取文件夹"
+                  and "清点文件夹失败" in win.log_panel.view.toPlainText(),
+                  f"enum={win.scan._enumerating} "
+                  f"mode={win.result_table._view_mode}")
     finally:
         release.set()
         AC.find_audio_files = orig_find
@@ -218,6 +253,29 @@ def test_summary_and_log(app: QApplication) -> None:
     check("扫描结束日志按六态明细计数",
           "真无损 1 首，疑似升频 1 首，假无损 1 首，有损转码 1 首"
           in log_text, log_text[-160:])
+    # R2-09：自然语言查询明细同源六态
+    win.ops._show_query_results("升频", {}, items=[items[1]])
+    pump(app)
+    check("自然语言查询明细不再把疑似升频写成真无损",
+          "疑似升频" in win.inspector.result_detail.toPlainText()
+          and "真无损" not in win.inspector.result_detail.toPlainText())
+    # R2-03：中途停止时 cancelled 不计入失败
+    win._results.clear()
+    win.result_table.clear_rows()
+    for it in (items[0], items[1],
+               item("wait1.flac", status=STATUS_PENDING),
+               item("wait2.flac", status=STATUS_PENDING),
+               item("wait3.flac", status=STATUS_PENDING),
+               item("ana1.flac", status=STATUS_ANALYZING),
+               item("ana2.flac", status=STATUS_ANALYZING)):
+        win._results[it.filepath] = it
+        win.result_table.add_row(it)
+    win.scan.on_scan_finished(True)
+    stop_text = win.log_panel.view.toPlainText()
+    check("停止日志不把已取消重复计为失败",
+          "失败 0 首" in stop_text and "5 首已取消" in stop_text
+          and "失败 5 首" not in stop_text,
+          stop_text[-180:])
     win.close()
     pump(app)
     QSettings().clear()
@@ -255,29 +313,55 @@ def test_checkbox_radio_pixels(app: QApplication) -> None:
           "QCheckBox::indicator:checked" in qss
           and "QRadioButton::indicator:checked" in qss
           and "check.svg" in qss and "radio-dot.svg" in qss)
+    icon_urls = re.findall(r'url\("?([^")]*(?:check|radio-dot)\.svg)"?\)', qss)
+    check("QSS 中控件图标 URL 指向真实文件",
+          len(icon_urls) == 2 and all(Path(u).is_file() for u in icon_urls),
+          str(icon_urls))
     holder = QWidget()
     lay = QVBoxLayout(holder)
     cb = QCheckBox("复选", holder)
     cb.setChecked(True)
     rb = QRadioButton("单选", holder)
     rb.setChecked(True)
-    lay.addWidget(cb)
-    lay.addWidget(rb)
-    holder.resize(180, 90)
+    cb_off = QCheckBox("复选未选", holder)
+    rb_off = QRadioButton("单选未选", holder)
+    for w in (cb, rb, cb_off, rb_off):
+        lay.addWidget(w)
+    holder.resize(180, 150)
     holder.show()
     pump(app)
-    for label, widget in (("QCheckBox", cb), ("QRadioButton", rb)):
+
+    def indicator_white(widget) -> int:
+        opt = QStyleOptionButton()
+        widget.initStyleOption(opt)
+        sub = (QStyle.SubElement.SE_CheckBoxIndicator
+               if isinstance(widget, QCheckBox)
+               else QStyle.SubElement.SE_RadioButtonIndicator)
+        rect = widget.style().subElementRect(sub, opt, widget)
         img = widget.grab().toImage()
-        white = purple = 0
-        for y in range(img.height()):
-            for x in range(img.width()):
+        white = 0
+        for y in range(max(0, rect.top()), min(img.height(), rect.bottom() + 1)):
+            for x in range(max(0, rect.left()), min(img.width(), rect.right() + 1)):
                 c = img.pixelColor(x, y)
                 if c.red() > 220 and c.green() > 220 and c.blue() > 220:
                     white += 1
+        return white
+
+    for label, widget in (("QCheckBox", cb), ("QRadioButton", rb)):
+        img = widget.grab().toImage()
+        purple = 0
+        for y in range(img.height()):
+            for x in range(img.width()):
+                c = img.pixelColor(x, y)
                 if c.red() > 90 and c.blue() > 180 and c.green() < 160:
                     purple += 1
-        check(f"{label} 勾选态含白色符号像素",
-              white >= 8 and purple >= 50, f"white={white} purple={purple}")
+        roi_white = indicator_white(widget)
+        check(f"{label} 勾选态指示框内含白色符号像素",
+              roi_white >= 8 and purple >= 50,
+              f"roi_white={roi_white} purple={purple}")
+    check("未选中态指示框内无白色符号",
+          indicator_white(cb_off) <= 3 and indicator_white(rb_off) <= 3,
+          f"cb={indicator_white(cb_off)} rb={indicator_white(rb_off)}")
     holder.close()
     pump(app)
 
@@ -395,6 +479,36 @@ def test_scan_settings_unlock(app: QApplication) -> None:
           lp.spin_threads.value() == 8 and not lp.chk_safe.isChecked()
           and win._settings.value("settings/threads", type=int) == 8
           and "扫描设置已更新" not in win.toast.label.text())
+
+    # R2-05：保存后再撤销，不应触发「安全模式已关闭」二次 Toast / 回弹
+    def fake_save(dlg):
+        dlg.spin_threads.setValue(11)
+        dlg.spin_seconds.setValue(25)
+        dlg.chk_safe.setChecked(True)
+        dlg.want_unlock = False
+        return MW.ScanSettingsDialog.DialogCode.Accepted
+
+    MW.ScanSettingsDialog.exec = fake_save
+    try:
+        win.on_scan_settings()
+        pump(app)
+    finally:
+        MW.ScanSettingsDialog.exec = orig_exec
+    check("保存扫描设置写回安全模式与 QSettings",
+          lp.chk_safe.isChecked()
+          and win._settings.value("settings/safe", False, type=bool) is True
+          and "扫描设置已更新" in win.toast.label.text())
+    win.toast.action_btn.click()
+    pump(app)
+    check("撤销扫描设置不残留安全模式 Toast 且状态/QSettings 同步回滚",
+          not win.toast.isVisible()
+          and "安全模式已关闭" not in win.toast.label.text()
+          and not lp.chk_safe.isChecked()
+          and win._settings.value("settings/safe", True, type=bool) is False
+          and lp.spin_threads.value() == 8
+          and lp.scan_summary_text() == "8 线程 · 30 秒 · 安全模式关",
+          f"toast={win.toast.label.text()!r} "
+          f"summary={lp.scan_summary_text()!r}")
     win.close()
     pump(app)
     QSettings().clear()
@@ -413,6 +527,9 @@ def test_compare_widths(app: QApplication) -> None:
     b = item("很长的文件名_b.flac", is_fake=True, reasons=["16kHz 截止"],
              detail={"meta": {"format": "FLAC"}, "cutoffs":
                      {"-60dB": 16000}, "dr": 8.0, "correlation": 0.5})
+    long_dir = "C:/Music/VeryLongDirectoryName/" + "深层目录/" * 12
+    a.filepath = long_dir + a.filename
+    b.filepath = long_dir + b.filename
 
     class G:
         label = "组"
@@ -428,15 +545,30 @@ def test_compare_widths(app: QApplication) -> None:
     widths = [tbl.columnWidth(i) for i in range(3)]
     h1 = tbl.horizontalHeaderItem(1).text()
     h2 = tbl.horizontalHeaderItem(2).text()
-    check("对比表列宽按完整表头铺开且可横向滚动",
+    check("对比表列宽按完整表头铺开、封顶且可横向滚动",
           widths[1] >= fm.horizontalAdvance(h1) + 8
           and widths[2] >= fm.horizontalAdvance(h2) + 8
+          and all(w <= 240 for w in widths)
           and tbl.horizontalScrollBar().isVisible(),
           f"widths={widths} h1={fm.horizontalAdvance(h1)} "
           f"h2={fm.horizontalAdvance(h2)}")
     check("文件列表头带完整路径 tooltip",
           tbl.horizontalHeaderItem(1).toolTip() == a.filepath
           and tbl.horizontalHeaderItem(2).toolTip() == b.filepath)
+    last_idx = tbl.model().index(tbl.rowCount() - 1, 0)
+    last_rect = tbl.visualRect(last_idx)
+    path_row = next(r for r, (name, _fn) in enumerate(METRIC_ROWS)
+                    if name == "文件路径")
+    path_cell = tbl.item(path_row, 1)
+    check("对比表末行完整位于视口内且路径行只显示文件名/tooltip 全路径",
+          last_rect.bottom() <= tbl.viewport().rect().bottom()
+          and path_cell.text() == a.filename
+          and path_cell.toolTip() == a.filepath
+          and tbl.horizontalScrollMode()
+          == QAbstractItemView.ScrollMode.ScrollPerPixel,
+          f"last_bottom={last_rect.bottom()} "
+          f"viewport_bottom={tbl.viewport().rect().bottom()} "
+          f"path={path_cell.text()!r}")
     win.close()
     pump(app)
     QSettings().clear()
@@ -508,6 +640,9 @@ def test_release_notes() -> None:
     check("README 未把未发布 v3.1.0 写成当前正式发布版本",
           "当前版本 v3.1.0" not in readme
           and "当前正式发布版本 v3.0.0" in readme)
+    check("README 下载区不再直接引导下载未发布的 v3.1.0 安装包",
+          "下载当前正式版 `SonicCheck_v3.0.0_win64.zip`" in readme
+          and "下载 `SonicCheck_v3.1.0_win64.zip`" not in readme)
 
 
 def main() -> int:
@@ -531,6 +666,7 @@ def main() -> int:
         test_release_notes()
     finally:
         QSettings().clear()
+        shutil.rmtree(_QSETTINGS_DIR, ignore_errors=True)
     print(f"\n结果: {PASS}/{PASS + FAIL} 通过")
     return 0 if FAIL == 0 else 1
 
