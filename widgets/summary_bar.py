@@ -38,10 +38,12 @@ class SummaryBar(QFrame):
             lay.addWidget(card, 1)
 
     def update_stats(self, total: int, fake_count: int,
-                     avg_score: float, true_count: int | None = None) -> None:
+                     avg_score: float, true_count: int | None = None,
+                     status_text: str = "已扫描完成") -> None:
+        caption = status_text or "已扫描完成"
         if total <= 0:  # 防除零
             self.label.setText("汇总: 共 0 首")
-            self.card_total.set_value("0", "已扫描完成")
+            self.card_total.set_value("0", caption)
             self.card_fake.set_value("0", "占已扫描曲目 0.0%")
             self.card_fake.set_accent(False)
             self.card_true.set_value("0", "占已扫描曲目 0.0%")
@@ -51,7 +53,7 @@ class SummaryBar(QFrame):
         self.label.setText(
             f"汇总: 共 {total} 首 | 假无损 {fake_count} 首 ({pct:.1f}%)"
             f" | 均分 {avg_score:.1f}")
-        self.card_total.set_value(str(total), "已扫描完成")
+        self.card_total.set_value(str(total), caption)
         self.card_fake.set_value(str(fake_count),
                                  f"占已扫描曲目 {pct:.1f}%")
         self.card_fake.set_accent(fake_count > 0)

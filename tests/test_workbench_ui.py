@@ -166,6 +166,8 @@ def main() -> int:
     wb.ai_query_requested.connect(lambda q: hits.append(("ai", q)))
     wb.open_track_requested.connect(
         lambda r, rel: hits.append(("track", r, rel)))
+    wb.play_track_requested.connect(
+        lambda p: hits.append(("play", p)))
     wb.open_root_requested.connect(lambda r: hits.append(("open", r)))
     wb.register_requested.connect(lambda: hits.append(("register", None)))
     wb.remove_requested.connect(lambda r: hits.append(("remove", r)))
@@ -185,19 +187,25 @@ def main() -> int:
     wb.search_panel.search_table.setItem(0, 0, it0)
     it6 = QTableWidgetItem("a.flac")
     it6.setData(Qt.ItemDataRole.UserRole, "a.flac")
+    it6.setData(Qt.ItemDataRole.UserRole + 1, str(root / "a.flac"))
     wb.search_panel.search_table.setItem(0, 6, it6)
     wb.search_panel.search_table.selectRow(0)
     reqs = []
     orig_apply = w.ops._apply_cockpit_request
+    orig_open_local = AC.open_local_track
     w.ops._apply_cockpit_request = lambda req: reqs.append(dict(req))
+    AC.open_local_track = lambda p: (True, "")
     try:
         wb.search_panel.search_table.cellDoubleClicked.emit(0, 6)
+        wb.search_panel.btn_locate.click()
         wb.health_panel.table.selectRow(0)
         wb.health_panel.btn_open.click()
     finally:
         w.ops._apply_cockpit_request = orig_apply
+        AC.open_local_track = orig_open_local
     check("WorkbenchWindow 转发四面板信号",
           ("search", "晴天") in hits and ("ai", "找假无损") in hits
+          and ("play", str(root / "a.flac")) in hits
           and ("track", str(root), "a.flac") in hits
           and any(x[0] == "open" for x in hits)
           and any(r.get("kind") == "open_track"

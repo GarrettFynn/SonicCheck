@@ -30,6 +30,9 @@ KIND_DUPLICATE = "duplicate"    # 重复组的非保留项
 KIND_NEW_SONG = "new_song"      # 新歌哨兵发现的新增/变化文件（v2.2.0 B）
 KIND_DRM = "drm_protected"      # 受 DRM 保护，需官方 App 播放（v2.2.0 D）
 
+# 每次扫描按当前结果重新生成的文件级标记；重扫后条件已不成立的旧行需清理
+FILE_MARK_KINDS = frozenset({KIND_FAKE, KIND_UPSCALE, KIND_LOW_SCORE, KIND_DRM})
+
 SEV_HIGH = "high"
 SEV_MEDIUM = "medium"
 SEV_LOW = "low"
@@ -216,6 +219,37 @@ def sync_marks(db: LibraryDB, marks: list) -> dict:
         else:
             stats["refreshed"] += 1
     return stats
+
+
+def prune_stale_file_marks(db: LibraryDB, items: list, marks: list) -> int:
+    """清理当前已完成/DRM 结果中已不再成立的旧文件级标记。
+
+    只处理当前结果中 status 为 done/drm 的轨道，且只动文件级标记
+    （假无损/疑似升频/低分/DRM），不动重复组、新歌哨兵标记或其他曲目。
+    条件仍成立时保留原状态（决策记忆由 sync_marks 负责）。
+    """
+    scope_rels = set()
+    for item in items:
+        if getattr(item, "status", "") not in (STATUS_DONE, STATUS_DRM):
+            continue
+        rel = to_rel(db.root, item.filepath)
+        if rel:
+            scope_rels.add(rel)
+    if not scope_rels:
+        return 0
+    active = {(m.rel_path, m.kind, m.group_key) for m in marks
+              if m.kind in FILE_MARK_KINDS and not m.group_key}
+    removed = 0
+    for row in db.list_marks():
+        if row["rel_path"] not in scope_rels:
+            continue
+        if row["kind"] not in FILE_MARK_KINDS or row["group_key"]:
+            continue
+        if (row["rel_path"], row["kind"], row["group_key"]) in active:
+            continue
+        removed += db.delete_mark_for_key(
+            row["rel_path"], row["kind"], row["group_key"])
+    return removed
 
 
 def pending_marks(db: LibraryDB) -> list:

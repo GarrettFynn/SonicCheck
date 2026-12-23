@@ -89,7 +89,8 @@ from core.manifest import (ManifestError, load_snapshot, manifest_summary,
 from core.verifier import format_report, format_summary
 from core.marks import (DEFAULT_LOW_SCORE, STATUS_IGNORED, STATUS_KEEP,
                         build_marks, dismiss_marks_of, enrich,
-                        group_key_of, pending_marks, sync_marks)
+                        group_key_of, pending_marks, prune_stale_file_marks,
+                        sync_marks)
 from core.organizer import (DEFAULT_TEMPLATE, build_organize_plan,
                             execute_organize_plan, export_m3u8,
                             validate_template)
@@ -115,6 +116,7 @@ from widgets.cross_dup_dialog import CrossDupDialog
 from widgets.detail_dialog import DetailDialog
 from widgets.marks_dialog import MarksDialog
 from widgets.organize_dialog import OrganizePreviewDialog
+from widgets.player_open import open_local_track
 from widgets.rename_dialog import RenameDialog
 from widgets.settings_dialog import SettingsDialog
 from widgets.suggestion_review_dialog import SuggestionReviewDialog
@@ -515,6 +517,7 @@ class ScanController(QObject):
             mw._results.clear()
             mw.progress.reset()
             mw.summary_bar.reset()
+            mw._last_scan_stopped = False
             mw.result_table.set_actions_enabled(False)
             mw.result_table.set_restore_enabled(False)
             mw.log_panel.log_error(f"清点文件夹失败: {error}")
@@ -533,6 +536,7 @@ class ScanController(QObject):
         mw._results.clear()
         mw.progress.reset()
         mw.summary_bar.reset()
+        mw._last_scan_stopped = False
         mw.result_table.set_actions_enabled(False)
         if not files:
             mw.left_panel.set_scanning(False)
@@ -701,10 +705,19 @@ class ScanController(QObject):
         # 停止时把「等待/分析中…」的行统一标记为已取消，不再悬挂
         cancelled_rows = mw.result_table.mark_unfinished_cancelled() \
             if stopped else 0
-        mw._refresh_summary()
-        mw._refresh_restore_enabled()
         done_items = [i for i in mw._results.values()
                       if i.status == STATUS_DONE]
+        drm_cnt = sum(1 for i in mw._results.values()
+                      if i.status == STATUS_DRM)
+        err_cnt = sum(1 for i in mw._results.values()
+                      if i.status == STATUS_ERROR)
+        mw._last_scan_stopped = bool(stopped)
+        if stopped:
+            processed = len(done_items) + err_cnt
+            mw.progress.set_stopped(processed,
+                                    processed + cancelled_rows)
+        mw._refresh_summary()
+        mw._refresh_restore_enabled()
         # M3：有分析成功的结果才可用导出/重命名
         mw.result_table.set_actions_enabled(len(done_items) > 0)
         # M4：结束汇总日志（自然完成与停止都给出明细）
@@ -716,10 +729,6 @@ class ScanController(QObject):
         for label in ("疑似升频", "假无损", "有损转码"):
             if counts.get(label):
                 parts.append(f"{label} {counts[label]} 首")
-        drm_cnt = sum(1 for i in mw._results.values()
-                      if i.status == STATUS_DRM)
-        err_cnt = sum(1 for i in mw._results.values()
-                      if i.status == STATUS_ERROR)
         detail = ("，".join(parts)
                   + (f"，DRM 保护 {drm_cnt} 首" if drm_cnt else "")
                   + f"，失败 {err_cnt} 首")
@@ -761,8 +770,10 @@ class ScanController(QObject):
             try:
                 stats = self.refresh_marks(db, with_groups=False)
                 pending = db.count_marks("pending")
+                stale_note = (f"，清理失效 {stats['stale_removed']} 条"
+                              if stats.get("stale_removed") else "")
                 mw.log_panel.log(
-                    f"标记：新增 {stats['new']} 条，当前待处理 {pending} 条"
+                    f"标记：新增 {stats['new']} 条{stale_note}，当前待处理 {pending} 条"
                     + ("（可点「待处理队列」处置）" if pending else ""))
             except sqlite3.Error as exc:
                 mw.log_panel.log_error(f"标记生成失败: {exc}")
@@ -788,6 +799,7 @@ class ScanController(QObject):
         marks = build_marks(items, db.root, groups=groups,
                             low_score_threshold=threshold)
         stats = sync_marks(db, marks)
+        stats["stale_removed"] = prune_stale_file_marks(db, items, marks)
         db.prune_marks()   # 清掉已不在曲库里的孤儿标记
         mw.result_table.set_marks(enrich(db, db.list_marks()))
         return stats
@@ -1363,6 +1375,9 @@ class FileOpsController(QObject):
                             "rel_path": rel_path})
             dlg.accept()
 
+        def on_play_track(path):
+            self.on_play_track(path, parent=dlg)
+
         def on_cross_dup():
             # v2.5.0：驾驶舱模态关闭后再打开独立 CrossDupDialog，避免嵌套模态
             pending.update({"kind": "cross_dup"})
@@ -1404,6 +1419,7 @@ class FileOpsController(QObject):
         dlg.open_requested.connect(on_open)
         dlg.open_pending_requested.connect(on_open_pending)
         dlg.open_track_requested.connect(on_open_track)
+        dlg.play_track_requested.connect(on_play_track)
         dlg.cross_dup_requested.connect(on_cross_dup)
         dlg.portable_toggled.connect(on_portable)
         dlg.search_requested.connect(on_search)
@@ -1446,6 +1462,7 @@ class FileOpsController(QObject):
             wb.open_root_requested.connect(self._workbench_open_root)
             wb.open_pending_requested.connect(self._workbench_open_pending)
             wb.open_track_requested.connect(self._workbench_open_track)
+            wb.play_track_requested.connect(self._workbench_play_track)
             wb.register_requested.connect(self._workbench_register)
             wb.remove_requested.connect(self._workbench_remove)
             wb.search_requested.connect(self._workbench_search)
@@ -1554,6 +1571,9 @@ class FileOpsController(QObject):
         self._apply_cockpit_request(
             {"kind": "open_track", "root": str(root),
              "rel_path": str(rel_path)})
+
+    def _workbench_play_track(self, path: str) -> None:
+        self.on_play_track(path, parent=self._workbench)
 
     def _workbench_register(self) -> None:
         mw = self.mw
@@ -2370,7 +2390,9 @@ class FileOpsController(QObject):
                     mw.log_panel.log_error(f"跳过: {sk.path} ← {sk.why}")
             return
 
-        dialog = RenameDialog(plan, skipped, mw)
+        dialog = RenameDialog(
+            plan, skipped, mw, safe_mode=mw.safe_mode_on,
+            safe_root=str(mw._safe_root()) if mw.safe_mode_on else "")
         if dialog.exec() != RenameDialog.DialogCode.Accepted:
             mw.log_panel.log("重命名已取消，未执行任何操作")
             return
@@ -2397,7 +2419,9 @@ class FileOpsController(QObject):
                     mw.log_panel.log_error(f"跳过: {sk.path} ← {sk.why}")
             return
 
-        dialog = RenameDialog(plan, skipped, mw)
+        dialog = RenameDialog(
+            plan, skipped, mw, safe_mode=mw.safe_mode_on,
+            safe_root=str(mw._safe_root()) if mw.safe_mode_on else "")
         if dialog.exec() != RenameDialog.DialogCode.Accepted:
             mw.log_panel.log("标签改名已取消，未执行任何操作")
             return
@@ -2716,8 +2740,22 @@ class FileOpsController(QObject):
         if btn is not None and box.clickedButton() is btn:
             action_callback()
 
+    def on_play_track(self, filepath: str, parent=None) -> bool:
+        """双击歌曲行：调用系统默认播放器打开本地文件（只读，不动文件/账本）。"""
+        mw = self.mw
+        ok, msg = open_local_track(str(filepath or ""))
+        if ok:
+            mw.log_panel.log(f"已调用本地播放器：{filepath}")
+            return True
+        mw.log_panel.log_error(f"无法打开本地播放器：{msg}（{filepath}）")
+        if parent is None or parent is mw:
+            mw._show_toast(msg, tone="warn")
+        else:
+            QMessageBox.warning(parent, "本地播放", msg)
+        return False
+
     def on_show_detail(self, filepath: str) -> None:
-        """功能 A：双击行查看详情（默认在 Inspector 只读展示）"""
+        """功能 A：查看详情（默认在 Inspector 只读展示；双击已改为本地播放）"""
         mw = self.mw
         item = mw._results.get(filepath)
         if item and item.status == STATUS_DONE:
@@ -3756,7 +3794,9 @@ class FileOpsController(QObject):
         if not plan:
             mw.log_panel.log("没有需要改名的文件（均已是目标名或被跳过）")
             return
-        dialog = RenameDialog(plan, skipped, mw)
+        dialog = RenameDialog(
+            plan, skipped, mw, safe_mode=mw.safe_mode_on,
+            safe_root=str(mw._safe_root()) if mw.safe_mode_on else "")
         if dialog.exec() != RenameDialog.DialogCode.Accepted:
             mw.log_panel.log("AI 命名建议已取消，未执行任何操作")
             return

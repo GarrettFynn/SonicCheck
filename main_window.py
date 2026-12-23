@@ -114,6 +114,7 @@ class MainWindow(QMainWindow):
         self._ready_for_toast = False
         self._current_folder = ""
         self._results = {}  # filepath -> ResultItem（M3 导出/重命名的数据源）
+        self._last_scan_stopped = False  # 停止扫描后汇总卡不再写「已扫描完成」
         self._library = None  # 曲库状态库句柄（v2.1 批 0，按文件夹懒开）
 
         self._migrate_settings()  # V13-2：旧键一次性迁入 settings/
@@ -629,6 +630,7 @@ class MainWindow(QMainWindow):
         self.result_table.tag_rename_clicked.connect(self.on_tag_rename)
         self.result_table.playlist_clicked.connect(self.on_playlist)
         self.result_table.detail_requested.connect(self.on_show_detail)
+        self.result_table.play_requested.connect(self.on_play_track)
         # v2.1 批 0：变更历史入口
         self.result_table.undo_batch_clicked.connect(self.on_undo_batch)
         self.result_table.change_report_clicked.connect(self.on_change_report)
@@ -1268,7 +1270,12 @@ class MainWindow(QMainWindow):
         true_cnt = sum(1 for i in done_items
                        if verdict_for(i)[0] == "真无损")
         avg = (sum(i.score for i in done_items) / total) if total else 0.0
-        self.summary_bar.update_stats(total, fake, avg, true_count=true_cnt)
+        caption = ("已停止，未全扫"
+                   if getattr(self, "_last_scan_stopped", False)
+                   else "已扫描完成")
+        self.summary_bar.update_stats(total, fake, avg,
+                                      true_count=true_cnt,
+                                      status_text=caption)
 
     # ---------------- 操作范围选择（M4.6） ----------------
     def _pick_scope(self, title: str, allow_fake_filter: bool = False,
@@ -1288,6 +1295,9 @@ class MainWindow(QMainWindow):
 
 
     # ---------------- M4.5 新功能槽 ----------------
+    def on_play_track(self, filepath: str) -> None:
+        return self.ops.on_play_track(filepath, parent=self)
+
     def on_show_detail(self, filepath: str) -> None:
         return self.ops.on_show_detail(filepath)
 

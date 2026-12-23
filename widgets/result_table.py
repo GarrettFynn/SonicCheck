@@ -43,7 +43,8 @@ class ResultTable(QWidget):
     restore_clicked = pyqtSignal()      # C+：去重还原（_待清除 → 移回原位）
     tag_rename_clicked = pyqtSignal()   # D：标签改名
     playlist_clicked = pyqtSignal()     # E：歌单导入
-    detail_requested = pyqtSignal(str)  # A：双击行查看详情（filepath）
+    detail_requested = pyqtSignal(str)  # A：查看详情（兼容入口，旧版详情窗口用）
+    play_requested = pyqtSignal(str)    # 双击行：本地默认播放器播放（filepath）
     undo_batch_clicked = pyqtSignal()     # v2.1 批 0：撤销上一批变更
     change_report_clicked = pyqtSignal()  # v2.1 批 0：导出变更报告
     marks_clicked = pyqtSignal()          # 批 1：待处理队列
@@ -246,6 +247,7 @@ class ResultTable(QWidget):
         self.table.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableView.SelectionMode.ExtendedSelection)
         self.table.setEditTriggers(QTableView.EditTrigger.NoEditTriggers)
+        self.table.setToolTip("双击歌曲行用本地默认播放器播放")
         self.table.setSortingEnabled(True)  # P1：表头排序（v2.0 起扫描中可用）
         # V20-1 性能：排序转 model 物理排序（proxy 逐对 lessThan 对 2 万行
         # 要 ~28 万次跨 Python data()，实测 0.65s；model list.sort ~0.05s）。
@@ -491,7 +493,7 @@ class ResultTable(QWidget):
     def _on_double_clicked(self, proxy_index) -> None:
         path = proxy_index.siblingAtColumn(0).data(PATH_ROLE)
         if path:
-            self.detail_requested.emit(path)
+            self.play_requested.emit(path)
 
     def _on_sort_indicator(self, col: int, order) -> None:
         """表头点击 → model 物理排序（proxy 保持 source 顺序直通）"""
@@ -571,6 +573,7 @@ class ResultTable(QWidget):
             return
         from PyQt6.QtWidgets import QMenu
         menu = QMenu(self)
+        act_play = menu.addAction("用本地播放器播放")
         act_open = menu.addAction("打开所在文件夹")
         act_copy = menu.addAction(
             f"复制完整路径（{len(paths)} 条）" if len(paths) > 1
@@ -587,7 +590,9 @@ class ResultTable(QWidget):
         if ext:
             act_fmt = menu.addAction(f"只看此格式: {ext.upper()}")
         chosen = menu.exec(self.table.viewport().mapToGlobal(pos))
-        if chosen is act_open:
+        if chosen is act_play:
+            self.play_requested.emit(paths[0])
+        elif chosen is act_open:
             import os
             os.startfile(str(Path(paths[0]).parent))  # noqa: 仅 Windows 产品形态
         elif chosen is act_copy:

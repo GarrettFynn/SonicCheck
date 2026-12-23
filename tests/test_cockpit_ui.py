@@ -319,6 +319,8 @@ def main():
         lambda r: got2.append(("pending", r)))
     dlg2.open_track_requested.connect(
         lambda r, rel: got2.append(("track", r, rel)))
+    dlg2.play_track_requested.connect(
+        lambda p: got2.append(("play", p)))
     dlg2.set_rows(rows)
     dlg2.table.selectRow(1)
     dlg2.btn_open_pending.click()
@@ -343,25 +345,33 @@ def main():
           str(dlg2.selected_search_target()))
     got2.clear()
     dlg2.search_table.cellDoubleClicked.emit(0, 6)
-    check("查歌表双击发 open_track_requested(root, rel_path)",
-          got2 == [("track", str(lib1), "周杰伦/晴天.flac")], str(got2))
+    check("查歌表双击发 play_track_requested(path)",
+          got2 == [("play", str(lib1 / "x"))], str(got2))
     got2.clear()
     dlg2.search_table.setCurrentCell(0, 6)
     app.sendEvent(dlg2.search_table, QKeyEvent(
         QEvent.Type.KeyPress, Qt.Key.Key_Enter,
         Qt.KeyboardModifier.NoModifier))
-    check("查歌表回车发 open_track_requested",
+    check("查歌表回车发 play_track_requested(path)",
+          got2 == [("play", str(lib1 / "x"))], str(got2))
+    got2.clear()
+    dlg2.btn_locate.click()
+    check("「在曲库中定位」发 open_track_requested(root, rel_path)",
           got2 == [("track", str(lib1), "周杰伦/晴天.flac")], str(got2))
-    # rel_path 为空的行不可激活
+    # 无 rel_path 但有绝对路径的行仍可双击播放，不能在曲库中定位
     dlg2.set_search_results({"query": "x", "results": [{
         "path": str(lib1 / "x"), "title": "无相对路径", "library": "曲库一",
         "library_root": str(lib1)}]})
     got2.clear()
     dlg2.search_table.selectRow(0)
     dlg2.search_table.cellDoubleClicked.emit(0, 0)
-    check("无 rel_path 的查歌行不发激活信号",
-          got2 == [] and dlg2.selected_search_target()
-          == (str(lib1), ""), str(got2))
+    check("无 rel_path 的查歌行仍按绝对路径播放",
+          got2 == [("play", str(lib1 / "x"))]
+          and dlg2.selected_search_target() == (str(lib1), ""),
+          str(got2))
+    got2.clear()
+    dlg2.btn_locate.click()
+    check("无 rel_path 的行「在曲库中定位」不发信号", got2 == [], str(got2))
     dlg2.deleteLater()
 
     print("8. v2.4-2 控制器时序与拒绝路径")

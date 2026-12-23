@@ -335,7 +335,7 @@ class InspectorPanel(QFrame):
         self.btn_legacy_detail = QPushButton("旧版详情窗口（兼容）", page)
         self.btn_legacy_detail.setProperty("class", "inspectorLink")
         self.btn_legacy_detail.setToolTip(
-            "仍打开独立 DetailDialog 窗口（兼容入口；默认双击已在 Inspector 展示）")
+            "仍打开独立 DetailDialog 窗口（兼容入口；默认单击已在 Inspector 展示，双击为本地播放）")
         self.btn_legacy_detail.clicked.connect(self._emit_legacy_detail)
         lay.addWidget(self.btn_legacy_detail,
                       alignment=Qt.AlignmentFlag.AlignLeft)

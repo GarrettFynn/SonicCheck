@@ -197,6 +197,7 @@ def main():
     sp.ai_query_requested.connect(lambda q: sgot.append(("ai", q)))
     sp.open_track_requested.connect(
         lambda r, rel: sgot.append(("track", r, rel)))
+    sp.play_track_requested.connect(lambda p: sgot.append(("play", p)))
     sp.edit_search.setText("  ")
     sp.btn_search.click()
     sp.btn_ai_query.click()
@@ -223,8 +224,12 @@ def main():
     app.sendEvent(sp.search_table, QKeyEvent(
         QEvent.Type.KeyPress, Qt.Key.Key_Enter,
         Qt.KeyboardModifier.NoModifier))
-    check("查歌行双击/回车发 open_track_requested",
-          sgot == [("track", str(tmp / "库一"), "周杰伦/晴天.flac")] * 2,
+    check("查歌行双击/回车发 play_track_requested(绝对路径)",
+          sgot == [("play", str(tmp / "库一" / "x"))] * 2, str(sgot))
+    sgot.clear()
+    sp.btn_locate.click()
+    check("「在曲库中定位」按钮发 open_track_requested(root, rel_path)",
+          sgot == [("track", str(tmp / "库一"), "周杰伦/晴天.flac")],
           str(sgot))
     sp.set_search_notice("AI 未配置")
     check("set_search_notice 清表并显示提示",

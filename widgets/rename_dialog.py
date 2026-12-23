@@ -21,9 +21,11 @@ COLOR_SKIP = token_color("text_muted")
 class RenameDialog(QDialog):
     """展示重命名计划（含跳过项），用户确认后才由调用方执行"""
 
-    def __init__(self, plan: list, skipped: list, parent: QWidget = None):
+    def __init__(self, plan: list, skipped: list, parent: QWidget = None,
+                 safe_mode: bool = False, safe_root: str = ""):
         super().__init__(parent)
-        self.setWindowTitle("重命名预览")
+        self.setWindowTitle("重命名预览（安全模式）" if safe_mode
+                            else "重命名预览")
         self.resize(760, 480)
 
         lay = QVBoxLayout(self)
@@ -63,9 +65,18 @@ class RenameDialog(QDialog):
             self._add_row("跳过", Path(sk.path).name, sk.why, COLOR_SKIP,
                           tooltip=sk.path)
 
-        warn = QLabel("⚠ 确认后将实际修改文件名，失败项会在日志标红且不中断整批",
-                      self)
+        if safe_mode:
+            out_name = Path(safe_root).name if safe_root else "安全输出目录"
+            warn_text = (f"⚠ 安全模式已开启：确认后将把改名件复制到"
+                         f"「{out_name}」，原文件不动；"
+                         f"失败项会在日志标红且不中断整批")
+        else:
+            warn_text = "⚠ 确认后将实际修改文件名，失败项会在日志标红且不中断整批"
+        warn = QLabel(warn_text, self)
         warn.setObjectName("RenameWarn")
+        warn.setWordWrap(True)
+        if safe_mode and safe_root:
+            warn.setToolTip(f"安全输出目录：{safe_root}")
         lay.addWidget(warn)
 
         buttons = QDialogButtonBox(

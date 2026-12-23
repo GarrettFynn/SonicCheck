@@ -32,7 +32,8 @@ class CockpitDialog(QDialog):
     cross_dup_requested = pyqtSignal()
     # v2.4-2：驾驶舱下钻（只发信号，切库/打开由控制器在对话框关闭后做）
     open_pending_requested = pyqtSignal(str)        # 曲库根
-    open_track_requested = pyqtSignal(str, str)     # 曲库根, rel_path
+    open_track_requested = pyqtSignal(str, str)     # 在曲库中定位：曲库根, rel_path
+    play_track_requested = pyqtSignal(str)          # 双击/回车播放：绝对路径
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -78,6 +79,7 @@ class CockpitDialog(QDialog):
         self.edit_search = sp.edit_search
         self.btn_search = sp.btn_search
         self.btn_ai_query = sp.btn_ai_query
+        self.btn_locate = sp.btn_locate
         self.search_summary = sp.search_summary
         self.search_table = sp.search_table
 
@@ -95,6 +97,7 @@ class CockpitDialog(QDialog):
         sp.search_requested.connect(self.search_requested.emit)
         sp.ai_query_requested.connect(self.ai_query_requested.emit)
         sp.open_track_requested.connect(self.open_track_requested.emit)
+        sp.play_track_requested.connect(self.play_track_requested.emit)
 
     # ---------------- 外部状态更新（兼容接口） ----------------
     @staticmethod

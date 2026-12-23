@@ -60,6 +60,20 @@ class ProgressWidget(QWidget):
         self.percent_label.setText(f"{pct}% ({current}/{total})")
         self._set_bar_state("done" if current >= total else "active")
 
+    def set_stopped(self, analyzed: int, total: int) -> None:
+        """扫描被用户停止后的诚实终态：显示已出结果数，不伪装 100%。"""
+        if total <= 0:
+            self.bar.setRange(0, 100)
+            self.bar.setValue(0)
+            self.percent_label.setText("已停止")
+            self._set_bar_state("idle")
+            return
+        analyzed = max(0, min(int(analyzed), int(total)))
+        self.bar.setRange(0, total)
+        self.bar.setValue(analyzed)
+        self.percent_label.setText(f"已停止 ({analyzed}/{total})")
+        self._set_bar_state("idle")
+
     def set_current_file(self, name: str) -> None:
         fm = self.current_label.fontMetrics()
         text = fm.elidedText(f"当前: {name}", Qt.TextElideMode.ElideMiddle,

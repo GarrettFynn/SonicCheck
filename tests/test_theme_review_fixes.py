@@ -307,6 +307,15 @@ def test_summary_and_log(app: QApplication) -> None:
           "失败 0 首" in stop_text and "5 首已取消" in stop_text
           and "失败 5 首" not in stop_text,
           stop_text[-180:])
+    check("停止后进度不伪装 100%",
+          win.progress.percent_label.text() == "已停止 (2/7)",
+          win.progress.percent_label.text())
+    check("停止后汇总卡不写已扫描完成",
+          win.summary_bar.card_total.value_label.text() == "2"
+          and win.summary_bar.card_total.sub_label.text()
+          == "已停止，未全扫",
+          f"{win.summary_bar.card_total.value_label.text()} / "
+          f"{win.summary_bar.card_total.sub_label.text()}")
     win.close()
     pump(app)
     QSettings().clear()
@@ -687,12 +696,13 @@ def test_release_notes() -> None:
     check("发布说明披露独立交叉审查与修复及已知边界",
           "交叉审查" in notes and "已知问题" in notes
           and "列宽" in notes and "Toast" in notes)
-    check("README 未把未发布 v3.1.0 写成当前正式发布版本",
-          "当前版本 v3.1.0" not in readme
-          and "当前正式发布版本 v3.0.0" in readme)
-    check("README 下载区不再直接引导下载未发布的 v3.1.0 安装包",
-          "下载当前正式版 `SonicCheck_v3.0.0_win64.zip`" in readme
-          and "下载 `SonicCheck_v3.1.0_win64.zip`" not in readme)
+    check("README 已把 v3.1.0 写成当前正式发布版本",
+          "当前正式发布版本 v3.1.0" in readme
+          and "当前正式发布版本 v3.0.0" not in readme
+          and "待发布版本 v3.1.0" not in readme)
+    check("README 下载区直接引导下载 v3.1.0 正式安装包",
+          "下载当前正式版 `SonicCheck_v3.1.0_win64.zip`" in readme
+          and "下载当前正式版 `SonicCheck_v3.0.0_win64.zip`" not in readme)
     check("README 结果表列数与六态状态描述与当前界面一致",
           "结果表六列：文件名 / 评分 / 截止(-60dB) / DR(dB) / 状态 / 标记"
           in readme

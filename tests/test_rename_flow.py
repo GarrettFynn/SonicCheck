@@ -32,7 +32,7 @@ _CFG_DIR = Path(tempfile.mkdtemp(prefix="rename_flow_cfg_"))
 os.environ.setdefault("SONICCHECK_CONFIG_DIR", str(_CFG_DIR))
 _TMP_DIRS = []
 
-from PyQt6.QtWidgets import QApplication  # noqa: E402
+from PyQt6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 app = QApplication([])
 QSettings().setValue("settings/check_updates", False)
@@ -118,9 +118,20 @@ def main():
                 "correlation": 0.5})
     w._results[str(w2)] = item
     w.result_table.add_row(item)
+    captured_warn = []
+    RenameDialog.exec = lambda self: (
+        captured_warn.append(
+            self.findChild(QLabel, "RenameWarn").text()),
+        RenameDialog.DialogCode.Accepted)[1]
     w.on_tag_rename()
     safe_out = d.parent / (d.name + "_安全输出")
     hit = list(safe_out.rglob("安全歌-歌手.flac"))
+    check("安全模式预览说明复制到安全输出且原件不动",
+          bool(captured_warn) and "安全模式已开启" in captured_warn[-1]
+          and "原文件不动" in captured_warn[-1]
+          and "实际修改文件名" not in captured_warn[-1]
+          and (d.name + "_安全输出") in captured_warn[-1],
+          " / ".join(captured_warn))
     check("改名件在安全输出目录", bool(hit),
           str(hit[0]) if hit else str(list(safe_out.rglob("*"))[:3]))
     check("原件未动", w2.is_file())

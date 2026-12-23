@@ -35,6 +35,7 @@ class WorkbenchWindow(QWidget):
     search_requested = pyqtSignal(str)
     ai_query_requested = pyqtSignal(str)
     open_track_requested = pyqtSignal(str, str)
+    play_track_requested = pyqtSignal(str)
     cross_dup_scan_requested = pyqtSignal()
     cross_dup_cancel_requested = pyqtSignal()
     cross_dup_open_library_requested = pyqtSignal(str)
@@ -204,6 +205,7 @@ class WorkbenchWindow(QWidget):
         sp.search_requested.connect(self.search_requested.emit)
         sp.ai_query_requested.connect(self.ai_query_requested.emit)
         sp.open_track_requested.connect(self.open_track_requested.emit)
+        sp.play_track_requested.connect(self.play_track_requested.emit)
         dp.scan_requested.connect(self.cross_dup_scan_requested.emit)
         dp.cancel_scan_requested.connect(self.cross_dup_cancel_requested.emit)
         dp.open_library_requested.connect(

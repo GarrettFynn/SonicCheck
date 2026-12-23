@@ -46,7 +46,7 @@ def main():
                             SEV_MEDIUM, STATUS_IGNORED, STATUS_KEEP,
                             STATUS_PENDING, build_marks, decide_marks,
                             dismiss_marks_of, enrich, group_key_of,
-                            pending_marks, sync_marks)
+                            pending_marks, prune_stale_file_marks, sync_marks)
 
     tmp = Path(tempfile.mkdtemp(prefix="marks_"))
     root = tmp / "music"
@@ -165,6 +165,24 @@ def main():
     check("孤儿标记被清理（tracks 里没有该文件）",
           pruned >= 1
           and not any(m["rel_path"] == "已不存在.flac" for m in db.list_marks()))
+
+    print("4b. 同路径覆盖重扫后清理已失效的旧文件级标记")
+    stale = _item(root, "stale.flac", score=40.0, is_fake=True,
+                  reasons=["频谱截断"])
+    sync_marks(db, build_marks([stale], str(root)))
+    stale.is_fake = False
+    stale.fake_reasons = []
+    stale.score = 88.0
+    fresh_marks = build_marks([stale], str(root))
+    sync_marks(db, fresh_marks)
+    removed_stale = prune_stale_file_marks(db, [stale], fresh_marks)
+    check("旧假无损标记在文件改为真无损后被清理",
+          removed_stale == 1
+          and not any(m["rel_path"] == "stale.flac"
+                      and m["kind"] == KIND_FAKE
+                      for m in db.list_marks()))
+    check("其他轨道的已决定标记不被误清",
+          any(m["status"] == STATUS_KEEP for m in db.list_marks()))
 
     print("5. 展示层 enrich")
     rows = enrich(db, pending_marks(db))
