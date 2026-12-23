@@ -1314,3 +1314,84 @@ QPushButton#ScanSettingsButton {
     padding: 6px $space_2;
     text-align: left;
 }
+
+/* ---------------- P3 三态 / Toast 动作 / 设置卡片 / 快捷键帮助 ---------------- */
+QPushButton[class="emptyAction"] {
+    background-color: $bg_raised;
+    border: 1px solid $accent_border;
+    border-radius: $radius_control;
+    color: $accent_text;
+    font-size: $font_size_secondary;
+    padding: 7px 16px;
+}
+QPushButton[class="emptyAction"]:hover {
+    background-color: $bg_hover;
+    border-color: $accent_start;
+}
+QPushButton[class="emptyAction"]:focus {
+    border-color: $accent_start;
+}
+QPushButton[class="toastAction"] {
+    background-color: transparent;
+    border: none;
+    color: $accent_text;
+    font-size: $font_size_secondary;
+    font-weight: $font_weight_semibold;
+    padding: 2px 4px;
+}
+QPushButton[class="toastAction"]:hover {
+    color: $text_primary;
+}
+QPushButton[class="toastAction"]:focus {
+    border: 1px solid $accent_start;
+    border-radius: $radius_small;
+}
+QScrollArea#SettingsScroll {
+    background-color: transparent;
+    border: none;
+}
+QWidget#SettingsContent {
+    background-color: transparent;
+}
+QGroupBox[class="SettingsCard"] {
+    background-color: $bg_card;
+    border: 1px solid $line_border;
+    border-radius: $radius_card;
+    margin-top: $space_3;
+    padding: $space_4 $space_3 $space_3 $space_3;
+}
+QGroupBox[class="SettingsCard"]::title {
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
+    left: $space_3;
+    padding: 0 $space_1;
+    color: $text_primary;
+    font-size: $font_size_secondary;
+    font-weight: $font_weight_semibold;
+}
+QDialog#ShortcutsDialog {
+    background-color: $bg_base;
+}
+QTableWidget#ShortcutsTable {
+    background-color: $bg_card;
+    alternate-background-color: $bg_raised;
+    border: 1px solid $line_border;
+    border-radius: $radius_card;
+    color: $text_primary;
+    font-size: $font_size_secondary;
+    gridline-color: $line_divider;
+    outline: 0;
+}
+QTableWidget#ShortcutsTable::item {
+    padding: 6px $space_2;
+    border-bottom: 1px solid $line_divider;
+}
+QTableWidget#ShortcutsTable QHeaderView::section {
+    background-color: $bg_sidebar;
+    border: none;
+    border-bottom: 1px solid $line_border;
+    color: $text_secondary;
+    font-size: $font_size_small;
+    font-weight: $font_weight_semibold;
+    padding: 6px $space_2;
+}

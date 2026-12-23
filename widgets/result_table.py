@@ -51,6 +51,7 @@ class ResultTable(QWidget):
     ai_clicked = pyqtSignal(str)          # 批 2：AI 动作（verdict/naming/brief/settings）
     manifest_clicked = pyqtSignal(str)    # 批 3：传输清单（export/verify）
     organize_clicked = pyqtSignal(str)    # v2.2.0：整理（tag_write/organize/m3u8）
+    state_action_clicked = pyqtSignal(str)  # P3：空/加载/错误态操作入口
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -266,12 +267,14 @@ class ResultTable(QWidget):
         lay.addWidget(self.splitter, 1)
 
         # 空态 / 无匹配覆盖层（不占行、不创建 per-row widget）
+        self._view_mode = "auto"
+        self._view_payload = {}
+        self._state_action = ""
         self.empty_state = EmptyState(
             "还没有曲目",
             "选择或拖入一个音乐文件夹，扫描结果会显示在这里。",
             "wave", self.table.viewport())
-        self.empty_state.setAttribute(
-            Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.empty_state.action_clicked.connect(self._on_empty_action)
         self.empty_state.hide()
 
         self.combo_filter.currentTextChanged.connect(self.apply_filter)
@@ -311,6 +314,36 @@ class ResultTable(QWidget):
                 self._sync_empty_overlay()
         return super().eventFilter(obj, event)
 
+    def set_view_state(self, mode: str = "auto", title: str = "",
+                       hint: str = "", icon_name: str = "wave",
+                       action_text: str = "", action: str = "") -> None:
+        """P3：统一空 / 加载 / 错误态文案、图标与操作入口。
+
+        mode="auto" 时按当前是否筛选自动切「空态 / 无匹配」；
+        mode="loading" / "error" 使用传入文案，直到下一次 set_view_state。
+        """
+        mode = mode if mode in ("auto", "empty", "loading", "error") else "auto"
+        self._view_mode = mode
+        self._view_payload = {
+            "title": title, "hint": hint, "icon_name": icon_name,
+            "action_text": action_text, "action": action,
+        }
+        self._sync_empty_overlay()
+
+    def _on_empty_action(self) -> None:
+        action = self._state_action
+        if action == "clear_filter":
+            self.edit_search.blockSignals(True)
+            self.edit_search.clear()
+            self.edit_search.blockSignals(False)
+            self.combo_filter.blockSignals(True)
+            self.combo_filter.setCurrentText(FILTER_ALL)
+            self.combo_filter.blockSignals(False)
+            self.apply_filter(FILTER_ALL)
+            return
+        if action:
+            self.state_action_clicked.emit(action)
+
     def _sync_empty_overlay(self, *_args) -> None:
         if not hasattr(self, "empty_state"):
             return
@@ -324,13 +357,31 @@ class ResultTable(QWidget):
         self.empty_state.setGeometry(viewport.rect())
         filtered = (self.combo_filter.currentText() != "全部"
                     or bool(self.edit_search.text().strip()))
-        if filtered:
+        if self._view_mode in ("loading", "error"):
+            p = self._view_payload
+            self._state_action = p.get("action", "")
             self.empty_state.set_state(
-                "没有匹配的曲目", "调整筛选条件或搜索关键词后再试。", "search")
+                p.get("title", ""), p.get("hint", ""),
+                p.get("icon_name", "wave"),
+                action_text=p.get("action_text", ""))
+        elif self._view_mode == "empty":
+            p = self._view_payload
+            self._state_action = p.get("action", "choose_folder")
+            self.empty_state.set_state(
+                p.get("title", "还没有曲目"), p.get("hint", ""),
+                p.get("icon_name", "wave"),
+                action_text=p.get("action_text", "选择文件夹…"))
+        elif filtered:
+            self._state_action = "clear_filter"
+            self.empty_state.set_state(
+                "没有匹配的曲目", "调整筛选条件或搜索关键词后再试。", "search",
+                action_text="清除筛选")
         else:
+            self._state_action = "choose_folder"
             self.empty_state.set_state(
                 "还没有曲目",
-                "选择或拖入一个音乐文件夹，扫描结果会显示在这里。", "wave")
+                "选择或拖入一个音乐文件夹，扫描结果会显示在这里。", "wave",
+                action_text="选择文件夹…")
         if not self.empty_state.isVisible():
             self.empty_state.show()
         self.empty_state.raise_()

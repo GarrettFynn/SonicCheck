@@ -7,9 +7,10 @@
 """
 
 from PyQt6.QtWidgets import (QCheckBox, QComboBox, QDialog,
-                             QDialogButtonBox, QFormLayout, QGroupBox,
-                             QHBoxLayout, QLabel, QLineEdit, QPushButton,
-                             QSpinBox, QVBoxLayout, QWidget)
+                             QDialogButtonBox, QFormLayout, QFrame,
+                             QGridLayout, QGroupBox, QHBoxLayout, QLabel,
+                             QLineEdit, QPushButton, QScrollArea, QSpinBox,
+                             QVBoxLayout, QWidget)
 
 from core.ai_config import (DEFAULT_BASE_URL, DEFAULT_MODEL, OLLAMA_BASE_URL,
                             OLLAMA_DEFAULT_MODEL, PROVIDER_OLLAMA,
@@ -26,15 +27,31 @@ class SettingsDialog(QDialog):
     def __init__(self, values: dict, parent: QWidget = None):
         super().__init__(parent)
         self.setWindowTitle("设置")
-        self.setMinimumWidth(420)
+        self.setMinimumSize(680, 560)
+        self.resize(820, 720)
 
         lay = QVBoxLayout(self)
+        lay.setContentsMargins(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD)
         lay.setSpacing(SPACE_MD)
+        scroll = QScrollArea(self)
+        scroll.setObjectName("SettingsScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        content = QWidget()
+        content.setObjectName("SettingsContent")
+        grid = QGridLayout(content)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(SPACE_MD)
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, 1)
+        scroll.setWidget(content)
+        lay.addWidget(scroll, 1)
         self._test_connection = None
         self._last_provider = None
 
-        # ── 扫描 ──
+        # ── 扫描（卡片：与质量标记并排）──
         grp_scan = QGroupBox("扫描", self)
+        grp_scan.setProperty("class", "SettingsCard")
         form_scan = QFormLayout(grp_scan)
         self.spin_threads = QSpinBox(self)
         self.spin_threads.setRange(1, 16)
@@ -48,10 +65,11 @@ class SettingsDialog(QDialog):
         self.chk_safe = QCheckBox("默认开启安全模式（产出写入安全输出目录）",
                                   self)
         form_scan.addRow("", self.chk_safe)
-        lay.addWidget(grp_scan)
+        grid.addWidget(grp_scan, 0, 0)
 
         # ── 质量标记 ──
         grp_marks = QGroupBox("质量标记", self)
+        grp_marks.setProperty("class", "SettingsCard")
         form_marks = QFormLayout(grp_marks)
         self.edit_true = QPushButton(self)
         self.edit_fake = QPushButton(self)
@@ -59,10 +77,11 @@ class SettingsDialog(QDialog):
                                                        "mark_true"))
         form_marks.addRow("假无损标记", self._mark_row(self.edit_fake,
                                                        "mark_fake"))
-        lay.addWidget(grp_marks)
+        grid.addWidget(grp_marks, 0, 1)
 
         # ── AI 辅助（批 2）──
         grp_ai = QGroupBox("AI 辅助（自带 API）", self)
+        grp_ai.setProperty("class", "SettingsCard")
         form_ai = QFormLayout(grp_ai)
         self.chk_ai = QCheckBox(
             "启用（灰区裁决 / 频谱图多模态 / 命名 / 整库 / 重复组 / 查询）", self)
@@ -129,10 +148,11 @@ class SettingsDialog(QDialog):
             "结论只作建议，不改判定口径。", self)
         tip_ai.setWordWrap(True)
         form_ai.addRow(tip_ai)
-        lay.addWidget(grp_ai)
+        grid.addWidget(grp_ai, 1, 0, 1, 2)
 
         # ── 便携凭据保险箱（v3.0-3）──
         grp_vault = QGroupBox("便携凭据保险箱（AI API Key）", self)
+        grp_vault.setProperty("class", "SettingsCard")
         form_vault = QFormLayout(grp_vault)
         self.lbl_vault_status = QLabel(self)
         self.lbl_vault_status.setWordWrap(True)
@@ -150,10 +170,11 @@ class SettingsDialog(QDialog):
             "只能重填 API Key。仅在便携模式可用。", self)
         tip_vault.setWordWrap(True)
         form_vault.addRow(tip_vault)
-        lay.addWidget(grp_vault)
+        grid.addWidget(grp_vault, 2, 0, 1, 2)
 
         # ── 高级 ──
         grp_adv = QGroupBox("高级", self)
+        grp_adv.setProperty("class", "SettingsCard")
         form_adv = QFormLayout(grp_adv)
         tip = QLabel(f"密钥库与临时配置位置：{config_location_label()}", self)
         tip.setWordWrap(True)
@@ -164,7 +185,8 @@ class SettingsDialog(QDialog):
         self.chk_updates = QCheckBox("启动时检查新版本（仅提示，不自动下载）",
                                      self)
         form_adv.addRow("", self.chk_updates)
-        lay.addWidget(grp_adv)
+        grid.addWidget(grp_adv, 3, 0, 1, 2)
+        grid.setRowStretch(4, 1)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok

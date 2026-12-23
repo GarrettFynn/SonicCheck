@@ -56,6 +56,7 @@ LOCAL_FILES = {
     'widgets/ui_kit/sparkline.py': {'Sparkline'},
     'widgets/ui_kit/empty_state.py': {'EmptyState'},
     'widgets/ui_kit/toast.py': {'Toast'},
+    'widgets/ui_kit/motion.py': set(),
     'widgets/ui_kit/icon_button.py': {'IconButton'},
     'widgets/ui_kit/segmented.py': {'SegmentedControl'},
     'widgets/result_style.py': set(),
@@ -69,6 +70,8 @@ LOCAL_FILES = {
     'widgets/nav_rail.py': {'NavRail'},
     # P2d 扫描设置弹层
     'widgets/scan_settings_dialog.py': {'ScanSettingsDialog'},
+    # P3 快捷键帮助页
+    'widgets/shortcuts_dialog.py': {'ShortcutsDialog'},
 }
 
 # 实例属性 → 本地类名（MainWindow/控制器里持有的组件）

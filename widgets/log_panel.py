@@ -56,6 +56,10 @@ class LogPanel(QWidget):
         """展开 / 收起日志正文（命令面板与快捷键共用）。"""
         self.btn_toggle.toggle()
 
+    def occupied_height(self) -> int:
+        """当前占用高度（P3：Toast 底部避让折叠日志条）。"""
+        return self.height()
+
     def _on_toggled(self, checked: bool) -> None:
         self.view.setVisible(checked)
         self.lbl_last.setVisible(not checked)

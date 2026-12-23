@@ -1,28 +1,43 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""轻量浮层提示：贴在父窗口底部居中，定时自动隐藏，不阻塞交互。"""
+"""轻量浮层提示：贴在父窗口底部居中，定时自动隐藏，不阻塞交互。
 
-from PyQt6.QtCore import QEvent, QTimer, Qt
-from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel
+P3：支持可选操作入口（如「撤销」），并由调用方注入底部避让高度
+（主窗口用来避开折叠日志条）；显示淡入复用 motion.animations_enabled。
+"""
+
+from PyQt6.QtCore import QEvent, QTimer, Qt, pyqtSignal
+from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton
 
 from widgets.theme import SPACE_MD, SPACE_SM
+from widgets.ui_kit.motion import MOTION_FAST_MS, fade_in
 
 _TOAST_TONES = ("info", "ok", "warn", "bad")
 
 
 class Toast(QFrame):
-    def __init__(self, parent):
+    action_clicked = pyqtSignal()
+
+    def __init__(self, parent, bottom_inset_provider=None):
         super().__init__(parent)
         self.setProperty("class", "Toast")
         self.setProperty("tone", "info")
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents,
                          False)
+        self._bottom_inset_provider = bottom_inset_provider
+        self._action_callback = None
         lay = QHBoxLayout(self)
         lay.setContentsMargins(SPACE_MD, SPACE_SM, SPACE_MD, SPACE_SM)
         lay.setSpacing(SPACE_SM)
         self.label = QLabel("", self)
         self.label.setProperty("class", "ToastText")
         lay.addWidget(self.label)
+        self.action_btn = QPushButton("", self)
+        self.action_btn.setProperty("class", "toastAction")
+        self.action_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.action_btn.hide()
+        self.action_btn.clicked.connect(self._on_action_clicked)
+        lay.addWidget(self.action_btn)
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self.hide)
@@ -34,30 +49,58 @@ class Toast(QFrame):
     def tone(self) -> str:
         return str(self.property("tone") or "info")
 
+    @property
+    def action_text(self) -> str:
+        return self.action_btn.text() if self.action_btn.isVisible() else ""
+
     def show_message(self, text: str, tone: str = "info",
-                     duration_ms: int = 2200) -> None:
+                     duration_ms: int = 2200, action_text: str = "",
+                     action_callback=None) -> None:
         self.setProperty("tone", tone if tone in _TOAST_TONES else "info")
         self.label.setText(str(text))
+        self._action_callback = action_callback
+        has_action = bool(str(action_text).strip()) and callable(action_callback)
+        self.action_btn.setText(str(action_text) if has_action else "")
+        self.action_btn.setVisible(has_action)
         style = self.style()
         if style is not None:
             style.unpolish(self)
             style.polish(self)
         self.adjustSize()
         self._reposition()
-        self.show()
+        fade_in(self, min(MOTION_FAST_MS, max(60, int(duration_ms))))
         self.raise_()
-        self._timer.start(max(200, int(duration_ms)))
+        total_ms = max(200, int(duration_ms))
+        if has_action:
+            total_ms = max(total_ms, 5000)
+        self._timer.start(total_ms)
+
+    def _on_action_clicked(self) -> None:
+        callback = self._action_callback
+        self._action_callback = None
+        self.dismiss()
+        self.action_clicked.emit()
+        if callable(callback):
+            callback()
 
     def dismiss(self) -> None:
         self._timer.stop()
         self.hide()
+
+    def _bottom_inset(self) -> int:
+        if callable(self._bottom_inset_provider):
+            try:
+                return max(0, int(self._bottom_inset_provider()))
+            except Exception:
+                pass
+        return 28
 
     def _reposition(self) -> None:
         parent = self.parentWidget()
         if parent is None:
             return
         x = max(0, (parent.width() - self.width()) // 2)
-        y = max(0, parent.height() - self.height() - 28)
+        y = max(0, parent.height() - self.height() - self._bottom_inset())
         self.move(x, y)
 
     def eventFilter(self, obj, event) -> bool:

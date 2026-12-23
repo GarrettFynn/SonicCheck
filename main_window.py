@@ -8,14 +8,15 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
-from PyQt6.QtCore import QSettings, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QEvent, QSettings, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import (QCloseEvent, QDragEnterEvent, QDropEvent, QIcon,
                          QKeySequence, QShortcut)
-from PyQt6.QtWidgets import (QCheckBox, QDialog, QFileDialog, QFrame,
-                             QHBoxLayout, QInputDialog,
+from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog,
+                             QFileDialog, QFrame, QHBoxLayout, QInputDialog,
                              QLabel, QMainWindow, QMenu, QMessageBox,
                              QProgressDialog, QPushButton, QStackedWidget,
                              QToolButton, QVBoxLayout, QWidget)
+from PyQt6.QtCore import QItemSelectionModel
 
 from core.ai_config import (key_fingerprint, key_status,
                             load as load_ai)
@@ -59,8 +60,10 @@ from widgets.result_model import RESULT_ITEM_ROLE
 from widgets.result_table import ResultTable
 from widgets.scan_settings_dialog import ScanSettingsDialog
 from widgets.settings_dialog import SettingsDialog
+from widgets.shortcuts_dialog import ShortcutsDialog
 from widgets.summary_bar import SummaryBar
 from widgets.theme import SPACE_LG, SPACE_MD, SPACE_SM, icon
+from widgets.ui_kit import Toast
 from widgets.unlock_dialog import UnlockDialog
 
 APP_NAME = "SonicCheck"
@@ -107,6 +110,7 @@ class MainWindow(QMainWindow):
         self.setAcceptDrops(True)  # P0：整窗接受文件夹拖拽
 
         self._settings = self._initial_settings()
+        self._ready_for_toast = False
         self._current_folder = ""
         self._results = {}  # filepath -> ResultItem（M3 导出/重命名的数据源）
         self._library = None  # 曲库状态库句柄（v2.1 批 0，按文件夹懒开）
@@ -125,6 +129,7 @@ class MainWindow(QMainWindow):
         self.log_panel.log("程序启动，请选择或拖拽一个音乐文件夹")
         self._refresh_restore_enabled()
         self._update_safe_label()
+        self._ready_for_toast = True
         # V20-4：启动 3 秒后后台检查新版本（可关，静默失败）
         self.update_hint_ready.connect(self._show_update_hint)
         if self._settings.value("settings/check_updates", True, type=bool):
@@ -232,6 +237,10 @@ class MainWindow(QMainWindow):
 
         self.log_panel = LogPanel(self)
         root.addWidget(self.log_panel)
+        self.toast = Toast(
+            self,
+            bottom_inset_provider=(
+                lambda: self.log_panel.occupied_height() + SPACE_SM))
 
         self.setCentralWidget(central)
         self._wire_inspector()
@@ -600,7 +609,11 @@ class MainWindow(QMainWindow):
         lp.guide_clicked.connect(self.on_guide)
         lp.unlock_clicked.connect(self.on_unlock)
         lp.scan_settings_clicked.connect(self.on_scan_settings)
+        lp.scanning_changed.connect(self._on_scanning_changed)
         lp.chk_safe.toggled.connect(self._on_safe_toggled)
+        self.result_table.state_action_clicked.connect(
+            self._on_table_state_action)
+        self.result_table.table.installEventFilter(self)
         self.result_table.export_clicked.connect(self.on_export_csv)
         self.result_table.report_clicked.connect(self.on_report)
         self.result_table.rename_clicked.connect(self.on_rename)
@@ -675,6 +688,13 @@ class MainWindow(QMainWindow):
             keywords=("打开", "文件夹", "目录", "音乐", "folder", "open"),
             disabled_hint="扫描进行中"))
         reg.register(ActionSpec(
+            id="new_scan", title="新建扫描", section="文件",
+            shortcut="Ctrl+N",
+            callback=lambda: lp.btn_select.click(),
+            enabled_when=lambda: lp.btn_select.isEnabled(),
+            keywords=("新建", "扫描", "选择", "文件夹", "new", "scan"),
+            disabled_hint="扫描进行中"))
+        reg.register(ActionSpec(
             id="start_scan", title="开始扫描", section="扫描",
             shortcut="F5",
             callback=lambda: lp.btn_start.click(),
@@ -707,6 +727,24 @@ class MainWindow(QMainWindow):
             shortcut="Ctrl+F", callback=self._focus_search,
             keywords=("搜索", "查找", "筛选", "曲目", "search", "find")))
         reg.register(ActionSpec(
+            id="next_track", title="下一首（结果表）", section="视图",
+            shortcut="J", callback=lambda: self._move_table_selection(1),
+            enabled_when=lambda: self.result_table.proxy.rowCount() > 0,
+            keywords=("下一首", "下移", "选择", "结果表", "j", "next"),
+            disabled_hint="结果表暂无曲目", contextual=True))
+        reg.register(ActionSpec(
+            id="prev_track", title="上一首（结果表）", section="视图",
+            shortcut="K", callback=lambda: self._move_table_selection(-1),
+            enabled_when=lambda: self.result_table.proxy.rowCount() > 0,
+            keywords=("上一首", "上移", "选择", "结果表", "k", "prev"),
+            disabled_hint="结果表暂无曲目", contextual=True))
+        reg.register(ActionSpec(
+            id="open_inspector", title="展开 Inspector 详情", section="视图",
+            shortcut="Enter", callback=self._focus_inspector,
+            enabled_when=lambda: self.inspector.current_item is not None,
+            keywords=("详情", "inspector", "展开", "聚焦", "enter"),
+            disabled_hint="请先在结果表选择曲目", contextual=True))
+        reg.register(ActionSpec(
             id="toggle_log", title="切换日志", section="视图",
             shortcut="Ctrl+`", callback=self._toggle_log_drawer,
             keywords=("日志", "展开", "收起", "抽屉", "log", "drawer")))
@@ -726,6 +764,10 @@ class MainWindow(QMainWindow):
             callback=lambda: lp.btn_guide.click(),
             keywords=("指南", "帮助", "说明", "help", "guide")))
         reg.register(ActionSpec(
+            id="shortcut_help", title="快捷键帮助", section="帮助",
+            shortcut="Ctrl+/", callback=self._show_shortcut_help,
+            keywords=("快捷键", "键盘", "帮助", "keys", "shortcuts")))
+        reg.register(ActionSpec(
             id="open_command_palette", title="打开命令面板", section="视图",
             shortcut="Ctrl+K", callback=self._open_command_palette,
             keywords=("命令", "面板", "command", "palette", "搜索"),
@@ -733,6 +775,8 @@ class MainWindow(QMainWindow):
 
         self._shortcuts = []
         for spec in reg.shortcut_actions():
+            if spec.contextual:
+                continue
             sequence = QKeySequence(spec.shortcut)
             if sequence.isEmpty():
                 continue
@@ -762,6 +806,91 @@ class MainWindow(QMainWindow):
 
     def _open_command_palette(self) -> None:
         self.command_palette.open_palette()
+
+    # ---------------- P3：上下文快捷键 / 快捷键帮助 / Toast ----------------
+    def _move_table_selection(self, delta: int) -> bool:
+        """J/K 仅由结果表按键触发；按 proxy 顺序移动选中行并同步 Inspector。"""
+        table = self.result_table.table
+        model = table.model()
+        if model is None or model.rowCount() <= 0:
+            return False
+        sel = table.selectionModel()
+        row = -1
+        if sel is not None:
+            current = sel.currentIndex()
+            if current.isValid():
+                row = current.row()
+            else:
+                rows = sel.selectedRows()
+                if rows:
+                    row = rows[0].row()
+        if row < 0:
+            row = 0 if delta >= 0 else model.rowCount() - 1
+        else:
+            row = max(0, min(model.rowCount() - 1, row + int(delta)))
+        idx = model.index(row, 0)
+        if sel is not None:
+            sel.setCurrentIndex(
+                idx,
+                QItemSelectionModel.SelectionFlag.ClearAndSelect
+                | QItemSelectionModel.SelectionFlag.Rows)
+        table.scrollTo(idx, QAbstractItemView.ScrollHint.PositionAtCenter)
+        return True
+
+    def _focus_inspector(self) -> bool:
+        """Enter：展开 Inspector 宽度并聚焦详情（无选中曲目时给提示）。"""
+        if not self.inspector.focus_detail():
+            self.statusBar().showMessage("请先在结果表选择曲目", 2500)
+            return False
+        sizes = self.result_table.splitter.sizes()
+        if len(sizes) == 2 and sizes[1] < 300:
+            total = sum(sizes)
+            self.result_table.splitter.setSizes(
+                [max(360, total - 300), min(320, max(300, total - 360))])
+        return True
+
+    def _show_shortcut_help(self) -> None:
+        dialog = ShortcutsDialog(self.action_registry, self)
+        dialog.exec()
+
+    def _show_toast(self, text: str, tone: str = "info",
+                    action_text: str = "", action_callback=None) -> None:
+        if not hasattr(self, "toast"):
+            return
+        self.toast.show_message(
+            text, tone, 2600, action_text=action_text,
+            action_callback=action_callback)
+
+    def _on_table_state_action(self, action: str) -> None:
+        if action == "choose_folder":
+            self.left_panel.btn_select.click()
+        elif action == "stop_scan":
+            self.left_panel.btn_stop.click()
+        elif action == "guide":
+            self.on_guide()
+
+    def _on_scanning_changed(self, scanning: bool) -> None:
+        if scanning:
+            self.result_table.set_view_state(
+                "loading", title="正在扫描曲库…",
+                hint="正在清点文件并分析频谱，可点击「停止扫描」取消。",
+                icon_name="wave", action_text="停止扫描", action="stop_scan")
+        elif self.result_table._view_mode == "loading":
+            self.result_table.set_view_state("auto")
+
+    def eventFilter(self, obj, event) -> bool:
+        """P3：J/K/Enter 仅在结果表本身获得焦点时生效。"""
+        if (obj is self.result_table.table
+                and event.type() == QEvent.Type.KeyPress
+                and event.modifiers() == Qt.KeyboardModifier.NoModifier):
+            key = event.key()
+            if key == Qt.Key.Key_J:
+                return self._move_table_selection(1)
+            if key == Qt.Key.Key_K:
+                return self._move_table_selection(-1)
+            if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                return self._focus_inspector()
+        return super().eventFilter(obj, event)
 
     def refresh_ai_menu_state(self) -> None:
         """v3.0-4：按当前 AI 配置 capabilities.vision 同步多模态菜单置灰。"""
@@ -903,6 +1032,15 @@ class MainWindow(QMainWindow):
 
     # ---------------- 业务槽（M1 为占位实现） ----------------
     def set_folder(self, folder: str) -> None:
+        if folder and not Path(folder).is_dir():
+            self.log_panel.log_error(f"无法打开文件夹（路径不存在或不是文件夹）: {folder}")
+            self.result_table.set_view_state(
+                "error", title="无法打开文件夹",
+                hint="路径不存在或不是文件夹，请重新选择一个音乐文件夹。",
+                icon_name="alert", action_text="重新选择文件夹",
+                action="choose_folder")
+            return
+        self.result_table.set_view_state("auto")
         # 审查修复⑥：切换到不同文件夹时清空上次结果——否则旧文件夹的
         # 结果残留，去重/重命名/歌单会把 A 的文件写进 B 的目录树
         changed = folder != self._current_folder
@@ -976,6 +1114,8 @@ class MainWindow(QMainWindow):
     def on_scan_settings(self) -> None:
         """P2d：左栏扫描设置弹层——复用左栏隐藏参数控件与 QSettings 键。"""
         lp = self.left_panel
+        old = (lp.spin_threads.value(), lp.spin_seconds.value(),
+               lp.chk_safe.isChecked())
         dialog = ScanSettingsDialog({
             "threads": lp.spin_threads.value(),
             "seconds": lp.spin_seconds.value(),
@@ -989,6 +1129,17 @@ class MainWindow(QMainWindow):
         lp.chk_safe.setChecked(bool(v["safe"]))
         lp.refresh_scan_summary()
         self.log_panel.log(f"扫描设置已更新：{lp.scan_summary_text()}")
+
+        def undo() -> None:
+            lp.spin_threads.setValue(old[0])
+            lp.spin_seconds.setValue(old[1])
+            lp.chk_safe.setChecked(old[2])
+            lp.refresh_scan_summary()
+            self.log_panel.log(f"已撤销扫描设置变更：{lp.scan_summary_text()}")
+
+        self._show_toast(
+            f"扫描设置已更新：{lp.scan_summary_text()}", "ok",
+            action_text="撤销", action_callback=undo)
         if getattr(dialog, "want_unlock", False):
             self.on_unlock()
 
@@ -1019,6 +1170,13 @@ class MainWindow(QMainWindow):
                 "安全模式已开启：所有产出将写入安全输出目录，原文件零改动")
         else:
             self.log_panel.log("安全模式已关闭：重命名/去重将直接作用于原文件")
+        if getattr(self, "_ready_for_toast", False):
+            self._show_toast(
+                "安全模式已开启" if checked else "安全模式已关闭",
+                "ok" if checked else "info",
+                action_text="撤销",
+                action_callback=lambda: self.left_panel.chk_safe.setChecked(
+                    not checked))
 
     def _update_safe_label(self) -> None:
         if self.safe_mode_on and self._current_folder:
@@ -1046,7 +1204,15 @@ class MainWindow(QMainWindow):
         return self.scan.on_select_folder()
 
     def on_start_scan(self) -> None:
-        return self.scan.on_start_scan()
+        res = self.scan.on_start_scan()
+        if (self._current_folder
+                and not self._scan_manager.is_running
+                and (not find_ffmpeg() or not find_ffprobe())):
+            self.result_table.set_view_state(
+                "error", title="无法开始扫描",
+                hint="未找到 ffmpeg / ffprobe：请确认内置资源或系统 PATH 可用后重启程序。",
+                icon_name="alert", action_text="查看使用指南", action="guide")
+        return res
 
     def on_stop_scan(self) -> None:
         return self.scan.on_stop_scan()

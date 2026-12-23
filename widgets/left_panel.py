@@ -62,11 +62,13 @@ class LeftPanel(QFrame):
     guide_clicked = pyqtSignal()      # 使用指南
     unlock_clicked = pyqtSignal()     # 格式解锁（ncm/qmc → flac/wav）
     scan_settings_clicked = pyqtSignal()  # P2d：扫描设置弹层
+    scanning_changed = pyqtSignal(bool)   # P3：扫描态切换（空/加载态联动）
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("LeftPanel")
         self.setFixedWidth(PANEL_WIDTH)
+        self._scanning = False
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD)
@@ -265,3 +267,7 @@ class LeftPanel(QFrame):
         self.btn_scan_settings.setEnabled(not scanning)
         self.btn_start.setEnabled(not scanning)
         self.btn_stop.setEnabled(scanning)
+        scanning = bool(scanning)
+        if scanning != self._scanning:
+            self._scanning = scanning
+            self.scanning_changed.emit(scanning)

@@ -104,13 +104,14 @@ def test_window(app: QApplication) -> MainWindow:
     reg = win.action_registry
     ids = [a.id for a in reg.all()]
     expected = ["nav_scan", "nav_overview", "nav_search", "nav_dupes",
-                "nav_receipts", "select_folder", "start_scan", "stop_scan",
-                "export_report", "open_pending", "focus_search",
-                "toggle_log", "open_workbench", "open_settings",
-                "open_guide", "open_command_palette"]
+                "nav_receipts", "select_folder", "new_scan", "start_scan",
+                "stop_scan", "export_report", "open_pending", "focus_search",
+                "next_track", "prev_track", "open_inspector", "toggle_log",
+                "open_workbench", "open_settings", "open_guide",
+                "shortcut_help", "open_command_palette"]
     check("动作 ID 完整注册", ids == expected, str(ids))
-    check("面板可见 15 个核心动作（不含面板自身）",
-          len(reg.palette_actions()) == 15
+    check("面板可见 20 个核心动作（不含面板自身）",
+          len(reg.palette_actions()) == 20
           and reg.get("open_command_palette").show_in_palette is False)
     check("核心动作全部绑定快捷键",
           all(a.shortcut for a in reg.palette_actions())
@@ -118,8 +119,13 @@ def test_window(app: QApplication) -> MainWindow:
     seqs = [QKeySequence(a.shortcut).toString() for a in reg.all()]
     check("快捷键均可解析且互不重复",
           all(seqs) and len(seqs) == len(set(seqs)), str(seqs))
-    check("每个动作都有真实 QShortcut 对象",
-          len(win._shortcuts) == len(reg.all())
+    global_actions = [a for a in reg.all()
+                      if a.shortcut and not a.contextual]
+    contextual_actions = [a for a in reg.all() if a.contextual]
+    check("每个全局动作都有真实 QShortcut 对象，上下文键不建全局快捷键",
+          len(win._shortcuts) == len(global_actions)
+          and {a.id for a in contextual_actions}
+          == {"next_track", "prev_track", "open_inspector"}
           and all(s.key().toString() for s in win._shortcuts))
     check("顶栏命令入口文案与样式钩子",
           "搜索 / 命令" in win.btn_command.text()
@@ -128,7 +134,7 @@ def test_window(app: QApplication) -> MainWindow:
           and "Ctrl+K" in win.btn_command.toolTip())
 
     # 快捷键对象 activated → 统一执行入口 → 既有回调
-    sc_log = next(s for s, a in zip(win._shortcuts, reg.all())
+    sc_log = next(s for s, a in zip(win._shortcuts, global_actions)
                   if a.id == "toggle_log")
     before = win.log_panel.btn_toggle.isChecked()
     sc_log.activated.emit()
@@ -139,7 +145,7 @@ def test_window(app: QApplication) -> MainWindow:
 
     edit = win.result_table.edit_search
     edit.setText("夜曲")
-    sc_find = next(s for s, a in zip(win._shortcuts, reg.all())
+    sc_find = next(s for s, a in zip(win._shortcuts, global_actions)
                    if a.id == "focus_search")
     sc_find.activated.emit()
     _pump(app, 2)
@@ -198,8 +204,8 @@ def test_palette(app: QApplication, win: MainWindow) -> None:
           and palette.windowModality() == Qt.WindowModality.WindowModal)
     check("打开时聚焦搜索框",
           QApplication.focusWidget() is palette.edit_search)
-    check("默认列出分组后的 15 个动作",
-          palette.list.count() == 15
+    check("默认列出分组后的 20 个动作",
+          palette.list.count() == 20
           and palette.list.currentRow() == 0)
     acts = [palette.list.item(i).data(ROLE_ACTION)
             for i in range(palette.list.count())]
@@ -249,7 +255,7 @@ def test_palette(app: QApplication, win: MainWindow) -> None:
     palette.edit_search.setText("扫描")
     _pump(app, 2)
     check("过滤到扫描相关动作",
-          palette.list.count() == 3
+          palette.list.count() == 4
           and palette.list.currentRow() == 0)
     QTest.keyClick(palette.edit_search, Qt.Key.Key_Down)
     _pump(app, 1)

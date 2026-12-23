@@ -46,6 +46,8 @@ from models.result_item import (STATUS_DRM, ResultItem)  # noqa: E402
 from widgets.result_model import RESULT_ITEM_ROLE  # noqa: E402
 from widgets.result_style import verdict_for  # noqa: E402
 from widgets.scan_settings_dialog import ScanSettingsDialog  # noqa: E402
+from widgets.settings_dialog import SettingsDialog  # noqa: E402
+from widgets.shortcuts_dialog import ShortcutsDialog  # noqa: E402
 from widgets.workbench_window import WorkbenchWindow  # noqa: E402
 
 
@@ -268,6 +270,62 @@ def _render_p2d_scan_settings(app, out_dir: Path) -> None:
     _pump(app, 2, 0.03)
 
 
+def _render_p3(app, out_dir: Path) -> None:
+    """P3：三态覆盖层 / Toast / 快捷键帮助 / 设置页卡片重排。"""
+    # 加载态覆盖层（0 行 + 扫描中）
+    win = _fresh_window(app)
+    win.left_panel.set_scanning(True)
+    _pump(app, 3, 0.08)
+    _save(win, out_dir / "p3_state_loading_1440x900.png")
+    win.left_panel.set_scanning(False)
+    win.close()
+    _pump(app, 2, 0.03)
+
+    # 错误态覆盖层（无效文件夹路径）
+    err = _fresh_window(app)
+    err.set_folder(str(Path(tempfile.gettempdir()) / "soniccheck_不存在的曲库"))
+    _pump(app, 3, 0.08)
+    _save(err, out_dir / "p3_state_error_1440x900.png")
+    err.close()
+    _pump(app, 2, 0.03)
+
+    # Toast + 撤销入口
+    tw = _fresh_window(app)
+    tw._show_toast("扫描设置已更新：8 线程 · 30 秒 · 安全模式关", "ok",
+                   action_text="撤销", action_callback=lambda: None)
+    _pump(app, 2, 0.06)
+    _save(tw, out_dir / "p3_toast_undo_1440x900.png")
+    tw.close()
+    _pump(app, 2, 0.03)
+
+    # 快捷键帮助页
+    sw = _fresh_window(app)
+    sd = ShortcutsDialog(sw.action_registry, sw)
+    sd.show()
+    _pump(app, 2, 0.05)
+    _save(sd, out_dir / "p3_shortcuts_dialog.png")
+    sd.close()
+    sw.close()
+    _pump(app, 2, 0.03)
+
+    # 设置页卡片重排
+    settings = SettingsDialog({
+        "threads": 8, "seconds": 30, "safe": False,
+        "mark_true": "_真无损", "mark_fake": "_假无损",
+        "position": "suffix", "check_updates": True,
+        "ai_enabled": False, "ai_provider_type": "openai",
+        "ai_base_url": "", "ai_model": "", "ai_api_key": "",
+        "ai_vision": True, "ai_remember_local": True,
+        "ai_max_tokens": 200000, "ai_batch_size": 25,
+        "ai_vault_enabled": False, "vault_portable": False,
+        "vault_crypto_ok": True,
+    })
+    settings.show()
+    _pump(app, 2, 0.05)
+    _save(settings, out_dir / "p3_settings_dialog.png")
+    settings.close()
+
+
 def main() -> int:
     QApplication.setApplicationName(APP_NAME)
     QApplication.setOrganizationName(ORG_NAME)
@@ -378,6 +436,8 @@ def main() -> int:
         _render_p2c2_dialogs(app, out_dir)
         # 9) P2d 扫描设置弹层
         _render_p2d_scan_settings(app, out_dir)
+        # 10) P3 三态 / Toast / 快捷键帮助 / 设置页
+        _render_p3(app, out_dir)
     finally:
         QSettings().clear()
         if tmp_samples is not None:

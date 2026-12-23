@@ -23,6 +23,7 @@ class ActionSpec:
     keywords: Tuple[str, ...] = ()
     disabled_hint: str = "当前不可用"
     show_in_palette: bool = True
+    contextual: bool = False   # P3：上下文快捷键（如结果表 J/K/Enter）不建全局 QShortcut
 
     def is_enabled(self) -> bool:
         """启用判定失败按不可用处理，不把异常抛到按键/命令面板里。"""

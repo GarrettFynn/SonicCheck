@@ -626,6 +626,17 @@ class InspectorPanel(QFrame):
     def show_detail(self, item) -> None:
         self.set_item(item)
 
+    def focus_detail(self) -> bool:
+        """P3：Enter 展开/聚焦 Inspector 详情（无选中曲目时返回 False）。"""
+        if self._item is None:
+            return False
+        if self._mode != "detail":
+            self._activate_mode("detail")
+        else:
+            self.stack.setCurrentWidget(self._scroll)
+        self._scroll.setFocus(Qt.FocusReason.ShortcutFocusReason)
+        return True
+
     def set_item(self, item) -> None:
         if item is None:
             self.clear_selection()
