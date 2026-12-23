@@ -46,9 +46,9 @@
 
 ### 方式一：绿色版（推荐）
 
-从 [GitHub Releases](https://github.com/GarrettFynn/SonicCheck/releases) 下载当前正式版 `SonicCheck_v3.1.0_win64.zip`，**解压即用**——ffmpeg 已内置，目标机器无需安装 Python。
+从 [GitHub Releases](https://github.com/GarrettFynn/SonicCheck/releases) 或国内镜像 [AtomGit Releases](https://atomgit.com/probe427/SonicCheck/releases) 下载当前正式版 `SonicCheck_v3.1.0_win64.zip`，**解压即用**——ffmpeg 已内置，目标机器无需安装 Python。
 
-国内镜像：[AtomGit Releases](https://atomgit.com/probe427/SonicCheck/releases)（代码与标签由 AtomGit Pull 镜像自动同步 GitHub；发行包附件同名同 SHA256，单个附件上限 2GB）
+国内镜像直链：[SonicCheck_v3.1.0_win64.zip](https://atomgit.com/probe427/SonicCheck/releases/download/v3.1.0/SonicCheck_v3.1.0_win64.zip)（代码与标签由 AtomGit Pull 镜像同步 GitHub；发行包附件同名同 SHA256，单个附件上限 2GB）
 
 ### 方式二：源码运行
 

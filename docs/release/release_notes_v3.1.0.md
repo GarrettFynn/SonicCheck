@@ -69,7 +69,7 @@
   - `TEXT_MUTED` 对卡片底约 3.76:1；主按钮 13px 白字对 accent 渐变全段约 3.17–3.69:1，低于普通文字 4.5:1 标准（`TEXT_SECONDARY` 对卡片底 7.11:1），留待后续主题对比度体系统一打磨。
   - Inspector 对比表「文件路径」行仅显示文件名、完整路径放在 tooltip；同组两文件同名不同目录时需悬停区分，后续可对重名列回退显示父目录短路径。
   - 原生 125%/150% DPI 缩放（当前仅 offscreen `QT_SCALE_FACTOR` 复验）、万级以上真实音频慢盘长压测、屏幕阅读器、超长路径与非管理员权限场景未纳入自动化验收，留待后续版本持续验证。
-- 正式发版 zip：`SonicCheck_v3.1.0_win64.zip`（185,892,439 bytes，SHA256 `F725DBE18AB50713F38AB046052FAE70401483E312786C11AECD7C2BAE5D327D`），GitHub Release 附件以 v3.1.0 发布页为准。
+- 正式发版 zip：`SonicCheck_v3.1.0_win64.zip`（185,892,439 bytes，SHA256 `F725DBE18AB50713F38AB046052FAE70401483E312786C11AECD7C2BAE5D327D`），GitHub Release 与 AtomGit 国内镜像附件同名同 SHA256，以各自 v3.1.0 发布页为准。
 - Gitee 继续弃用（DEC-020），不推送也不发布。
 
 ## 📥 下载
@@ -79,7 +79,7 @@
 | **SonicCheck_v3.1.0_win64.zip** | Windows 10/11 64 位，解压即用，ffmpeg 已内置；185,892,439 bytes，SHA256 `F725DBE18AB50713F38AB046052FAE70401483E312786C11AECD7C2BAE5D327D` |
 
 - GitHub Release：[v3.1.0](https://github.com/GarrettFynn/SonicCheck/releases/tag/v3.1.0)
-- AtomGit 国内镜像：https://atomgit.com/probe427/SonicCheck/releases（代码与 tag 由 Pull 镜像同步；Release 附件需手工上传同一 zip，当前以下载 GitHub Release 附件为准）
+- AtomGit 国内镜像：https://atomgit.com/probe427/SonicCheck/releases （`main` 与 tag `v3.1.0` 已同步；v3.1.0 Release 与同名附件已上架，attach id `479530`；直链 `https://atomgit.com/probe427/SonicCheck/releases/download/v3.1.0/SonicCheck_v3.1.0_win64.zip` 实测 HTTP 200、Content-Length 185892439、`application/zip`）
 
 > 完整更新历史见各版 `docs/release/release_notes_*.md`；上一已发布版本 [v3.0.0 工作台版](release_notes_v3.0.0.md)。
 

@@ -139,13 +139,17 @@ dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现�
 打开「待处理队列」→ 顺带算重复组 → 人工处置 → 决定落库 / 移入隔离区（journal）
 ```
 
-## 五、当前状态（2026-12-22）
+## 五、当前状态（2026-12-24）
 
-- **当前版本（已发布）**：**v3.0.0（工作台版）**（批 10；2026-12-22 GitHub Release id `492893033` 已 Publish，`published_at 2026-12-22T14:08:49Z`，
+- **当前版本（已发布）**：**v3.1.0（Modern Dark 改版）**（2026-12-24 GitHub Release id `494872861` 已 Publish，`published_at 2026-12-23T16:20:07Z`，
+  资产 `SonicCheck_v3.1.0_win64.zip`，185,892,439 bytes，SHA256 `F725DBE1…5D327D`，asset id `929066694`；tag `v3.1.0` → `c24bdeb`；AtomGit 国内镜像 main/tag 已同步，Release 与同名附件已上架，attach id `479530`）：
+  Modern Dark 单壳视觉改版 + 五项导航工作台 + 只读 Inspector + 命令面板/快捷键 + 双击本地播放；停止扫描、安全模式重命名预览、旧标记清理三项短复验修复；
+  `APP_VERSION` = `3.1.0`、`SCHEMA_VERSION` = `6`、`ENGINE_VERSION` = `1`；发布说明见 [release/release_notes_v3.1.0.md](../release/release_notes_v3.1.0.md)
+- **上一版本（已发布）**：**v3.0.0（工作台版）**（批 10；2026-12-22 GitHub Release id `492893033` 已 Publish，`published_at 2026-12-22T14:08:49Z`，
   资产 `SonicCheck_v3.0.0_win64.zip`，175,824,687 bytes，SHA256 `55da8fec0c4ba1d8bbcf3c5e7bb0953b02467d1b4da9849825d48f08984f3b2d`，asset id `921968513`；tag `v3.0.0` → `9c09480`；AtomGit 国内镜像 Release 与同名附件已上架，attach id `473445`）：
   非模态工作台 + 便携凭据保险箱（scrypt + AES-256-GCM，惰性 `cryptography`）+ AI Provider 能力化与发送预览 + 跨库查询/查重限额与进度打磨；
   `APP_VERSION` = `3.0.0`、`SCHEMA_VERSION` = `6`、`ENGINE_VERSION` = `1`；发布说明见 [release/release_notes_v3.0.0.md](../release/release_notes_v3.0.0.md)
-- **上一版本（已发布）**：**v2.6.0（回执版）**（批 9；2026-12-22 GitHub Release id `492579653` 已 Publish，
+- **更早版本（已发布）**：**v2.6.0（回执版）**（批 9；2026-12-22 GitHub Release id `492579653` 已 Publish，
   资产 `SonicCheck_v2.6.0_win64.zip`，170,615,223 bytes，SHA256 `d855a033…68f3de05`；tag `v2.6.0` → `0353919`；AtomGit 国内镜像 Release 与同名附件已上架）：
   统一决策账本 `decision_log`（schema 6）+「整理记录…」回执中心 + 批次/条目级撤销 + 回执导出 md/csv/html；
   `APP_VERSION` = `2.6.0`；发布说明见 [release/release_notes_v2.6.0.md](../release/release_notes_v2.6.0.md)
@@ -170,8 +174,8 @@ dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现�
   批 5 → [tasks/archive/TASK_批5_v2.2整理闭环.md](../tasks/archive/TASK_批5_v2.2整理闭环.md)；
   批 4 → [tasks/archive/TASK_批4_缺陷清理.md](../tasks/archive/TASK_批4_缺陷清理.md)；
   批 3 → [tasks/archive/TASK_批3_传输闭环.md](../tasks/archive/TASK_批3_传输闭环.md)
-- **下一个动作**：v3.0.0 工作台版已于 2026-12-22 发布并完成 AtomGit 国内镜像上架（GitHub Release id `492893033`；tag `v3.0.0` → `9c09480`；任务书 [tasks/TASK_批10_v3.0工作台版.md](../tasks/TASK_批10_v3.0工作台版.md)）；当前**无在办批次**，下一版本待用户拍板；
-  国内镜像为 AtomGit（`https://atomgit.com/probe427/SonicCheck`，v3.0.0 已上架；Gitee 弃用不再同步）
+- **下一个动作**：v3.1.0 Modern Dark 改版已于 2026-12-24 发布并完成 AtomGit 国内镜像附件上架（GitHub Release id `494872861`；tag `v3.1.0` → `c24bdeb`）；当前**无在办批次**；下一版本建议 v3.2.0 AI 接入 CLI（`docs/tasks/TASK_AI_CLI接口.md` 规划草案，未入库；待用户拍板）；
+  国内镜像为 AtomGit（`https://atomgit.com/probe427/SonicCheck`，v3.1.0 已上架；Gitee 弃用不再同步）
 
 ## 六、接手第一天的建议动作
 
