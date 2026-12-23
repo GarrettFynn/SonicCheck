@@ -6,7 +6,8 @@
 [![Python](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/)
 [![PyQt6](https://img.shields.io/badge/PyQt6-6.6+-green.svg)](https://www.riverbankcomputing.com/software/pyqt/)
 
-> **当前版本 v3.0.0（工作台版）；上一版 v2.6.0（回执版）**。近期版本的主线：
+> **当前版本 v3.1.0（Modern Dark 改版）；上一版 v3.0.0（工作台版）**。近期版本的主线：
+> - **v3.1.0 Modern Dark 改版**：PyQt6 Widgets + QSS 全套 Modern Dark 视觉换皮并合为单壳——左导航五项（扫描鉴定 / 总览 / 跨库查歌 / 跨库查重 / 整理记录）+ `QStackedWidget` 工作台页；`widgets/ui_kit/` 组件集、结果表 delegate、统计卡、只读 Inspector（详情 / 对比 / 结果 / 处置入口预填）；动作注册表 21 项、Ctrl+K 命令面板、Ctrl+N / Ctrl+/ / J / K / Enter 快捷键与快捷键帮助页；可撤销 Toast、加载 / 空 / 错误三态与操作入口、设置页分组卡片重排、Windows 动效开关；左栏扫描设置弹层与摘要，旧内联样式清零。判定口径（`core/analyzer.py` 零改动、`ENGINE_VERSION=1`）与状态库 schema 6 不变；下载 `SonicCheck_v3.1.0_win64.zip`。
 > - **v3.0.0 工作台版**：**非模态工作台**——顶栏「工作台」打开（已开则复用），左健康卡 + 中四标签页（总览 / 跨库查歌 / 跨库查重 / 整理记录）+ 右侧可折叠待处理/AI 建议快捷入口，旧驾驶舱/查重/回执对话框保留兼容；面板只读，切库仍由主窗口控制；**便携凭据保险箱**——便携模式下可用口令 + scrypt + AES-256-GCM 加密 AI API Key，跨机器解锁后仅本次会话内存持有，明文不落盘，未装加密组件时禁用保险箱、绝不降级明文；**AI Provider 能力化**——OpenAI 兼容 + Ollama 本地预设、`capabilities.vision` 视觉能力开关、全部 AI 确认框附「将发送什么」预览；**跨库查询/查重限额与进度/取消打磨** + `dev/bench_cross.py` 3×10k 基准；判定口径（`core/analyzer.py` 零改动、`ENGINE_VERSION=1`）与状态库 schema 6 不变；下载 `SonicCheck_v3.0.0_win64.zip`。
 > - **v2.6.0 回执版**：**统一决策账本 `decision_log`（schema 6）**——待处理队列保留/忽略与 AI 重复组采用/忽略/撤销都记入 append-only 账本，`decide`/纯决定批次不备份；**「整理记录…」回执中心**——按批次查看文件操作与人工决定回执，可按类型/时间/仅可撤销筛选、勾选条目；**批次级 + 条目级撤销**（按当前状态校验、冲突跳过、不连锁后续批次）；**回执导出** Markdown / CSV / HTML（撞名不覆盖、CSV 防公式）；5→6 迁移前强制 `.bak` 备份；⚠️ 升级后不要用旧版打开同一曲库（会被隔离重建改名 `.corrupt-<ts>`）；下载 `SonicCheck_v2.6.0_win64.zip`。
 > - **v2.5.1 跨库版（补档版）**：v2.5.0 因 GitHub 不可变 Release 发布时漏传附件，代码相同仅升版本号补档；下载 `SonicCheck_v2.5.1_win64.zip`。
@@ -45,7 +46,7 @@
 
 ### 方式一：绿色版（推荐）
 
-从 [GitHub Releases](https://github.com/GarrettFynn/SonicCheck/releases) 下载 `SonicCheck_v3.0.0_win64.zip`，**解压即用**——ffmpeg 已内置，目标机器无需安装 Python。
+从 [GitHub Releases](https://github.com/GarrettFynn/SonicCheck/releases) 下载 `SonicCheck_v3.1.0_win64.zip`，**解压即用**——ffmpeg 已内置，目标机器无需安装 Python。
 
 国内镜像：[AtomGit Releases](https://atomgit.com/probe427/SonicCheck/releases)（代码与标签由 AtomGit Pull 镜像自动同步 GitHub；发行包附件同名同 SHA256，单个附件上限 2GB）
 
