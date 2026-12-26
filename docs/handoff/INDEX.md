@@ -109,4 +109,18 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | 未做 | 本阶段代码与文档待提交（需用户批准）；未推送、未发版；Phase 1 未开工；Q8~Q11 三处代码改动未落地 |
 | 下一批 | Phase 1 `scan` / `query` / `report` + Q8~Q11（`cli/errors.py` 加 `E_PARTIAL_FAILED` + 退出码 6、`core/ffmpeg_locator.py` 追加兄弟 GUI 目录候选、`SonicCheckCLI.spec` 去 ffmpeg datas，重跑 AC-P0-4） |
 
+## 四（续五）、v3.2.0 Phase 1 状态（2026-12-27，代码已落、未发版）
+
+| 项 | 状态 |
+|---|---|
+| 在办批次 | v3.2.0 Phase 1：只读 `scan` / `query` / `report` + Q8~Q11 全部落地；as-built `../design/AI_CLI.md`（Phase 0 + Phase 1 合订） |
+| 代码改动 | 新增 `cli/library.py`（路径校验 / 只读状态库与自愈 / DRM 磁盘补齐并挂标记）、`cli/rows.py`（行口径转换与六态计数）、`cli/commands/scan.py`、`cli/commands/query.py`、`cli/commands/report.py`；重写 `cli/args.py`、`cli/app.py`；扩展 `cli/protocol.py`（`jsonl_line` / `write_text_atomic`）、`cli/errors.py`（`E_PARTIAL_FAILED`=6）、`cli/commands/capabilities.py`（六命令 + `writes_state_db` + `COMMAND_EXIT_CODES`）、`cli/commands/doctor.py`、`core/ffmpeg_locator.py`（`_sibling_gui_dirs()` + `candidate_paths()`）、`SonicCheckCLI.spec`（去掉 ffmpeg datas） |
+| 行为要点 | `scan` 只读扫描 + 写状态库分析缓存（不改音频文件）；失败分级 3 `E_NO_AUDIO` / 4 `E_ALL_FAILED` / 6 `E_PARTIAL_FAILED` / 13 `E_FFMPEG_MISSING` / 130 `E_INTERRUPTED`（已完成条目已落库）；`scan --format jsonl` 事件流 `started → progress… → result|error`；`query` 过滤（六态 / 评分 / `--mark` / `--search`）/ 排序 / 分页 `next_offset`，未扫描库退出码 0 + warn、坏库只读自愈；`report` json/md/html 共用同一份 doc，md/html 必配 `--out`，原子写、**失败不写 `--out`** |
+| 测试 | 新增 `tests/test_ai_cli_phase1.py`（174 项）；更新 `tests/test_ai_cli_protocol.py`（132 项：六命令、退出码 6/13/130、`--mark` choice）、`tests/test_ai_cli_frozen.py`（19 项：冻结包不带 ffmpeg / ffprobe）；全量 `python tests/run_all.py` **53/53**；`python dev/audit_slots_dynamic.py` 60 入口无异常 |
+| 产物 | 重打包 `dist/SonicCheckCLI/` 合计 **50.6MB**（原 364.0MB，BL-028 关闭）；开发机通过兄弟目录 `dist/SonicCheck/_internal/resources/ffmpeg/` 命中 ffmpeg（`candidate_paths` 16 条） |
+| 不变量 | `APP_VERSION` 仍 `3.1.0`；`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 未变；`core/analyzer.py` 零改动；`cli/` 无 Qt import（静态 + 运行时审计） |
+| 文档 | `../design/AI_CLI.md`（重写为 Phase 0 + Phase 1 as-built）、`../tasks/TASK_AI_CLI_实施.md`（新增 Phase 1 节）、`../tasks/ROADMAP_v3.1.1-v3.2.0.md`（v0.6）、`../tasks/BACKLOG.md`（BL-028 闭环、Phase 1 增量注记）、`../guide/ONBOARDING.md`（53 套件 / 六命令 / 50.6MB）、本文件 |
+| 未做 | 待本地提交（未推送、未发版）；`verify` / `sentinel` 批次待定（`PLANNED` 标 `1-2`）；BL-008 二态→六态契约迁移未动；BL-027 仍挂（`test_theme_p2d.py` 偶发退出崩溃） |
+| 下一批 | Phase 2：`duplicates` / `receipts` / `advise`（纯规则，带 `rule_id` / `evidence` / `source`）+ `--redact-paths`；先拆正式任务书再开工 |
+
 代码事实以 `git log` 与源码为准。

@@ -1,7 +1,7 @@
-# AI CLI 实施（v3.2.0 Phase 0：协议骨架）
+# AI CLI 实施（v3.2.0 Phase 0 + Phase 1）
 
-> 状态：**Phase 0 已完成**（2026-12-27；代码 + 测试 + 冻结实测全过；本地提交、未推送、未发版）｜预计规模：S–M（0.5–1 天）
-> 配套：[design/AI_CLI.md](../design/AI_CLI.md)（as-built 设计书）、[TASK_AI_CLI接口.md](TASK_AI_CLI接口.md)（计划书；命令面与协议细节以它为准）、[PRD_v3.2.0_AI接入CLI.md](PRD_v3.2.0_AI接入CLI.md)（评审稿 v1.0）、[ROADMAP_v3.1.1-v3.2.0.md](ROADMAP_v3.1.1-v3.2.0.md)（排序与门禁）
+> 状态：**Phase 0 已完成**（2026-12-27；协议骨架 + 冻结实测）；**Phase 1 已完成**（2026-12-27；只读 `scan` / `query` / `report` + Q8~Q11 落地，验收套件 174 项全过、全量门禁 53/53、冻结 CLI 50.6MB）。均本地提交、未推送、未发版｜预计规模：Phase 0 S–M + Phase 1 M
+> 配套：[design/AI_CLI.md](../design/AI_CLI.md)（as-built 设计书，Phase 0 + Phase 1 合订）、[TASK_AI_CLI接口.md](TASK_AI_CLI接口.md)（计划书；命令面与协议细节以它为准）、[PRD_v3.2.0_AI接入CLI.md](PRD_v3.2.0_AI接入CLI.md)（评审稿）、[ROADMAP_v3.1.1-v3.2.0.md](ROADMAP_v3.1.1-v3.2.0.md)（排序与门禁）
 
 ## 背景与目标
 
@@ -116,4 +116,86 @@ Phase 0 的目标就是把这件事证伪，同时把「输出通道、envelope�
 
 ## 下一批
 
-**Phase 1：只读 `scan` / `query` / `report`**（BL-001 / DEP-01 已于 2026-12-27 完成：六态单一实现在 `core/verdicts.py`，见 `docs/design/VERDICT_STATES.md`）。详见 [ROADMAP_v3.1.1-v3.2.0.md](ROADMAP_v3.1.1-v3.2.0.md) §0.1 第 4 步与 §2.4。Phase 1 开工时一并落地 Q8~Q11（ffmpeg 兄弟目录候选、`E_PARTIAL_FAILED` / 退出码 6）。
+**Phase 2：`duplicates` / `receipts` / `advise`**（纯规则，带 `rule_id` / `evidence` / `source`）+ `--redact-paths`，详见 [ROADMAP_v3.1.1-v3.2.0.md](ROADMAP_v3.1.1-v3.2.0.md) §2.4。`verify` / `sentinel` 实施批次待定（仍标 `1-2`）。
+
+---
+
+# Phase 1：只读 `scan` / `query` / `report`（已完成，2026-12-27）
+
+## 范围
+
+- 新命令：`scan <dir>`（只读扫描 + 写状态库分析缓存）、`query <dir>`（过滤 / 排序 / 分页）、`report <dir>`（json / md / html 报告）。
+- 新文件：`cli/library.py`、`cli/rows.py`、`cli/commands/scan.py`、`cli/commands/query.py`、`cli/commands/report.py`、`tests/test_ai_cli_phase1.py`。
+- 改写 / 扩展：`cli/args.py`（整体重写）、`cli/app.py`（重写）、`cli/protocol.py`（`jsonl_line` / `write_text_atomic`）、`cli/errors.py`（`E_PARTIAL_FAILED`）、`cli/commands/capabilities.py`、`cli/commands/doctor.py`、`core/ffmpeg_locator.py`、`SonicCheckCLI.spec`。
+- 同步测试：`tests/test_ai_cli_protocol.py`（132 项）、`tests/test_ai_cli_frozen.py`（19 项）。
+- 文档：`docs/design/AI_CLI.md`（Phase 0 + Phase 1 合订 as-built）、本文件、`ROADMAP`、`BACKLOG`、`docs/guide/ONBOARDING.md`、`docs/handoff/INDEX.md`。
+
+## 明确不做
+
+- 不做 `duplicates` / `receipts` / `advise` / `export`（Phase 2）、`plan` / `apply` / `undo` 等写操作（Phase 3）、`verify` / `sentinel`（批次待定）。
+- 不改 GUI、不改旧 CLI（`main.py --scan / --export-manifest / --verify / --sentinel` 原样保留）。
+- 不动 `core/analyzer.py`（`ENGINE_VERSION=1`）与 `SCHEMA_VERSION=6`。
+
+## 分步实施
+
+| 步 | 内容 | 产出 | 验证 | 状态 |
+|---:|---|---|---|---|
+| 1 | Q8~Q11 三处拍板落地 | `cli/errors.py`（+`E_PARTIAL_FAILED`=6）、`core/ffmpeg_locator.py`（兄弟 GUI 候选 + `candidate_paths`）、`SonicCheckCLI.spec`（去掉 ffmpeg datas） | 协议套件退出码 / 错误码断言；Phase 1 套件 §9 | 已完成 |
+| 2 | 命令参数与调度重写 | `cli/args.py`、`cli/app.py`、`cli/protocol.py` | `split_argv` 只扫子命令前 token；命令解析器接受共享全局选项；per-command `--format` 白名单；jsonl 事件流与 error 收尾 | 已完成 |
+| 3 | 只读基础设施 | `cli/library.py`、`cli/rows.py` | 路径校验与 doctor 同口径；无库 / 坏库自愈；DRM 磁盘补齐并挂标记 | 已完成 |
+| 4 | 三条命令 | `cli/commands/scan.py`、`query.py`、`report.py`；`capabilities.py` / `doctor.py` | AC-P1-1 ~ AC-P1-5；失败分级 3 / 4 / 6 / 13 / 130 | 已完成 |
+| 5 | 验收测试 | `tests/test_ai_cli_phase1.py`（174 项）+ 更新协议（132 项）与冻结（19 项）套件 | 全部通过 | 已完成 |
+| 6 | 重打包冻结 CLI | `dist/SonicCheckCLI/` | 50.6MB（原 364.0MB）；Q8「冻结 CLI 包不带 ffmpeg」断言通过 | 已完成 |
+| 7 | 全量门禁 | — | `python tests/run_all.py` 53/53 | 已完成 |
+| 8 | 文档同步 | `AI_CLI.md`、本文件、`ROADMAP`、`BACKLOG`、`ONBOARDING`、`handoff/INDEX.md` | 断链与漂移自查 | 已完成 |
+
+## 验收标准（结果）
+
+| 编号 | 命令 / 场景 | 期望 | 结果 |
+|---|---|---|---|
+| AC-P1-1 | `scan <dir>`（五态素材 + DRM） | 六态计数各 1、`summary={total:5, ok:5, failed:0, drm:1, cached:0, analyzed:4}`；音频文件 size/mtime/sha256 不变 | ✅ |
+| AC-P1-2 | `query <dir>` | `--verdict`（重复 / 逗号）/ `--min-score` / `--max-score` / `--mark` / `--search` / `--sort` / `--limit` / `--offset` / `next_offset`；未扫描库退出码 0 + warn；坏库自愈 | ✅ |
+| AC-P1-3 | `report <dir>` | json 文档字段齐全（`report` / `scope` / `params` / `versions` / `evidence` / `summary` / `highlights` 优先级 / `failed` / `drm` / `marks` / `notes` / `warnings`）；md / html 必须 `--out`；三份 `verdict_counts` 一致 | ✅ |
+| AC-P1-4 | `scan --format jsonl` | `started` → `progress`… → `result`；部分失败 / 全失败 / 无音频 / 缺 ffmpeg / Ctrl+C 均以 `error` 事件收尾并带对应退出码 | ✅ |
+| AC-P1-5 | 失败分级与只读 | `E_NO_AUDIO`=3、`E_ALL_FAILED`=4、`E_PARTIAL_FAILED`=6、`E_FFMPEG_MISSING`=13、`E_INTERRUPTED`=130（已完成条目已落库）、`E_PATH_NOT_WRITABLE`=13；失败不写 `--out` | ✅ |
+| 门禁 | `python tests/run_all.py` | 53 个套件全绿 | ✅ |
+| 门禁 | 版本常量 | `ENGINE_VERSION=1`、`SCHEMA_VERSION=6`、`core/analyzer.py` 零改动 | ✅ |
+
+## 实施记录（2026-12-27）
+
+**实测数据**
+
+- `tests/test_ai_cli_phase1.py`：**174/174**；`tests/test_ai_cli_protocol.py`：**132/132**；`tests/test_ai_cli_frozen.py`：**19/19**；`tests/run_all.py`：**53/53**。
+- 冻结 CLI：`dist/SonicCheckCLI/` 合计 **50.6MB**（原 364.0MB，BL-028 关闭）；开发机通过兄弟目录 `dist/SonicCheck/_internal/resources/ffmpeg/` 命中 ffmpeg（`candidate_paths` 列出 16 条候选）。
+- 合成素材（6 秒，固定种子，可复现）：true_lossless = pink / 48k / amp 0.5 / flac s16（score 93）；fake_lossless = white / 48k / amp 0.9 + volume=8 / flac s32（DR 0.42，score 51）；lossy_transcode = white / 44.1k / amp 0.3 / libmp3lame 32k（cutoff 8600，score 45）；suspected_upscale = white / 48k / amp 0.99 / flac s32 24bit（DR 4.9，score 76）；drm = 任意 `.m4p`；失败 = 垃圾字节 `.flac`。
+
+**踩到的坑（都已处理）**
+
+1. **失败时 `--out` 二次抛错**：`report --format md --out <不存在目录>/r.md` 先抛 `E_PATH_NOT_WRITABLE`，`_fail()` 又把 error envelope 写回同一 `--out`，再次抛错导致 stdout 只有一个 Python traceback（违反「stdout 始终有结构化错误」）。改为 **失败一律不写 `--out`**（只写 stdout 结构化错误）：既不覆盖用户目标文件（如 `report.md`），也避免二次异常。
+2. **DRM 行没挂状态库标记**：`query --mark drm_protected` 查不到 `locked.m4p`、`report.summary.tracks_with_marks` 与 `marks_pending` 不一致（DRM 不入 tracks，补齐时 `marks=[]`）。`drm_rows_on_disk()` 增加 `marks_map` 参数，query / report 传入后三处一致。
+3. **`--mark` 没做取值校验**：非法 kind 被静默当成「无命中」。改为 `choice` 类型（取值来自 `core.marks` 常量 `MARK_KINDS`），非法 → `E_BAD_ARGS`；同时修了 argparse 对 `choice` 类型空字符串默认值也做校验的问题（空默认按「未指定」处理）。
+4. **`scan --format jsonl` 的 `started` 事件**：`files` 是待分析音频数（不含 DRM），另有 `drm` 计数，`total = files + drm`。
+
+**登记 / 关闭**
+
+- **BL-028 关闭**：Q8 落地后 CLI 产物 50.6MB（≤100MB 门槛）。
+- **BL-027** 仍挂（`test_theme_p2d.py` 退出阶段偶发 access violation，与 CLI 无关）。
+
+## 风险与回退
+
+| 风险 | 影响 | 缓解 | 回退 |
+|---|---|---|---|
+| 冻结 CLI 找不到 ffmpeg（发布包只带 CLI 不带 GUI） | `scan` 报 13 `E_FFMPEG_MISSING` | `expected_paths` 列全部候选 + hint；发布包按「GUI 与 CLI 同目录」布局 | 用户可把 ffmpeg 放进 PATH，或按 hint 补齐目录 |
+| `query` / `report` 在 `mode=ro` 下补建 `-shm`（WAL 库） | 「只读」被理解为零写入 | 仅 `-wal` 有字节才用 `mode=ro`，否则 `immutable=1`；已在设计书披露 | 改为始终 `immutable=1` 并提示先 checkpoint |
+| 损坏库自愈会隔离重建（写操作） | 只读承诺边界 | 仅在「确有库但打不开」时触发；原库留存 `library.db.corrupt-<ts>` + warning | 删自愈分支改为报 `E_PATH_*` / `E_INTERNAL` |
+| 合成素材判定随 ffmpeg 版本漂移 | 验收套件误红 | 配方固定种子并在 `docs/design/AI_CLI.md` / 本文件记录实测分值与特征；漂移时只调整配方不改判定 | 必要时把配方参数写成测试内常量并注明 ffmpeg 版本 |
+
+**回退方式**：Phase 1 全部改动集中在 `cli/`、`core/ffmpeg_locator.py`（仅新增候选目录函数）、`SonicCheckCLI.spec`（本地文件）与新测试；回退到 Phase 0 提交即可（`git revert` Phase 1 提交），不影响 GUI 与旧 CLI。
+
+## 依赖
+
+| 编号 | 依赖 | 状态 |
+|---|---|---|
+| DEP-01 | 六态 Qt-free 单一实现（BL-001） | **已完成**（`core/verdicts.py`） |
+| DEP-02 / 03 / 04 | 写操作服务层 / 曲库写锁 / 无 Qt 安全模式 | 未做（Phase 3） |
+| DEP-05 | 冻结 console 程序 stdout 实测 | **已验证**（AC-P0-4；Phase 1 冻结套件 19/19） |
