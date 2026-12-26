@@ -123,4 +123,18 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | 未做 | 待本地提交（未推送、未发版）；`verify` / `sentinel` 批次待定（`PLANNED` 标 `1-2`）；BL-008 二态→六态契约迁移未动；BL-027 仍挂（`test_theme_p2d.py` 偶发退出崩溃） |
 | 下一批 | Phase 2：`duplicates` / `receipts` / `advise`（纯规则，带 `rule_id` / `evidence` / `source`）+ `--redact-paths`；先拆正式任务书再开工 |
 
+## 四（续六）、v3.2.0 Phase 2 状态（2026-12-27，代码已落、未发版）
+
+| 项 | 状态 |
+|---|---|
+| 在办批次 | v3.2.0 AI 接入 CLI **Phase 2（只读 `duplicates` / `receipts` / `advise` + `--redact-paths`）**；任务书 `../tasks/TASK_AI_CLI_Phase2.md`（含实施记录与验收结果）、as-built `../design/AI_CLI.md`（Phase 0+1+2 合订）、排序与门禁 `../tasks/ROADMAP_v3.1.1-v3.2.0.md`（v0.7） |
+| 代码改动 | 新增 `cli/dupdetect.py`（库内重复组只读发现，复用 `core.deduper.find_duplicate_groups`；声纹 / 哈希只用状态库已缓存且 stat 匹配的值，不现场采集）、`cli/commands/duplicates.py`、`cli/commands/receipts.py`、`cli/commands/advise.py`（7 条规则，`llm_advisory` 恒 null）；修改 `cli/args.py`（三命令 + 全局 `--redact-paths`，`IMPLEMENTED` 9、`PLANNED` 9）、`cli/errors.py`（`E_BATCH_NOT_FOUND`=10、退出码 10 含义扩写）、`cli/protocol.py`（`redact_paths` + 根路径变体）、`cli/library.py`（`fetch_dup_rows` / `fetch_duplicate_decisions` / `is_decided_state` / `count_batches` / `receipt_db` 只读挂接）、`cli/app.py`（注册三命令；`Context` 脱敏链路 + 自动登记 `data.root` + `_fail`/`emit_event` 脱敏）、`cli/commands/scan.py` / `report.py`（登记根、report 落盘前脱敏 `doc`）、`cli/commands/capabilities.py`（退出码、`conventions.state_db` / `redact_paths`） |
+| 行为要点 | 全部只读（仅 `scan` 写状态库缓存）；`duplicates` 证据 `tag` / `filename_signature` / `content_signature` / `fingerprint` / `content_hash`，无证据组不输出，已决组默认隐藏（`--include-ignored` 显示）；`receipts` 列表含 `scan` 批次，明细给逐条 `undoable`，安全模式复制 `reversible=false`，批次不存在 `E_BATCH_NOT_FOUND`(10)；`advise` 规则排序 / 编号、insufficient 行进 `unverified[]` 不出低分建议；`--redact-paths` 覆盖 data / warnings / error.details / report 正文落盘 / scan jsonl 事件，`meta.out` 保留实际路径；EX-13 损坏库只读自愈、EX-14 未扫描库 exit 0 + warning |
+| 测试 | 新增 `tests/test_ai_cli_phase2.py`（87 项）；更新 `tests/test_ai_cli_protocol.py`（135 项：九命令、新错误码、`--redact-paths`）、`tests/test_ai_cli_frozen.py`（25 项：三新命令冻结冒烟）；`tests/test_ai_cli_phase1.py` 未动（174/174）；全量 `python tests/run_all.py` **54/54**；`python dev/audit_slots_dynamic.py` 60 入口无异常 |
+| 产物 | 重打包 `dist/SonicCheckCLI/` 合计 **51.1MB**（不带 ffmpeg / ffprobe） |
+| 不变量 | `APP_VERSION` 仍 `3.1.0`；`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 未变；`core/analyzer.py` 零改动；`cli/` 无 Qt import（静态 + 运行时审计） |
+| 文档 | `../design/AI_CLI.md`（标题 / 目录表 / 全局参数 / 命令面 / 三命令 data 节 / 错误码与退出码 / 数据流 / 关键决策 13–18 / 边界表 / 已知遗留 / 验证方式）、`../tasks/TASK_AI_CLI_Phase2.md`（状态改已完成 + 实施记录 + 验收结果）、`../tasks/ROADMAP_v3.1.1-v3.2.0.md`（v0.7）、`../tasks/BACKLOG.md`（Phase 2 增量注记）、`../guide/ONBOARDING.md`（54 套件 / 九命令 / 51.1MB / 代码地图）、本文件 |
+| 未做 | 本地提交尚未执行（按约定代码 + 测试一个提交、文档一个提交；不推送、不发版）；`verify` / `sentinel` / `export` 仍 `PLANNED`（批次待定）；BL-008 二态→六态契约迁移未动；BL-027 仍挂；BL-022（internal 记忆回写）仍挂 |
+| 下一批 | 待用户定：① Phase 3 受控写操作（`plan` / `plans` / `show-plan` / `apply --confirm` / `undo` / `cancel-plan`，开工前先定 DEP-02 写操作抽取方案与 BL-002/003/004 落法）或 ② Phase 2 剩余的 `verify` / `sentinel` / `export`；另：v3.1.1 / v3.2.0 发版与推送均未获批准 |
+
 代码事实以 `git log` 与源码为准。

@@ -11,6 +11,8 @@
 > **v3.2.0 BL-001 / DEP-01 增量（2026-12-27，代码已落、未发版）**：六态口径已抽到 `core/verdicts.py`（Qt-free 单一实现 + 机器可读键 `verdict_key / verdict_counts`），`widgets/result_model.py`、`widgets/result_style.py` 改为再导出；新套件 `tests/test_verdicts_core.py`（63 项），全量门禁 52/52、动态巡检 60 入口通过。as-built 见 `docs/design/VERDICT_STATES.md`（§2 / §3 / §6）。
 >
 > **v3.2.0 Phase 1 增量（2026-12-27，代码已落、未发版）**：只读 `scan` / `query` / `report` 三条命令落地（`cli/library.py`、`cli/rows.py`、`cli/commands/scan.py` / `query.py` / `report.py`，`cli/args.py` 与 `cli/app.py` 重写，`scan --format jsonl` 事件流、`report` json/md/html 共用同一份 doc）；Q8~Q11 全部落地（冻结 CLI 去掉 ffmpeg 后 **50.6MB** → **BL-028 关闭**；`E_PARTIAL_FAILED`=6、`E_FFMPEG_MISSING`=13、`E_INTERRUPTED`=130 已实测）。新套件 `tests/test_ai_cli_phase1.py`（174 项），协议套件 132 项、冻结套件 19 项，全量门禁 **53/53**。as-built 见 `docs/design/AI_CLI.md`，实施记录见 `docs/tasks/TASK_AI_CLI_实施.md`（Phase 1 节）。
+>
+> **v3.2.0 Phase 2 增量（2026-12-27，代码已落、未发版）**：只读 `duplicates` / `receipts` / `advise` 三条命令落地（`cli/dupdetect.py` 复用 `core.deduper.find_duplicate_groups`，`cli/commands/duplicates.py` / `receipts.py` / `advise.py`；`LibraryDB` 只读挂接不 close/checkpoint）+ 全局 `--redact-paths`（曲库根路径替换为 `<ROOT>`，`meta.out` 保留实际路径）+ 新错误码 `E_BATCH_NOT_FOUND`=10（退出码 10 含义扩写）；`capabilities.commands` 9 个、`planned` 9 个。新套件 `tests/test_ai_cli_phase2.py`（87 项），协议套件 135 项、冻结套件 25 项（重新打包 **51.1MB**，不带 ffmpeg），全量门禁 **54/54**、动态巡检 60 入口通过。任务书 `docs/tasks/TASK_AI_CLI_Phase2.md`（含实施记录与验收结果），as-built 见 `docs/design/AI_CLI.md`（Phase 0+1+2 合订）。本轮未新增 BL 条目；待定项：`verify` / `sentinel` / `export` 是否纳入后续批次、Phase 3 前需先定 DEP-02、BL-008 未动。
 
 ## 怎么用这本账
 
