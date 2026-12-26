@@ -1,7 +1,7 @@
 # SonicCheck v3.1.1–v3.2.0 开发计划（下一阶段）
 
-> **状态**：计划稿 v0.2（2026-12-27）——Q1~Q7 已按推荐拍板；**v3.1.1 两项（BL-026 + BL-009）代码、测试与文档已落地，门禁全绿（49/49 套件 + 动态巡检 60 入口），尚未提交、发版待批准**｜**基线**：v3.1.0 已发布（2026-12-24；`APP_VERSION=3.1.0`、`SCHEMA_VERSION=6`、`ENGINE_VERSION=1`；`tests/run_all.py` 48 个套件全绿）
-> **配套文档**：[BACKLOG.md](BACKLOG.md)（需求池 BL-001~026）、[PRD_v3.2.0_AI接入CLI.md](PRD_v3.2.0_AI接入CLI.md)（评审稿 v1.0）、[TASK_AI_CLI接口.md](TASK_AI_CLI接口.md)（计划书；命令面、JSON 协议、代码架构、打包细节以它为准，本文不重复）、[UI_SHELL.md](../design/UI_SHELL.md)、[VERDICT_STATES.md](../design/VERDICT_STATES.md)
+> **状态**：计划稿 v0.3（2026-12-27）——Q1~Q7 已按推荐拍板；**v3.1.1 两项（BL-026 + BL-009）已本地提交（`f4e8c4d` 代码 / `0601f1a` 文档），未推送、发版待批准**；**v3.2.0 Phase 0（协议骨架）已完成：AC-P0-1~4 全过，协议套件 128/128、冻结套件 18/18、全量门禁 51/51**｜**基线**：v3.1.0 已发布（2026-12-24；`APP_VERSION=3.1.0`、`SCHEMA_VERSION=6`、`ENGINE_VERSION=1`；`tests/run_all.py` 48 个套件全绿）
+> **配套文档**：[BACKLOG.md](BACKLOG.md)（需求池 BL-001~028）、[PRD_v3.2.0_AI接入CLI.md](PRD_v3.2.0_AI接入CLI.md)（评审稿 v1.0）、[TASK_AI_CLI接口.md](TASK_AI_CLI接口.md)（计划书；命令面、JSON 协议、代码架构、打包细节以它为准，本文不重复）、[TASK_AI_CLI_实施.md](TASK_AI_CLI_实施.md)（Phase 0 任务书与实施记录）、[AI_CLI.md](../design/AI_CLI.md)（CLI as-built）、[UI_SHELL.md](../design/UI_SHELL.md)、[VERDICT_STATES.md](../design/VERDICT_STATES.md)
 > **使用方式**：本文件只排顺序、范围、门禁与待拍板。每阶段开工前按 `docs/guide/DOCS_CONVENTION.md` 拆正式任务书（v3.1.1 → `TASK_v3.1.1_便携入口与对比度.md`；v3.2.0 → `TASK_AI_CLI_实施.md`）。所有代码与文档改动默认不提交、不推送；**发版动作需另行批准**。
 
 ---
@@ -13,7 +13,7 @@
 | 顺序 | 阶段 | 内容 | 规模 | 进入条件 | 不做 / 不先做的后果 |
 |---:|---|---|---|---|---|
 | 1 | v3.1.1 小修复 | BL-026 便携模式可见入口 + BL-009 主题对比度（**已完成，未发版**） | S（半天到 1 天） | 用户确认 BL-026 不是 P2d 有意暂收（§4 Q1，已拍板） | 已发布版本里便携模式与便携凭据保险箱在界面上不可达；发布说明挂着的对比度遗留继续挂 |
-| 2 | v3.2.0 Phase 0 | 协议骨架（`capabilities` / `version` / `doctor`）+ 冻结 console stdout 实测 | S–M（0.5–1 天） | PRD §0 四项拍板（§4 Q4） | 整个 v3.2.0 最大的技术不确定性（冻结版 stdout 被吞）没被证伪，Phase 1 会在错误假设上开工 |
+| 2 | v3.2.0 Phase 0 | 协议骨架（`capabilities` / `version` / `doctor`）+ 冻结 console stdout 实测 —— **已完成（2026-12-27，AC-P0-1~4 通过）** | S–M（0.5–1 天） | PRD §0 四项拍板（§4 Q4） | 整个 v3.2.0 最大的技术不确定性（冻结版 stdout 被吞）没被证伪，Phase 1 会在错误假设上开工 |
 | 3 | Phase 1 前置 | BL-001 / DEP-01：六态口径抽到 `core/` 的 Qt-free 单一实现（与 BL-008 合并设计） | M | Phase 0 的 AC-P0-4 通过 | Phase 1 开不了工；若先做 BL-008 再抽，同一套口径要抽两遍 |
 | 4 | Phase 1–4 | 只读闭环 → 查重 / 回执 / 规则建议 → 受控写操作 → 冻结发布 | L（合计约 5–9 天） | 各阶段门禁（§2.5） | v3.2.0 主线空转 |
 
@@ -145,7 +145,7 @@
 5. 打包 `dist/SonicCheck_v3.1.1_win64.zip` → GitHub Release + AtomGit 附件（单附件上限 2GB，需手工上传）；Gitee 不推。
 6. 推送 origin / GitHub，并手动触发 AtomGit 镜像同步。
 
-**当前进度（2026-12-27）**：1 未做（`APP_VERSION` 仍是 `3.1.0`）；2 已写草稿 `docs/release/release_notes_v3.1.1.md`（状态行标注「草稿，未发版」，并披露未做的真机走查 / 打包冒烟）；3 未做（README 版本号与下载链接属发版动作）；4 已做状态标注（`docs/handoff/INDEX.md` 新增「四（续二）」、`BACKLOG.md` 两条标 `已闭环 @v3.1.1（代码已落，未发版）`，暂未移入归档区）；5、6 未做。Q3 只批准了「单独发版」这一策略，打包、发布、推送仍需明确批准。
+**当前进度（2026-12-27）**：1 未做（`APP_VERSION` 仍是 `3.1.0`）；2 已写草稿 `docs/release/release_notes_v3.1.1.md`（状态行标注「草稿，未发版」，并披露未做的真机走查 / 打包冒烟）；3 未做（README 版本号与下载链接属发版动作）；4 已做状态标注（`docs/handoff/INDEX.md` 新增「四（续二）」、`BACKLOG.md` 两条标 `已闭环 @v3.1.1（代码已落，未发版）`，暂未移入归档区）；5、6 未做。Q3 只批准了「单独发版」这一策略，打包、发布、推送仍需明确批准。v3.1.1 的代码与文档已**本地提交**到 main（`f4e8c4d` 代码 + 测试、`0601f1a` 文档 + `.gitignore`），**未推送**（main 领先 `origin/main` 2 个提交）。
 
 ---
 
@@ -168,8 +168,8 @@
 | DEP-02 | Qt-free 写操作服务层 | 未做 | Phase 3 进入条件（BL-002） |
 | DEP-03 | 曲库写锁 / 单实例锁 | 未做（现只有 SQLite `timeout=30` + WAL） | Phase 3 新实现项（BL-003） |
 | DEP-04 | 无 Qt 读取安全模式 / 便携设置 | 未做（现走 QSettings） | Phase 3（BL-004） |
-| DEP-05 | 冻结 console 程序 stdout 实测 | 未做 | **Phase 0 首要验收**（AC-P0-4） |
-| DEP-06 | 门禁基线 | 满足（49 套件全绿，含 v3.1.1 新增套件） | 每阶段收尾 |
+| DEP-05 | 冻结 console 程序 stdout 实测 | **已验证（2026-12-27，AC-P0-4 通过）** | Phase 0 首要验收；实测记录见 §2.3 |
+| DEP-06 | 门禁基线 | 满足（51 套件全绿，含 v3.1.1 与 Phase 0 新增套件） | 每阶段收尾 |
 | DEP-07 | scanner 已排除 `.soniccheck` | 满足 | 验收时顺带断言 |
 
 ### 2.3 Phase 0：协议骨架与 stdout 实测（下一批要写的代码）
@@ -189,6 +189,16 @@
 
 **工期**：0.5–1 天（计划书 §十）。
 
+**实施记录（2026-12-27，已完成）**
+
+- 落地：`cli/`（`__init__` / `__main__` / `app` / `args` / `protocol` / `errors` / `runtime` / `commands/{capabilities,doctor}`）、`cli_main.py`、`SonicCheckCLI.spec`（`console=True`、onedir、`excludes=['tests']`、只带 `resources/ffmpeg/`、`upx=False`）、`tests/test_ai_cli_protocol.py`、`tests/test_ai_cli_frozen.py`；as-built 设计书 `docs/design/AI_CLI.md`、任务书 `docs/tasks/TASK_AI_CLI_实施.md`。**未改动任何已跟踪文件**。
+- 开工时定的落点：`version` 与 `capabilities` 同模块；`--help` / `--version` 走 envelope（守住「stdout 只有 JSON」）；`--format jsonl` 对非流式命令 `E_BAD_ARGS`；`--out` 写文件并在 `meta.out` 给 `path` / `size` / `sha256`；计划中命令 → `E_NOT_IMPLEMENTED`（退出码 2）并在 `capabilities.planned` 单列。
+- AC 结果：AC-P0-1 / AC-P0-2 / AC-P0-3 / **AC-P0-4** 全过；协议套件 128/128、冻结套件 18/18、全量门禁 51/51；`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 未变；`core/analyzer.py` 零改动。
+- 关键取舍：状态库用 sqlite3 `immutable=1`（**实测 `mode=ro` 会补建 `-shm`（32KB）与 `-wal`（0 字节）**，违反「doctor 不写盘」），并报 `wal_present` / `wal_bytes` / `shm_present` / `journal_present` / `stale_risk`；配置目录「不存在但父目录可写」记 `absent` 且 `ok=true`（doctor 不创建目录），避免新机器被判不健康。
+- 产物：`dist/SonicCheckCLI/SonicCheckCLI.exe`（4.7MB）+ `_internal/`，合计 **364.0MB**（ffmpeg / ffprobe 313.5MB + numpy 19.5MB + 运行时）→ 超出 PRD B-02「初始门槛增量 ≤100MB」，登记 **BL-028**，Phase 4 打包前拍板「CLI 是否复用 GUI 的 ffmpeg / 走 PATH」。
+- 遗留：`tests/test_theme_p2d.py` 解释器退出阶段偶发 access violation（断言 22/22 全绿后崩溃，`run_all.py` 按退出码判失败），与 Phase 0 无关（该套件不 import `cli/`，工作区无已跟踪文件改动），登记 **BL-027**，未擅自改 GUI 套件。
+- 仍未拍板：`E_FFMPEG_MISSING` 退出码（EX-12）、`E_INTERRUPTED`=130（EX-15）、EX-16 部分失败码。
+
 ### 2.4 Phase 1–4 概要
 
 | 阶段 | 范围 | 进入条件 | 退出条件 | 工期 | 关联 BL |
@@ -204,6 +214,7 @@
 2. import 审计通过；`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 不变；未改 `core/analyzer.py` 则无需 `dev/compare_new_vs_legacy.py`。
 3. 文档同步：`docs/design/` 补 as-built（CLI 相关设计书）、`docs/tasks/BACKLOG.md` 状态更新、`docs/handoff/INDEX.md` 版本与状态表。
 4. 每阶段独立提交、可回退；发版需另行批准。
+5. 已知偶发项：`tests/test_theme_p2d.py` 在解释器退出阶段偶发 access violation（**BL-027**），`run_all.py` 会按退出码判失败但断言全绿——遇到时先单跑确认，再决定是否修套件。
 
 ---
 
@@ -242,3 +253,4 @@
 |---|---|---|
 | 2026-12-27 | v0.1 | 首版：按 v3.1.0 代码核对排出 v3.1.1（BL-026 + BL-009）→ v3.2.0 Phase 0（DEP-05）→ BL-001 / DEP-01 → Phase 1–4；补便携入口方案与候选色值、可执行验收、发版清单与 7 项待拍板 |
 | 2026-12-27 | v0.2 | Q1~Q7 按推荐拍板；v3.1.1 两项落地：便携入口（放弃置灰锁定、`show_portable` 参数、兼容性护栏）+ 对比度（`TEXT_MUTED #8A8FA1`、新增 `BTN_PRIMARY_*` 六色、防回退门禁 §2b）；新套件 `tests/test_portable_entry_v311.py` 21/21，全量 49/49，动态巡检 60 入口通过；回写 §1.3.1 / §1.3.2 / §1.4 / §1.5（AC-6）与 §4 拍板结论。发版动作仍未执行 |
+| 2026-12-27 | v0.3 | v3.2.0 Phase 0 完成：`cli/` 协议骨架 + `capabilities` / `version` / `doctor` + `cli_main.py` + `SonicCheckCLI.spec` + `tests/test_ai_cli_protocol.py` / `tests/test_ai_cli_frozen.py`；AC-P0-1~4 全过（协议 128/128、冻结 18/18、全量 51/51）；状态库改 `immutable=1` 只读、配置目录 `absent` 语义；登记 BL-027（p2d 退出阶段偶发崩溃）与 BL-028（CLI 产物 364MB 超 B-02 门槛）；回写 §0.1 / §2.2 / §2.3 / §2.5；新增 `docs/design/AI_CLI.md` 与 `docs/tasks/TASK_AI_CLI_实施.md`。发版动作仍未执行 |
