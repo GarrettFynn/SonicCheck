@@ -1,6 +1,6 @@
 # SonicCheck AI 接入 CLI 计划书
 
-> 状态：规划草案（待拍板）｜建议版本：v3.2.0 独立里程碑（不并入当前 v3.1.0 发版）
+> 状态：规划草案（§十三 7 项已按 PRD §8 拍板；2026-12-27 追加 Q8~Q11，见文末）｜建议版本：v3.2.0 独立里程碑（不并入当前 v3.1.0 发版）
 > 一句话：给 SonicCheck 增加一套**机器优先、默认只读、计划与执行分离、可撤销**的 CLI 接口，让 AI 能直接完成扫描、查询、报告、建议与受控写操作，而不依赖 GUI 自动化。
 >
 > **2026-12-27 评审配套**：产品评审层见 [PRD_v3.2.0_AI接入CLI.md](PRD_v3.2.0_AI接入CLI.md)（未明确边界与依赖 / 用户故事 / 核心流程 / 异常状态 / 指标 / 验收标准）。PRD 核对代码后补了三处本计划书未列的依赖：六态口径 `verdict_for / kind_of` 当前在 `widgets/`（需先抽到 Qt-free 层）、曲库写锁尚无实现（退出码 14 要新做）、安全模式 `settings/safe` 需无 Qt 方式读取。开工前以 PRD §2.2 为准。
@@ -226,13 +226,15 @@
 | 3 | 目录中没有音频文件 |
 | 4 | 全部分析失败 |
 | 5 | 传输校验不一致 |
+| 6 | 部分失败（`E_PARTIAL_FAILED`，2026-12-27 拍板）：`scan` 部分文件分析失败 / `apply` 中途单条失败；`ok:false`，`data` 为 null，失败清单与 `batch_id` 在 `error.details` |
 | 10 | 计划不存在 / 已过期 / 已取消 |
 | 11 | 写操作缺少 `--confirm` 或确认不匹配 |
-| 12 | 状态冲突（文件已变化、曲库被占用、计划失效） |
+| 12 | 状态冲突（文件已变化 / 计划失效；资源被占用归 14） |
 | 13 | 路径/权限错误或目录不可读 |
 | 14 | 曲库/状态库锁定或正在被 GUI 占用 |
 | 20 | 内部错误（含未预期异常，stderr 给诊断，stdout 仍给 JSON 错误） |
 | 21 | AI/LLM 可选层不可用（不影响核心只读命令） |
+| 130 | 被用户中断（Ctrl+C，`E_INTERRUPTED`，`retryable=true`；2026-12-27 拍板） |
 
 ### 6.4 Schema 兼容规则
 
@@ -346,11 +348,11 @@ tests/
 
 ### 9.3 打包方案
 
-- 新增 `SonicCheckCLI.spec`，入口 `cli_main.py`，`console=True`，`excludes=['tests']`；资源仍包含 `resources/ffmpeg/` 与必要的 `resources/controls/`（若报告需要）。
+- 新增 `SonicCheckCLI.spec`，入口 `cli_main.py`，`console=True`，`excludes=['tests']`；**不带 `resources/ffmpeg/`**（2026-12-27 拍板，BL-028 / PRD B-16）：ffmpeg / ffprobe 改为定位同 zip 内 GUI 的 `_internal/resources/ffmpeg/`（`<CLI 目录>/../_internal/...` 与 `<CLI 目录>/../SonicCheck/_internal/...` 两条候选）或系统 PATH / 既有兜底目录，产物约 50MB；必要的 `resources/controls/` 视报告需要再定。
 - 独立产物 `dist/SonicCheckCLI/SonicCheckCLI.exe`（推荐先 onedir 独立目录）。
 - 发布包可选择：
   - 方案 A：GUI 与 CLI 分两个 zip（`SonicCheck_vX_win64.zip` + `SonicCheckCLI_vX_win64.zip`）；
-  - 方案 B：同一 zip 中附 `SonicCheckCLI/` 子目录（体积会增加，需评估）。
+  - 方案 B：同一 zip 中附 `SonicCheckCLI/` 子目录（体积会增加，需评估）。**已按 PRD B-03 拍板采用本方案**：CLI 不带 ffmpeg 后增量约 50MB，满足 ≤100MB 门槛。
 - 无论哪种方案，必须实测**子进程捕获 stdout/stderr** 有效，不能复用当前 `--windowed` 的 stdout 不稳定路径。
 
 ---
@@ -443,10 +445,12 @@ tests/
 6. **写操作首期范围**：只开放 rename/organize，还是同时开放 dedupe/tag-write？建议先 rename/organize + undo，dedupe/tag-write 后续追加。
 7. **MCP 适配**：是否在 CLI 稳定后提供 MCP Server，供具体 AI 客户端直接工具调用？
 
+**拍板状态（2026-12-27）**：以上 7 项按 PRD §8 的默认建议执行（ROADMAP §4 Q4）。追加 Q8~Q11：CLI 不带 ffmpeg（BL-028 / PRD B-16）；`E_FFMPEG_MISSING` 退出码 13；`E_INTERRUPTED` 退出码 130；部分失败新增 `E_PARTIAL_FAILED` + 退出码 6（`scan` / `apply` 通用）。详见 [ROADMAP_v3.1.1-v3.2.0.md](ROADMAP_v3.1.1-v3.2.0.md) §4。
+
 ---
 
 ## 十四、下一步
 
-1. 审阅本计划书并拍板第十三节决策项。
+1. 审阅本计划书并拍板第十三节决策项。（**已完成**：§十三 7 项 + Q8~Q11 均已于 2026-12-27 拍板）
 2. 拆出 `docs/tasks/TASK_AI_CLI_实施.md`（或直接在本文件追加实施清单），按 Phase 0 → Phase 1 开工。
 3. Phase 0 首个交付：可运行的 `SonicCheckCLI.exe capabilities/version/doctor` + JSON envelope 契约测试；确认 stdout/stderr 和冻结打包行为后，再进入扫描命令。

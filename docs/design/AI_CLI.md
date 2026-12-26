@@ -84,16 +84,17 @@
 | 3 | 目录中没有音频 | （Phase 1）`E_NO_AUDIO` |
 | 4 | 全部分析失败 | （Phase 1）`E_ALL_FAILED` |
 | 5 | 传输校验不一致 | （Phase 1–2）`E_VERIFY_MISMATCH` |
+| 6 | 部分失败（计划新增，Phase 1 / 3） | （未实现）`E_PARTIAL_FAILED`：`scan` 部分文件分析失败 / `apply` 中途单条失败；`ok:false`、`data` 为 null，失败清单与 `batch_id` 在 `error.details` |
 | 10 | 计划不存在 / 过期 / 已取消 | （Phase 3）`E_PLAN_NOT_FOUND` / `E_PLAN_EXPIRED` / `E_PLAN_CANCELLED` |
 | 11 | 缺 `--confirm` / 确认不匹配 | （Phase 3）`E_CONFIRM_REQUIRED` / `E_CONFIRM_MISMATCH` |
 | 12 | 状态冲突 | （Phase 3）`E_STATE_CONFLICT` |
-| 13 | 路径 / 权限 / 环境缺失 | `E_PATH_NOT_FOUND`、`E_PATH_NOT_DIR`、`E_PATH_FORBIDDEN`、`E_PATH_UNREADABLE`、`E_PATH_NOT_WRITABLE`；（待定）`E_FFMPEG_MISSING` |
+| 13 | 路径 / 权限 / 环境缺失 | `E_PATH_NOT_FOUND`、`E_PATH_NOT_DIR`、`E_PATH_FORBIDDEN`、`E_PATH_UNREADABLE`、`E_PATH_NOT_WRITABLE`；`E_FFMPEG_MISSING`（退出码 13，2026-12-27 拍板） |
 | 14 | 曲库 / 状态库被占用（`retryable=true`） | （Phase 3）`E_LIB_LOCKED` |
 | 20 | 内部错误 | `E_INTERNAL`（未预期异常，traceback 只落 stderr） |
 | 21 | 可选 LLM 层不可用（`retryable=true`） | （Phase 2）`E_LLM_UNAVAILABLE` |
-| 130 | 被用户中断（`retryable=true`） | `E_INTERRUPTED` |
+| 130 | 被用户中断（`retryable=true`；2026-12-27 拍板） | `E_INTERRUPTED` |
 
-未在表里标注的「待定」项：`E_FFMPEG_MISSING` 的退出码（PRD EX-12）与 `E_INTERRUPTED` 的 130（PRD EX-15）仍是建议值。
+退出码口径已于 2026-12-27 拍板（PRD EX-12 / EX-15 / EX-16 / EX-20）：`E_FFMPEG_MISSING` = 13、`E_INTERRUPTED` = 130、部分失败新增 `E_PARTIAL_FAILED` = 6（**本期未实现**，随 Phase 1 / Phase 3 落地）。
 
 ### doctor 检查项
 
@@ -166,7 +167,7 @@ argv
 
 **已知遗留（不在本期修）**
 
-- `dist/SonicCheckCLI/` 产物 364MB（`_internal/resources/ffmpeg` 313.5MB + numpy 19.5MB + 运行时），超出 PRD B-02「初始门槛增量 ≤100MB」→ 登记 `BACKLOG.md` **BL-028**，Phase 4 打包前需拍板（CLI 是否复用 GUI 的 ffmpeg / 走 PATH）。
+- `dist/SonicCheckCLI/` 产物 364MB（`_internal/resources/ffmpeg` 313.5MB + numpy 19.5MB + 运行时），超出 PRD B-03「初始门槛增量 ≤100MB」→ 登记 `BACKLOG.md` **BL-028**，**2026-12-27 已拍板（Q8）：CLI 不带 ffmpeg**，改为定位同 zip 内 GUI 的 `_internal/resources/ffmpeg/` 或系统 PATH（`core/ffmpeg_locator.py` 追加兄弟目录候选 + spec 去掉 ffmpeg datas），Phase 1 落地；本期产物仍带 ffmpeg，未重打包。
 - `tests/test_theme_p2d.py` 在解释器退出阶段偶发 access violation（断言 22/22 全绿后崩溃，`run_all.py` 按退出码判失败）→ 登记 **BL-027**；与 CLI 无关（该套件不 import `cli/`，工作区无任何已跟踪文件改动）。
 
 ## 改动指引

@@ -6,7 +6,7 @@
 >
 > **v3.1.1 增量（2026-12-27，代码已落、未发版）**：BL-026 便携入口、BL-009 对比度已实现并过门禁（49/49 套件 + 动态巡检 60 入口），实施记录见 `docs/tasks/ROADMAP_v3.1.1-v3.2.0.md`；发版动作仍需另行批准。
 >
-> **v3.2.0 Phase 0 增量（2026-12-27，代码已落、未发版）**：协议骨架（`capabilities` / `version` / `doctor`）+ `cli_main.py` + `SonicCheckCLI.spec` + 两个新测试已落地，AC-P0-1~4 全过（协议 128/128、冻结 18/18、全量门禁 51/51）；as-built 见 `docs/design/AI_CLI.md`，实施记录见 `docs/tasks/TASK_AI_CLI_实施.md`。本轮新登记 **BL-027**（`test_theme_p2d.py` 退出阶段偶发崩溃）与 **BL-028**（CLI 冻结产物 364MB 超 PRD B-02 门槛）。
+> **v3.2.0 Phase 0 增量（2026-12-27，代码已落、未发版）**：协议骨架（`capabilities` / `version` / `doctor`）+ `cli_main.py` + `SonicCheckCLI.spec` + 两个新测试已落地，AC-P0-1~4 全过（协议 128/128、冻结 18/18、全量门禁 51/51）；as-built 见 `docs/design/AI_CLI.md`，实施记录见 `docs/tasks/TASK_AI_CLI_实施.md`。本轮新登记 **BL-027**（`test_theme_p2d.py` 退出阶段偶发崩溃）与 **BL-028**（CLI 冻结产物 364MB 超 PRD B-03 门槛）。本轮另拍板 Q8~Q11（CLI 不带 ffmpeg；退出码 `E_FFMPEG_MISSING`=13、`E_INTERRUPTED`=130、部分失败新增 `E_PARTIAL_FAILED`=6），见 `docs/tasks/ROADMAP_v3.1.1-v3.2.0.md` §4。
 
 ## 怎么用这本账
 
@@ -81,7 +81,7 @@
 | BL-024 | `docs/reviews/` 缺 v3.1.0 阶段性开发总结（只有 v3.0.0 的 md/html 与三份 ModernDark 审查记录），也缺 reviews 索引 | P2 | M | 候选 | `docs/reviews/` | 2026-12-27 目录盘点 |
 | BL-025 | 未入库文档 / 物料待决定是否提交：`docs/tasks/TASK_ModernDark界面改版.md`、`TASK_AI_CLI接口.md`、`PRD_v3.2.0_AI接入CLI.md`、`docs/design/UI_SHELL.md`、`VERDICT_STATES.md`、`docs/tasks/BACKLOG.md`、`docs/reviews/*v3.1*`、`docs/release/livepage-v3.1.0/`、`docs/design/prototypes/` | P2 | S | 待办（已拍板：入库，随 v3.1.1 提交） | `git status` 2026-12-27 | Q6 拍板：项目文档入库；`docs/skill/` 是用户自放，不入库；`dev/_*.txt` 临时日志不入库，加 `.gitignore` |
 | BL-027 | `tests/test_theme_p2d.py` 在解释器退出阶段偶发 access violation（0xC0000005）：断言 22/22 全绿后崩溃，`tests/run_all.py` 按退出码判失败，导致门禁偶发不绿 | P1 | S | 待办 | `tests/test_theme_p2d.py:191–199`（`win.close()` → `QSettings().clear()` → `sys.exit(main())`） | 2026-12-27 复现：单跑 8 次 1 次、3 次 1 次，全量门禁 2 次里 1 次；faulthandler 定位到模块末尾 line 199。**与 v3.2.0 Phase 0 无关**（该套件不 import `cli/`，`git status` 无任何已跟踪文件改动）。候选修法：退出前显式释放 Qt 对象 / `os._exit(code)`；或让 `run_all.py` 区分「断言全绿但退出码异常」。未擅自改 GUI 套件 |
-| BL-028 | `SonicCheckCLI` 冻结产物 364MB（`_internal/resources/ffmpeg` 313.5MB + numpy 19.5MB + 运行时），超出 PRD B-02「同一 zip 附 `SonicCheckCLI/` 子目录，初始门槛增量 ≤100MB」 | P1 | S | 待拍板 | `SonicCheckCLI.spec`（datas 带 `resources/ffmpeg`）；`PRD_v3.2.0_AI接入CLI.md` §2.1 B-02 | Phase 0 按计划书 §9.3 打了 ffmpeg（doctor 要能定位并试跑）。Phase 4 打包前二选一：① CLI 不带 ffmpeg，改为定位同 zip 内 `SonicCheck/resources/ffmpeg/` 或系统 PATH（doctor 会报 `missing` + hint）；② 接受增量并上调门槛。Phase 0 不阻塞（AC-P0-4 只验 stdout 可捕获） |
+| BL-028 | `SonicCheckCLI` 冻结产物 364MB（`_internal/resources/ffmpeg` 313.5MB + numpy 19.5MB + 运行时），超出 PRD B-03「同一 zip 附 `SonicCheckCLI/` 子目录，初始门槛增量 ≤100MB」 | P1 | S | 待办（已拍板：CLI 不带 ffmpeg） | `SonicCheckCLI.spec`（datas 带 `resources/ffmpeg`）；`PRD_v3.2.0_AI接入CLI.md` §2.1 B-03 / B-16 | **2026-12-27 拍板（Q8）：选 ① —— CLI 不带 ffmpeg**，改为定位同 zip 内 GUI 的 `_internal/resources/ffmpeg/`（`<CLI 目录>/../_internal/...` 与 `<CLI 目录>/../SonicCheck/_internal/...` 两条候选）或系统 PATH / 既有兜底目录；产物 364MB → 约 50MB，满足 PRD B-03 门槛；缺失时 `doctor` 报 `missing` + hint、`scan` 抛 `E_FFMPEG_MISSING`（退出码 13）。Phase 1 落地：`core/ffmpeg_locator.py` 追加兄弟目录候选（不改查找顺序，GUI 行为不变）+ `SonicCheckCLI.spec` 去掉 ffmpeg datas + 补测试 + 重跑 AC-P0-4。Phase 0 产物不重打包 |
 
 ## F. 已接受边界 / 明确不做（不排期，不要当待办）
 

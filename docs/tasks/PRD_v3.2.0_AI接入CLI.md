@@ -78,19 +78,20 @@
 | ---- | ---------------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------ |
 | B-01 | 版本归属：v3.2.0 独立里程碑还是 v3.1.x 小版本                       | 待拍板                            | **v3.2.0 独立里程碑**                                                                                             |
 | B-02 | 入口形态：独立 `SonicCheckCLI.exe` 还是 `SonicCheck.exe ai …` | 待拍板（倾向独立）                      | **独立 console 程序&#x20;**`SonicCheckCLI.exe`；旧 `SonicCheck.exe` 与旧参数原样保留                                       |
-| B-03 | 发布形态：两个 zip 还是同一 zip 附目录                             | 待拍板（A/B 两案）                    | **同一 zip 附&#x20;**`SonicCheckCLI/`**&#x20;子目录**（解压即用、发布资产不翻倍）。初始门槛：zip 增量 ≤ 100MB；超出或打包不稳则退回两个 zip（门槛可按实测调整） |
+| B-03 | 发布形态：两个 zip 还是同一 zip 附目录 | 待拍板（A/B 两案） | **同一 zip 附** `SonicCheckCLI/` **子目录**（解压即用、发布资产不翻倍）。初始门槛：zip 增量 ≤ 100MB；超出或打包不稳则退回两个 zip（门槛可按实测调整）；BL-028 已按 B-16 拍板（CLI 不带 ffmpeg，门槛不变） |
 | B-04 | 计划存储：文件式还是入库升 schema 7                               | 待拍板（倾向文件式）                     | **文件式** `<曲库>/.soniccheck/ai/plans/<plan_id>.json`（带 TTL 与指纹），不动 `SCHEMA_VERSION=6`                          |
 | B-05 | 建议层：首期只做规则还是同期接 LLM                                  | 待拍板（倾向规则先行）                    | **首期只做规则建议**（带 `rule_id / evidence / source`）；LLM 建议后置、默认关闭                                                  |
 | B-06 | 写操作首期范围：只 rename/organize 还是含 dedupe/tag-write       | 待拍板（倾向 rename/organize + undo） | **rename / organize + undo**；dedupe /tag-write 写命令后置                                                         |
 | B-07 | MCP 适配是否进 v3.2.0                                     | 待拍板                            | **不进**；CLI 稳定后再评估                                                                                            |
 | B-08 | 未扫描目录调用 `query / duplicates / report / advise` 的行为   | 未定义                            | **不隐式触发扫描**：返回空结果 + `warnings`（提示先 `scan`），退出码 0。若评审要更严格，可改独立错误码                                             |
-| B-09 | `scan` 中途取消（Ctrl+C）的语义                               | 未定义                            | 已完成条目照常落库；stdout 输出 `ok:false` + `error.code="E_INTERRUPTED"`；退出码建议 130（待定）；未完成行按「已取消」处理                     |
+| B-09 | `scan` 中途取消（Ctrl+C）的语义 | 未定义 | 已完成条目照常落库；stdout 输出 `ok:false` + `error.code="E_INTERRUPTED"`；退出码 **130**（2026-12-27 拍板，见 EX-15）；未完成行按「已取消」处理 |
 | B-10 | `apply` 执行中途单条失败的语义                                  | 只写了条件不满足时不得部分执行                | 前置校验失败 = 零写入；执行中途单条失败沿用现有 journal 批次如实记账、可撤销，**不承诺整体回滚**；返回 `fail` 列表与跳过原因                                   |
 | B-11 | 错误对象是否给「能不能重试」信号                                     | 未定义                            | 建议 `error` 增加 `retryable` 布尔（AI 据此决定重试 / 换参数 / 停手）                                                           |
 | B-12 | 输出语言                                                 | `message` 可本地化，AI 依据 `code`    | JSON 字段名固定英文，`message` 中文；AI 判断只看 `code` 与 `details`                                                         |
 | B-13 | 平台范围                                                 | 未写                             | 仅 **Windows 10/11 x64**（与 GUI 一致）；不承诺 Linux /macOS                                                           |
 | B-14 | 旧 CLI 兼容期限                                           | 只说保留                           | v3.x 内只增不删；移除须另起版本并在发布说明声明                                                                                   |
 | B-15 | 用户文档谁负责告诉 AI 怎么用                                     | Phase 4 提「发布文档」                | 列为 Phase 4 验收：README + `使用说明.txt` 补 AI CLI 用法、示例与退出码表                                                        |
+| B-16 | CLI 冻结产物是否自带 ffmpeg / ffprobe（BL-028） | 计划书 §9.3 原写「资源仍包含 `resources/ffmpeg/`」 | **CLI 不带 ffmpeg**（2026-12-27 拍板）：改为定位同 zip 内 GUI 的 `_internal/resources/ffmpeg/`（候选 `<CLI 目录>/../_internal/resources/ffmpeg/<exe>` 与 `<CLI 目录>/../SonicCheck/_internal/resources/ffmpeg/<exe>`）或系统 PATH / 既有兜底目录；产物 364MB → 约 50MB，满足 B-03 门槛。缺失时 `doctor` 报 `missing` + hint、`scan` 抛 `E_FFMPEG_MISSING`（退出码 13）；`使用说明.txt` 写明依赖 |
 
 ### 2.2 依赖（开工前必须先成立）
 
@@ -261,14 +262,15 @@ AI 助手（或用户）
 | EX-09 | 曲库被占用                   | 同一曲库正被 GUI / 另一 CLI 写入                         | `E_LIB_LOCKED`                                                                      | 14                 | 等待对方结束或换库；只读命令仍可执行          |
 | EX-10 | 内部错误                    | 未预期异常                                          | stdout 仍是 `ok:false` + `E_INTERNAL`；stderr 给诊断                                      | 20                 | 带 stderr 日志反馈；不要盲目重试        |
 | EX-11 | LLM 可选层不可用              | 启用 LLM 但其不可用                                   | `E_LLM_UNAVAILABLE`                                                                 | 21                 | 不影响只读命令，可关掉 LLM 重试          |
-| EX-12 | ffmpeg /ffprobe 缺失      | `doctor` 检查到不可用；`scan` 前置检查                    | `doctor` 明确报不可用；`scan` 结构化失败（建议 `E_FFMPEG_MISSING`）                                 | 待定（建议沿用环境类 13 或新增） | 安装 / 放回 `resources/ffmpeg/` |
+| EX-12 | ffmpeg / ffprobe 缺失 | `doctor` 检查到不可用；`scan` 前置检查 | `doctor` 明确报不可用（**不抛错误码**，只 `checks[].ok=false` + `healthy=false`）；`scan` 结构化失败 `E_FFMPEG_MISSING`（`retryable=false`，`details` 给 `expected_paths` + `hint`） | **13**（环境类，2026-12-27 拍板） | 安装 / 放回 `resources/ffmpeg/`；或与 GUI 同包解压（B-16） |
 | EX-13 | 曲库状态库损坏                 | 打开时发现损坏                                        | `doctor` 报告；只读命令触发既有损坏自愈（隔离重建 `.corrupt-<ts>`）并给 `warnings`（**待验证现有自愈在 CLI 路径的表现**） | 0（带 warning）       | 告知用户状态已重建、需重新扫描             |
 | EX-14 | 未扫描目录调用只读查询类命令          | `query / duplicates / report / advise` 指向未扫描目录 | 空结果 + `warnings`（按 B-08 默认）                                                         | 0                  | 先 `scan`                    |
-| EX-15 | `scan` 中途取消             | 用户 Ctrl+C                                      | 已完成条目落库；`ok:false` + `E_INTERRUPTED`（按 B-09 默认）                                     | 建议 130（待定）         | 重新 `scan` 复用缓存              |
-| EX-16 | `apply` 执行中途单条失败        | 前置校验通过后某条执行失败                                  | 返回 `fail` 列表与原因，batch 已入 journal（按 B-10 默认）                                         | 0 或部分失败码（待定）       | 看回执；需要时 `undo <batch_id>`   |
+| EX-15 | `scan` 中途取消 | 用户 Ctrl+C | 已完成条目落库；`ok:false` + `E_INTERRUPTED`（按 B-09 默认）；`retryable=true`，`details` 给 `completed / total`；stdout 仍是完整单个 JSON，`--out` 原子写（临时文件 + rename） | **130**（2026-12-27 拍板） | 重新 `scan` 复用缓存 |
+| EX-16 | `apply` 执行中途单条失败 | 前置校验通过后某条执行失败 | `ok:false` + `error.code="E_PARTIAL_FAILED"`；`data` 仍为 null（契约不变），fail 列表与 `batch_id` 放 `error.details`（`batch_id` / `total` / `applied` / `failed` / `failed_items`（前 N 条 + `truncated`）/ `undo_hint`）；`warnings` 给一句人话提示；batch 已入 journal（按 B-10 默认）；全部失败同样用 6（`applied=0`），不复用 4 | **6**（`E_PARTIAL_FAILED`，2026-12-27 拍板） | 看回执；需要时 `undo <batch_id>` |
 | EX-17 | 安全模式开启时 `apply`         | `settings/safe` 为开                             | 计划里 `safe_mode:true`；产物写安全输出目录，源文件零改动；返回中标注不可撤销条目                                   | 0                  | 正常完成，按提示处理产物                |
 | EX-18 | 路径含中文 / 空格 / 长路径        | 任意命令                                           | 正常工作                                                                                | 0                  | ——                          |
 | EX-19 | stdout 被污染 / 被吞         | 第三方库往 stdout 打印；冻结版输出异常                        | 契约测试拦住；`--out` 写文件兜底                                                                | ——                 | 契约测试不通过即阻断发布                |
+| EX-20 | `scan` 部分文件分析失败 | 目录里有音频，但只有部分文件分析失败（成功数 > 0） | `ok:false` + `E_PARTIAL_FAILED`；`data` 仍为 null，`error.details` 给 `summary{total,ok,failed}`、`verdict_counts`、`failed_items`（前 N 条 + `truncated`）与 `hint`；已完成条目已落库，可用 `query` / `report` 读结果 | **6**（2026-12-27 拍板，与 EX-16 同码） | 看 `failed_items` 原因（权限 / 坏文件）；修完重跑 `scan`，已成功条目复用缓存 |
 
 
 
@@ -288,7 +290,7 @@ AI 助手（或用户）
 | `meta.started_at`（ISO 8601 带时区）、`meta.duration_ms`                    | 每次调用耗时            | 判断是否超时 / 变慢              |
 | `warnings[]`                                                          | 非致命提示（如未扫描、状态库重建） | 决定是否继续                   |
 | `error.{code, message, details, retryable?}`                          | 结构化错误             | 依据 `code` 决定重试 / 改参 / 停手 |
-| 退出码枚举（0/2/3/4/5/10–14/20/21）                                          | 进程级结果             | 脚本与 AI 分流                |
+| 退出码枚举（0/2/3/4/5/6/10–14/20/21/130）                                          | 进程级结果             | 脚本与 AI 分流                |
 | `--format jsonl` 的 `started / progress / result` 事件                   | 长任务进度             | 进度展示与超时判断                |
 
 ### 7.2 验收型指标（自动化测试即采集，机器可验）
@@ -301,7 +303,7 @@ AI 助手（或用户）
 | 写门禁拦截率   | 缺 `--confirm` / 过期计划 / 文件变化 / 锁冲突 → 零写入且退出码为 11/10/12/14 | 新增测试（Phase 3）     | 100% 命中拦截             |
 | 六态同源一致率  | 同一测试库：CLI `scan` 的六态计数与 core / GUI 口径一致                  | 新增一致性测试           | 100% 一致               |
 | 旧 CLI 回归 | `--scan / --verify / --sentinel` 行为与退出码不变                | 既有测试 + 新增回归       | 通过                    |
-| 全量门禁     | `python tests/run_all.py`                                | 既有                | 48 套件 + 新增套件全绿，exit 0 |
+| 全量门禁     | `python tests/run_all.py`                                | 既有                | 全绿，exit 0（当前 51 套件） |
 | 冻结版捕获成功率 | `SonicCheckCLI.exe …` 经 `subprocess` 捕获到合法 JSON          | 新增冒烟（Phase 0 / 4） | 通过                    |
 
 ### 7.3 发布后的观察（定性，不设数字承诺）
@@ -340,6 +342,13 @@ AI 助手（或用户）
 
 ***
 
+**2026-12-27 追加拍板（Q8~Q11，详见 [ROADMAP_v3.1.1-v3.2.0.md](ROADMAP_v3.1.1-v3.2.0.md) §4）**
+
+- Q8：CLI 冻结产物**不带** ffmpeg / ffprobe（BL-028，见 §2.1 B-16）。
+- Q9：EX-12 `E_FFMPEG_MISSING` 退出码 = **13**。
+- Q10：EX-15 `E_INTERRUPTED` 退出码 = **130**。
+- Q11：部分失败新增 `E_PARTIAL_FAILED` + 退出码 **6**（EX-16 / EX-20）。
+
 ## 9. 验收标准（可执行）
 
 ### 9.1 全局门禁（每阶段收尾必跑）
@@ -347,7 +356,7 @@ AI 助手（或用户）
 
 
 ```
-python tests/run_all.py            # 现有 48 套件 + 新增套件全绿，exit 0
+python tests/run_all.py            # 全量门禁全绿，exit 0（当前 51 套件）
 python dev/audit_slots_dynamic.py  # 若改动 GUI 接线 / 六态封装必跑
 ```
 
@@ -389,7 +398,7 @@ python dev/audit_slots_dynamic.py  # 若改动 GUI 接线 / 六态封装必跑
 
 
 
-* EX-01 \~ EX-11 每条在 `tests/test_ai_cli_*` 至少一个断言：`error.code` + 退出码 +（涉及写操作时）零写入断言。
+* EX-01 \~ EX-20 每条在 `tests/test_ai_cli_*` 至少一个断言：`error.code` + 退出码 +（涉及写操作时）零写入断言。
 
 * 反向断言：成功路径不得返回非零退出码或 `ok:false`。
 
@@ -424,7 +433,7 @@ python dev/audit_slots_dynamic.py  # 若改动 GUI 接线 / 六态封装必跑
 | 事实          | v3.1.0 状态、版本号、48 套件；旧 CLI 参数与退出码；写操作已具备计划 / 确认 / 回执 / 撤销 / 安全模式                                                                        | README.md、main.py、docs/release/release\_notes\_v3.1.0.md、docs/design/RECEIPTS.md                                    |
 | 事实          | 六态 `verdict_for / kind_of` 在 `widgets/` 且依赖 PyQt6；无库级锁（仅 SQLite timeout=30 + WAL）；`settings/safe` 走 QSettings（便携 settings.ini/ 非便携注册表） | 代码核对：widgets/result\_style.py、widgets/result\_model.py、widgets/theme/palette.py、core/library\_db.py、main\_window.py |
 | 推断          | AI 助手通过 CLI 调用比 GUI 自动化更可靠、可审计；用户会接受「AI 只读 + 人确认写」的分工                                                                                  | 由计划书目标与产品定位推出，待真实使用验证                                                                                               |
-| 产品决定 / 默认建议 | §0 的建议、§2.1 的 B-01 \~ B-15、§8 的 7 项建议                                                                                                  | 本文档提出，评审可改                                                                                                          |
+| 产品决定 / 默认建议 | §0 的建议、§2.1 的 B-01 \~ B-16、§8 的 7 项建议与 Q8~Q11 追加拍板                                                                                                  | 本文档提出，评审可改                                                                                                          |
 | 待验证         | 冻结 console 程序 stdout 稳定性；无 Qt 读注册表；状态库损坏时 CLI 只读路径的表现；安全模式设置在 CLI 下的读取与写入表现                                                            | 分别在 Phase 0 / Phase 3 的验收中实证                                                                                        |
 
 ### 变更记录
@@ -434,3 +443,4 @@ python dev/audit_slots_dynamic.py  # 若改动 GUI 接线 / 六态封装必跑
 | 日期         | 版本   | 说明                                                                                                          |
 | ---------- | ---- | ----------------------------------------------------------------------------------------------------------- |
 | 2026-12-27 | v1.0 | 首版评审稿：基于 `docs/tasks/TASK_AI_CLI接口.md` 规划草案迭代，补未明确边界、依赖、用户故事、核心流程、异常状态、指标与可执行验收；并核对代码补了三处阻塞依赖（DEP-01/03/04） |
+| 2026-12-27 | v1.1 | 拍板回写：EX-12 退出码定 13、EX-15 定 130、EX-16 定 6（`E_PARTIAL_FAILED`，fail 列表放 `error.details`）；新增 EX-20（`scan` 部分失败，同用 6）与 B-16（CLI 不带 ffmpeg，定位同包 GUI 的 ffmpeg 或 PATH）；§7.1 退出码枚举补 6 / 130；修正门禁基线 48 → 51 |

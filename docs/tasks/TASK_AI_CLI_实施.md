@@ -72,7 +72,7 @@ Phase 0 的目标就是把这件事证伪，同时把「输出通道、envelope�
 - `--help` 也走 envelope（`command="help"`），不打印纯文本到 stdout。
 - `--format jsonl` 对本期非流式命令直接 `E_BAD_ARGS`（jsonl 只属 Phase 1 的 `scan`）。
 - `--out` 写完整 envelope 到文件，stdout 仍返回 envelope 并在 `meta.out` 给 `path` / `size` / `sha256`。
-- `E_FFMPEG_MISSING` 退出码暂按 13、`E_INTERRUPTED` 用 130（PRD EX-12 / EX-15 仍标「待定」）。
+- `E_FFMPEG_MISSING` 退出码 **13**、`E_INTERRUPTED` **130** —— 2026-12-27 已拍板定案（Q9 / Q10；此前 PRD EX-12 / EX-15 标「待定」）。Q11 新增的 `E_PARTIAL_FAILED` / 退出码 6 本期未实现。
 
 **实测数据**
 
@@ -91,7 +91,7 @@ Phase 0 的目标就是把这件事证伪，同时把「输出通道、envelope�
 **登记的新遗留**
 
 - **BL-027**：`test_theme_p2d.py` 退出阶段偶发 access violation，导致门禁偶发失败（P1 / S）。
-- **BL-028**：`SonicCheckCLI` 冻结产物 364MB，超出 PRD B-02「初始门槛增量 ≤100MB」；Phase 4 打包前需拍板「CLI 是否复用 GUI 的 ffmpeg / 走 PATH」（P1 / S）。
+- **BL-028**：`SonicCheckCLI` 冻结产物 364MB，超出 PRD B-03「初始门槛增量 ≤100MB」（P1 / S）。**2026-12-27 已拍板（Q8）：CLI 不带 ffmpeg，改为定位同 zip 内 GUI 的 `_internal/resources/ffmpeg/` 或系统 PATH**，Phase 1 落地。
 
 ## 风险与回退
 
@@ -100,7 +100,7 @@ Phase 0 的目标就是把这件事证伪，同时把「输出通道、envelope�
 | 冻结 console stdout 被吞（DEP-05） | Phase 1 无法开工 | 已用 AC-P0-4 实测证伪（18/18） | 若回归：`--out` 兜底或调整打包，先停在 Phase 0 |
 | doctor 意外写盘 | 违背「只读」承诺 | 快照断言 + `immutable=1` | 改回只读实现即可，无数据风险 |
 | 协议字段后续要改 | AI 侧适配成本 | 同大版本只增可选字段；破坏性变更升 `CLI_SCHEMA_VERSION` | 字段级回退 |
-| 产物体积超门槛 | 发布包变大 | 登记 BL-028，Phase 4 前拍板 | spec 去掉 `resources/ffmpeg` datas |
+| 产物体积超门槛 | 发布包变大 | 已拍板（Q8）：CLI 不带 ffmpeg，Phase 1 落地 | spec 去掉 `resources/ffmpeg` datas + `ffmpeg_locator` 追加兄弟目录候选 |
 
 **回退方式**：Phase 0 的代码全在新目录——删 `cli/`、`cli_main.py`、`SonicCheckCLI.spec`、`tests/test_ai_cli_protocol.py`、`tests/test_ai_cli_frozen.py`（以及 `dist/SonicCheckCLI/`、`build/SonicCheckCLI/`）即可，不影响现有 GUI 与旧 CLI。
 
@@ -116,4 +116,4 @@ Phase 0 的目标就是把这件事证伪，同时把「输出通道、envelope�
 
 ## 下一批
 
-**BL-001 / DEP-01：六态口径抽到 `core/` 的 Qt-free 单一实现**（与 BL-008 合并设计、实施分开）→ 完成后进入 Phase 1（`scan` / `query` / `report`）。详见 [ROADMAP_v3.1.1-v3.2.0.md](ROADMAP_v3.1.1-v3.2.0.md) §0.1 第 3 步与 §2.4。
+**BL-001 / DEP-01：六态口径抽到 `core/` 的 Qt-free 单一实现**（与 BL-008 合并设计、实施分开）→ 完成后进入 Phase 1（`scan` / `query` / `report`）。详见 [ROADMAP_v3.1.1-v3.2.0.md](ROADMAP_v3.1.1-v3.2.0.md) §0.1 第 3 步与 §2.4。Phase 1 开工时一并落地 Q8~Q11（ffmpeg 兄弟目录候选、`E_PARTIAL_FAILED` / 退出码 6）。

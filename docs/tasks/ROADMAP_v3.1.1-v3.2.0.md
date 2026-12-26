@@ -1,6 +1,6 @@
 # SonicCheck v3.1.1–v3.2.0 开发计划（下一阶段）
 
-> **状态**：计划稿 v0.3（2026-12-27）——Q1~Q7 已按推荐拍板；**v3.1.1 两项（BL-026 + BL-009）已本地提交（`f4e8c4d` 代码 / `0601f1a` 文档），未推送、发版待批准**；**v3.2.0 Phase 0（协议骨架）已完成：AC-P0-1~4 全过，协议套件 128/128、冻结套件 18/18、全量门禁 51/51**｜**基线**：v3.1.0 已发布（2026-12-24；`APP_VERSION=3.1.0`、`SCHEMA_VERSION=6`、`ENGINE_VERSION=1`；`tests/run_all.py` 48 个套件全绿）
+> **状态**：计划稿 v0.4（2026-12-27）——Q1~Q11 已按推荐拍板（Q8~Q11 为 Phase 0 遗留的打包与退出码口径）；**v3.1.1 两项（BL-026 + BL-009）已本地提交（`f4e8c4d` 代码 / `0601f1a` 文档），未推送、发版待批准**；**v3.2.0 Phase 0（协议骨架）已完成：AC-P0-1~4 全过，协议套件 128/128、冻结套件 18/18、全量门禁 51/51**｜**基线**：v3.1.0 已发布（2026-12-24；`APP_VERSION=3.1.0`、`SCHEMA_VERSION=6`、`ENGINE_VERSION=1`；`tests/run_all.py` 48 个套件全绿）
 > **配套文档**：[BACKLOG.md](BACKLOG.md)（需求池 BL-001~028）、[PRD_v3.2.0_AI接入CLI.md](PRD_v3.2.0_AI接入CLI.md)（评审稿 v1.0）、[TASK_AI_CLI接口.md](TASK_AI_CLI接口.md)（计划书；命令面、JSON 协议、代码架构、打包细节以它为准，本文不重复）、[TASK_AI_CLI_实施.md](TASK_AI_CLI_实施.md)（Phase 0 任务书与实施记录）、[AI_CLI.md](../design/AI_CLI.md)（CLI as-built）、[UI_SHELL.md](../design/UI_SHELL.md)、[VERDICT_STATES.md](../design/VERDICT_STATES.md)
 > **使用方式**：本文件只排顺序、范围、门禁与待拍板。每阶段开工前按 `docs/guide/DOCS_CONVENTION.md` 拆正式任务书（v3.1.1 → `TASK_v3.1.1_便携入口与对比度.md`；v3.2.0 → `TASK_AI_CLI_实施.md`）。所有代码与文档改动默认不提交、不推送；**发版动作需另行批准**。
 
@@ -178,7 +178,7 @@
 
 - `cli/` 包骨架：`__init__.py`、`__main__.py`、`app.py`、`args.py`、`protocol.py`、`errors.py`、`runtime.py`，以及 `commands/capabilities.py`、`commands/doctor.py`；`version` 命令同批实现（计划书 §9.1 的 `commands/` 清单里没有独立 `version.py`，落点在 `app.py` 或 `capabilities.py`，开工时定）。
 - `cli_main.py` 独立 console 入口。
-- `SonicCheckCLI.spec`：`console=True`、onedir、`excludes=['tests']`，资源仍带 `resources/ffmpeg/`（计划书 §9.3）。现 `SonicCheck.spec:29` 是 `console=False`，不要改它。
+- `SonicCheckCLI.spec`：`console=True`、onedir、`excludes=['tests']`，资源仍带 `resources/ffmpeg/`（计划书 §9.3；**Phase 0 按此实现，Q8 拍板后 Phase 1 起改为不带 ffmpeg**，见 §4 Q8 / PRD B-16）。现 `SonicCheck.spec:29` 是 `console=False`，不要改它。
 - `tests/test_ai_cli_protocol.py`：envelope 结构、退出码、stdout 无日志污染、`cli/` 的 import 审计（不 import PyQt6 / widgets / main_window / app_controllers）。
 
 **明确不做**：`scan` / `query` / `report`（Phase 1）；任何写操作；LLM；MCP。
@@ -195,15 +195,15 @@
 - 开工时定的落点：`version` 与 `capabilities` 同模块；`--help` / `--version` 走 envelope（守住「stdout 只有 JSON」）；`--format jsonl` 对非流式命令 `E_BAD_ARGS`；`--out` 写文件并在 `meta.out` 给 `path` / `size` / `sha256`；计划中命令 → `E_NOT_IMPLEMENTED`（退出码 2）并在 `capabilities.planned` 单列。
 - AC 结果：AC-P0-1 / AC-P0-2 / AC-P0-3 / **AC-P0-4** 全过；协议套件 128/128、冻结套件 18/18、全量门禁 51/51；`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 未变；`core/analyzer.py` 零改动。
 - 关键取舍：状态库用 sqlite3 `immutable=1`（**实测 `mode=ro` 会补建 `-shm`（32KB）与 `-wal`（0 字节）**，违反「doctor 不写盘」），并报 `wal_present` / `wal_bytes` / `shm_present` / `journal_present` / `stale_risk`；配置目录「不存在但父目录可写」记 `absent` 且 `ok=true`（doctor 不创建目录），避免新机器被判不健康。
-- 产物：`dist/SonicCheckCLI/SonicCheckCLI.exe`（4.7MB）+ `_internal/`，合计 **364.0MB**（ffmpeg / ffprobe 313.5MB + numpy 19.5MB + 运行时）→ 超出 PRD B-02「初始门槛增量 ≤100MB」，登记 **BL-028**，Phase 4 打包前拍板「CLI 是否复用 GUI 的 ffmpeg / 走 PATH」。
+- 产物：`dist/SonicCheckCLI/SonicCheckCLI.exe`（4.7MB）+ `_internal/`，合计 **364.0MB**（ffmpeg / ffprobe 313.5MB + numpy 19.5MB + 运行时）→ 超出 PRD B-03「初始门槛增量 ≤100MB」，登记 **BL-028**；**Q8 已拍板（2026-12-27）：CLI 不带 ffmpeg，改为定位同 zip 内 GUI 的 `_internal/resources/ffmpeg/` 或系统 PATH**，Phase 1 落地（`core/ffmpeg_locator.py` 追加兄弟目录候选 + spec 去掉 ffmpeg datas + 补测试），Phase 0 产物不重打包。
 - 遗留：`tests/test_theme_p2d.py` 解释器退出阶段偶发 access violation（断言 22/22 全绿后崩溃，`run_all.py` 按退出码判失败），与 Phase 0 无关（该套件不 import `cli/`，工作区无已跟踪文件改动），登记 **BL-027**，未擅自改 GUI 套件。
-- 仍未拍板：`E_FFMPEG_MISSING` 退出码（EX-12）、`E_INTERRUPTED`=130（EX-15）、EX-16 部分失败码。
+- 遗留口径**已拍板（Q8~Q11，2026-12-27）**：`E_FFMPEG_MISSING` 退出码 **13**（EX-12）、`E_INTERRUPTED` **130**（EX-15）、部分失败新增 `E_PARTIAL_FAILED` + 退出码 **6**（EX-16，PRD 另补 EX-20 覆盖 `scan` 部分失败）；`E_PARTIAL_FAILED` 本期未实现，随 Phase 1 / Phase 3 落地（`cli/errors.py` + 协议套件 + `capabilities`）。
 
 ### 2.4 Phase 1–4 概要
 
 | 阶段 | 范围 | 进入条件 | 退出条件 | 工期 | 关联 BL |
 |---|---|---|---|---|---|
-| Phase 1 | 只读 `scan` / `query` / `report`（JSON / JSONL / Markdown），旧 `--scan` 保持兼容 | AC-P0-4 通过 + BL-001 完成 | AC-P1-1 ~ AC-P1-5；与 core / GUI 六态一致 | 1–2 天 | BL-001、BL-008 |
+| Phase 1 | 只读 `scan` / `query` / `report`（JSON / JSONL / Markdown），旧 `--scan` 保持兼容 | AC-P0-4 通过 + BL-001 完成 + Q8~Q11 口径落地（ffmpeg 兄弟目录候选、`E_PARTIAL_FAILED` / 6） | AC-P1-1 ~ AC-P1-5；与 core / GUI 六态一致 | 1–2 天 | BL-001、BL-008 |
 | Phase 2 | `duplicates` / `receipts` / `advise`（纯规则，带 `rule_id` / `evidence` / `source`）+ `--redact-paths` | Phase 1 退出 | AC-P2-1 ~ AC-P2-3；无写操作 | 1–2 天 | — |
 | Phase 3 | `plan` / `plans` / `show-plan` / `apply --confirm` / `undo` / `cancel-plan`；计划文件、TTL、指纹校验、曲库写锁、安全模式、journal 接入 | DEP-02 抽取方案确认 + Phase 2 退出 | AC-P3-1 ~ AC-P3-7（含并发 exit 14、安全模式） | 2–4 天 | BL-002、BL-003、BL-004 |
 | Phase 4 | 冻结 `SonicCheckCLI.exe` 冒烟、发布文档、安装包说明（MCP 本期不做） | Phase 3 退出 | AC-P4-1 ~ AC-P4-2 | 1–2 天 | BL-007（后置） |
@@ -215,6 +215,7 @@
 3. 文档同步：`docs/design/` 补 as-built（CLI 相关设计书）、`docs/tasks/BACKLOG.md` 状态更新、`docs/handoff/INDEX.md` 版本与状态表。
 4. 每阶段独立提交、可回退；发版需另行批准。
 5. 已知偶发项：`tests/test_theme_p2d.py` 在解释器退出阶段偶发 access violation（**BL-027**），`run_all.py` 会按退出码判失败但断言全绿——遇到时先单跑确认，再决定是否修套件。
+6. 新增 / 变更错误码与退出码时，同步 `capabilities.error_codes` / `exit_codes`、协议套件与 `docs/design/AI_CLI.md`（Q9~Q11 已定案：`E_FFMPEG_MISSING`=13、`E_INTERRUPTED`=130、部分失败 `E_PARTIAL_FAILED`=6）。
 
 ---
 
@@ -229,9 +230,9 @@
 
 ---
 
-## 4. 待拍板事项（Q1~Q7 已于 2026-12-27 按推荐拍板）
+## 4. 待拍板事项（Q1~Q11 已于 2026-12-27 按推荐拍板）
 
-> 拍板结论：Q1 判定 BL-026 是漏了入口并补；Q2 入口放工作台健康卡；Q3 v3.1.1 单独发版（**打包 / 发布 / 推送仍需另行批准**）；Q4 v3.2.0 立项、PRD §0 四项按默认建议；Q5 BL-001 与 BL-008 合并设计、实施分开；Q6 本轮文档入库（排除 `docs/skill/` 与 `dev/_*.txt`，后者加 `.gitignore`）；Q7 internal 回写只本地提交、不推远端。
+> 拍板结论：Q1 判定 BL-026 是漏了入口并补；Q2 入口放工作台健康卡；Q3 v3.1.1 单独发版（**打包 / 发布 / 推送仍需另行批准**）；Q4 v3.2.0 立项、PRD §0 四项按默认建议；Q5 BL-001 与 BL-008 合并设计、实施分开；Q6 本轮文档入库（排除 `docs/skill/` 与 `dev/_*.txt`，后者加 `.gitignore`）；Q7 internal 回写只本地提交、不推远端；Q8 CLI 不带 ffmpeg（Phase 1 落地）；Q9 `E_FFMPEG_MISSING` 退出码 13；Q10 `E_INTERRUPTED` 退出码 130；Q11 部分失败新增 `E_PARTIAL_FAILED` + 退出码 6（`scan` / `apply` 通用）。
 
 | # | 问题 | 建议 | 不拍板的后果 |
 |---:|---|---|---|
@@ -242,8 +243,12 @@
 | Q5 | BL-001 与 BL-008 是否合并为一次抽取 | **合并设计、实施分开**：同一份口径契约 + 同一批测试；BL-001 必做（Phase 1 前置），BL-008 的模型字段 / 筛选 / 导出迁移按 Phase 1 时间盒决定是否同期，超范围就留 v3.2.x | 分开做要么抽两遍，要么中间态两套口径并存 |
 | Q6 | 本轮文档（PRD、计划书、BACKLOG、两份设计书、本计划）是否入库 | 入库（BL-025），`docs/skill/` 与 `dev/_*.txt` 排除 | 交接与阶段性总结时读不到，工作区越积越乱 |
 | Q7 | internal 分支 v3.1.0 记忆回写（BL-022）是否本轮做 | 与 Q6 一起做（切分支提交，不推远端） | 记忆文档停在 v3.0.0，下一个接手的人拿到过期状态 |
+| Q8 | CLI 冻结产物带不带 ffmpeg（BL-028） | **不带**：改为定位同 zip 内 GUI 的 `_internal/resources/ffmpeg/`（`<CLI 目录>/../_internal/...`、`<CLI 目录>/../SonicCheck/_internal/...`）或系统 PATH / 既有兜底目录；产物 364MB → 约 50MB，满足 B-03「增量 ≤100MB」。缺失时 `doctor` 报 `missing` + hint、`scan` 抛 `E_FFMPEG_MISSING`（13）；`使用说明.txt` 写明依赖 | Phase 4 打包才发现超门槛：要么临时上调门槛（发布包 186MB → 约 520MB，附件仍手工上传、镜像同步与下载成本上升），要么返工改 spec + 补测试；Phase 1 的 `scan` 还会在「ffmpeg 一定在包里」的错误假设上写 |
+| Q9 | EX-12 `E_FFMPEG_MISSING` 退出码 | **13**（环境类），不新增码；`retryable=false`，`details` 给 `expected_paths` + `hint`；`doctor` 不抛错误码（只 `checks[].ok=false` + `healthy=false`） | Phase 1 `scan` 在 13 与新码之间反复；`capabilities.error_codes` 已按 13 声明，越晚改越要动 `cli/errors.py` + 协议套件 + 设计书 |
+| Q10 | EX-15 `E_INTERRUPTED` 退出码 | **130**；`retryable=true`，`details` 给 `completed / total`；stdout 必须是完整单个 JSON，`--out` 原子写（临时文件 + rename） | Phase 1 扫描中断行为不定（可能抛栈、退出码 1），AI 分不清「取消」与「崩溃」 |
+| Q11 | EX-16 部分失败（及 PRD 缺的 `scan` 部分失败） | 新增 `E_PARTIAL_FAILED` + 退出码 **6**：`ok:false`、`data` 仍为 null，失败清单与 `batch_id` / 计数放 `error.details`（`batch_id` / `total` / `applied` / `failed` / `failed_items` + `truncated` / `undo_hint`），`warnings` 给一句人话；`scan` 部分失败同用 6（`details` 另给 `summary` 与 `verdict_counts`，已完成条目已落库可 `query`），全部失败仍用 4；`apply` 全部失败也用 6（`applied=0`），不复用 4 | Phase 3 写操作（最高风险面）结果语义不定；「部分写入成功」可能看起来像成功 |
 
-**推荐组合**：Q1~Q7 全部按上表建议执行；对应开工顺序就是 §0.1 的 1 → 2 → 3 → 4。若 Q3 选「不发版」，v3.1.1 的代码仍先提交到 main，只把发版动作并入 v3.2.0。
+**推荐组合**：Q1~Q11 全部按上表建议执行；对应开工顺序就是 §0.1 的 1 → 2 → 3 → 4。若 Q3 选「不发版」，v3.1.1 的代码仍先提交到 main，只把发版动作并入 v3.2.0。**Q8~Q11 的代码改动随 Phase 1 一起做**（Phase 0 已提交的产物不动、不重打包）。
 
 ---
 
@@ -254,3 +259,4 @@
 | 2026-12-27 | v0.1 | 首版：按 v3.1.0 代码核对排出 v3.1.1（BL-026 + BL-009）→ v3.2.0 Phase 0（DEP-05）→ BL-001 / DEP-01 → Phase 1–4；补便携入口方案与候选色值、可执行验收、发版清单与 7 项待拍板 |
 | 2026-12-27 | v0.2 | Q1~Q7 按推荐拍板；v3.1.1 两项落地：便携入口（放弃置灰锁定、`show_portable` 参数、兼容性护栏）+ 对比度（`TEXT_MUTED #8A8FA1`、新增 `BTN_PRIMARY_*` 六色、防回退门禁 §2b）；新套件 `tests/test_portable_entry_v311.py` 21/21，全量 49/49，动态巡检 60 入口通过；回写 §1.3.1 / §1.3.2 / §1.4 / §1.5（AC-6）与 §4 拍板结论。发版动作仍未执行 |
 | 2026-12-27 | v0.3 | v3.2.0 Phase 0 完成：`cli/` 协议骨架 + `capabilities` / `version` / `doctor` + `cli_main.py` + `SonicCheckCLI.spec` + `tests/test_ai_cli_protocol.py` / `tests/test_ai_cli_frozen.py`；AC-P0-1~4 全过（协议 128/128、冻结 18/18、全量 51/51）；状态库改 `immutable=1` 只读、配置目录 `absent` 语义；登记 BL-027（p2d 退出阶段偶发崩溃）与 BL-028（CLI 产物 364MB 超 B-02 门槛）；回写 §0.1 / §2.2 / §2.3 / §2.5；新增 `docs/design/AI_CLI.md` 与 `docs/tasks/TASK_AI_CLI_实施.md`。发版动作仍未执行 |
+| 2026-12-27 | v0.4 | Q8~Q11 拍板并回写文档：CLI 不带 ffmpeg（PRD 新增 B-16、计划书 §9.3 改写、BACKLOG BL-028 转「待办（已拍板）」）；EX-12 退出码 13、EX-15 退出码 130、部分失败新增 `E_PARTIAL_FAILED` + 退出码 6（PRD §6 EX-12/15/16 定案并补 EX-20 `scan` 部分失败、§7.1 枚举补 6 / 130、计划书 §6.3 补 6 / 130 并把「曲库被占用」从 12 归到 14）；`E_PARTIAL_FAILED` 与 ffmpeg 兄弟目录候选随 Phase 1 落地；回写 §2.3 / §2.4 / §2.5 / §4。发版动作仍未执行 |

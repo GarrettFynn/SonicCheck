@@ -90,7 +90,7 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | 代码改动 | **全部为新增文件，未改动任何已跟踪文件**：`cli/`（`__init__` / `__main__` / `app` / `args` / `protocol` / `errors` / `runtime` / `commands/capabilities.py` / `commands/doctor.py`）、`cli_main.py`、`SonicCheckCLI.spec` |
 | 测试 | 新增 `tests/test_ai_cli_protocol.py`（128/128：import 审计、envelope、错误码 / 退出码、通道隔离、doctor 只读）、`tests/test_ai_cli_frozen.py`（18/18，AC-P0-4）；全量 `python tests/run_all.py` 51/51 |
 | 验收 | AC-P0-1 `capabilities`、AC-P0-2 `version`、AC-P0-3 `doctor`（状态库目录快照前后一致）、**AC-P0-4 冻结 exe 从临时目录调用且 stdout 可完整解析** 全过；`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 未变；`core/analyzer.py` 零改动 |
-| 产物 | `dist/SonicCheckCLI/SonicCheckCLI.exe`（4.7MB）+ `_internal/`，合计 364.0MB（ffmpeg / ffprobe 313.5MB）→ 超 PRD B-02 门槛，登记 BL-028 |
+| 产物 | `dist/SonicCheckCLI/SonicCheckCLI.exe`（4.7MB）+ `_internal/`，合计 364.0MB（ffmpeg / ffprobe 313.5MB）→ 超 PRD B-03 门槛，登记 BL-028；Q8 已拍板：CLI 不带 ffmpeg（Phase 1 落地） |
 | 关键取舍 | 状态库 `immutable=1` 只读（实测 `mode=ro` 会补建 `-shm` / `-wal`，违反「不写盘」）；配置目录「不存在但父目录可写」记 `absent` 且 `ok=true`；`--format jsonl` 对非流式命令 `E_BAD_ARGS`；`--help` / `--version` 走 envelope；计划中命令 → `E_NOT_IMPLEMENTED`（退出码 2）并在 `capabilities.planned` 单列 |
 | 文档 | `../design/AI_CLI.md`（新增）、`../tasks/TASK_AI_CLI_实施.md`（新增）、`../tasks/ROADMAP_v3.1.1-v3.2.0.md`（v0.3）、`../tasks/BACKLOG.md`（BL-027 / BL-028）、`../guide/ONBOARDING.md`（51 套件、CLI 入口） |
 | 未做 | 未推送、未发版；`APP_VERSION` 仍是 `3.1.0`；Phase 1 未开工；BL-001 / DEP-01 六态 Qt-free 抽取未做；`E_FFMPEG_MISSING` 退出码（EX-12）、`E_INTERRUPTED`=130（EX-15）、EX-16 部分失败码仍未拍板 |
