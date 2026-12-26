@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>SonicCheck v3.1.0 · Modern Dark 界面改版</title>
+<style>
+:root{
+  --bg:#FBFBFC;--ink:#1D2430;--dim:#586273;--faint:#8A93A0;--line:#DCE0E6;--grid:#ECEFF3;
+  --accent:#3F58C8;--note:#9A6B1C;
+}
+:root[data-theme="dark"]{--lp-mark-left:#F2F3EE;
+  --bg:#14181E;--ink:#E4E8EE;--dim:#A0AAB8;--faint:#737D8B;--line:#2C333D;--grid:#20262E;
+  --accent:#93A7FF;--note:#E0B870;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--lp-mark-left:#F2F3EE;
+  --bg:#14181E;--ink:#E4E8EE;--dim:#A0AAB8;--faint:#737D8B;--line:#2C333D;--grid:#20262E;
+  --accent:#93A7FF;--note:#E0B870;
+}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg)}
+body{color:var(--ink);font:16px/1.75 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+.wrap{max-width:760px;margin:0 auto;padding:32px 16px 40px}
+p{margin:0 0 12px}
+h1{font-size:clamp(26px,6.4vw,34px);line-height:1.3;letter-spacing:-.01em;margin:0 0 20px;font-weight:700}
+h2{font-size:19px;line-height:1.4;margin:0 0 14px;font-weight:700}
+section{padding:32px 0 0;border-top:1px solid var(--line);margin-top:32px;scroll-margin-top:12px}
+header + section{border-top:0;padding-top:0;margin-top:40px}
+
+/* 页头三层：标志一行 · 标题 · 报告要素 */
+.org{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:36px;font-size:13px;color:var(--dim)}
+.brand{display:flex;align-items:center;gap:10px;color:var(--ink);font-weight:700;font-size:15px;letter-spacing:.02em}
+.brand svg{flex:none;width:28px;height:28px;color:var(--accent)}
+.docno{text-align:right;font-size:12px;line-height:1.5;color:var(--faint)}
+.lede{font-size:17px;line-height:1.75;color:var(--dim);margin:0 0 22px}
+.lede strong{color:var(--ink);font-weight:600}
+.facts{display:flex;flex-wrap:wrap;column-gap:32px;row-gap:10px;margin:0;font-size:14px}
+.facts dt{color:var(--faint);font-size:12px;line-height:1.4}
+.facts dd{margin:0}
+
+/* 全页「最大声」的三个数字 */
+.figs{display:grid;grid-template-columns:repeat(3,1fr);margin:20px 0 0}
+.fig{padding:0 16px;border-left:1px solid var(--line)}
+.fig:first-child{padding-left:0;border-left:0}
+.fig b{display:block;font-size:clamp(28px,7vw,40px);line-height:1.15;font-weight:700;color:var(--accent);letter-spacing:-.02em}
+.fig span{display:block;font-size:13px;color:var(--dim);line-height:1.5;margin-top:4px}
+
+/* 截图 */
+.shots{display:flex;flex-direction:column;gap:26px;margin:18px 0 0}
+.shot{margin:0}
+.shot img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:12px;background:#0F1115}
+.shot.small img{max-width:560px}
+.shot.mid img{max-width:680px}
+.shot figcaption{margin-top:8px;font-size:13px;line-height:1.6;color:var(--dim)}
+.shot figcaption b{color:var(--ink);font-weight:600}
+
+/* 改了什么 */
+.phases{list-style:none;margin:0;padding:0}
+.phases li{display:grid;grid-template-columns:40px 1fr;gap:12px;padding:14px 0;border-bottom:1px solid var(--grid)}
+.phases li:first-child{padding-top:0}
+.phases li:last-child{border-bottom:0;padding-bottom:0}
+.tag{display:flex;align-items:center;justify-content:center;height:24px;border-radius:6px;background:var(--accent);color:var(--bg);font-size:12px;font-weight:700;letter-spacing:.02em}
+.phases h3{margin:0 0 4px;font-size:15px;line-height:1.5;font-weight:700}
+.phases p{margin:0;font-size:14px;line-height:1.7;color:var(--dim)}
+
+/* 验收数据 */
+.metrics{list-style:none;margin:0;padding:0}
+.metrics li{display:grid;grid-template-columns:88px 1fr;gap:12px;padding:11px 0;border-bottom:1px solid var(--grid);font-size:14px;line-height:1.7}
+.metrics li:first-child{padding-top:0}
+.metrics li:last-child{border-bottom:0;padding-bottom:0}
+.metrics b{font-size:13px;color:var(--dim);font-weight:600}
+.metrics span{color:var(--ink)}
+
+/* 已知边界 / 文档 */
+.notes{margin:0;padding:0 0 0 18px;font-size:14px;line-height:1.75;color:var(--dim)}
+.notes li{margin:0 0 8px}
+.notes li:last-child{margin-bottom:0}
+.notes strong{color:var(--ink);font-weight:600}
+.links{list-style:none;margin:0;padding:0;font-size:14px;line-height:1.9}
+.links li{margin:0 0 4px}
+.links a{color:var(--accent);text-underline-offset:3px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:.92em;word-break:break-word}
+
+/* 页脚：平台标志与名称 + 一句场景 */
+footer{display:flex;align-items:center;gap:16px;margin-top:44px;padding-top:18px;border-top:1px solid var(--line);font-size:13px;color:var(--dim);line-height:1.6}
+.made{display:flex;align-items:center;gap:8px;flex:none}
+.made svg{width:24px;height:24px;display:block}
+.made b{font-size:14px;font-weight:600;color:var(--ink);letter-spacing:.04em}
+
+@media (max-width:600px){
+  .wrap{padding-top:20px}
+  .org{margin-bottom:28px}
+  .facts{display:grid;grid-template-columns:1fr 1fr;column-gap:16px}
+  .fig{padding:0 10px}
+  .metrics li{grid-template-columns:1fr;gap:2px}
+  footer{flex-direction:column;align-items:flex-start;gap:8px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="org">
+    <span class="brand">
+      <svg viewBox="0 0 28 28" fill="none" aria-hidden="true">
+        <path d="M3 14h3.2l1.6-5 2.4 10 1.8-7 1.7 4h2.6l1.4-2.4 1.2 2.4H25" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      声鉴 · 曲库管家 SonicCheck
+    </span>
+    <span class="docno">v3.1.0 · 2026-12-23<br>发布说明</span>
+  </div>
+  <h1>SonicCheck v3.1.0：Modern Dark 界面改版</h1>
+  <p class="lede">PyQt6 Widgets + QSS 换皮 + 单壳信息架构。这一版<strong>只改界面与交互</strong>——判定口径、扫描逻辑与状态库 schema 都不变。</p>
+  <dl class="facts">
+    <div><dt>版本</dt><dd>v3.1.0</dd></div>
+    <div><dt>主题</dt><dd>Modern Dark 界面改版</dd></div>
+    <div><dt>状态</dt><dd>待发布 · 三轮交叉审查已完成</dd></div>
+    <div><dt>平台</dt><dd>Windows 10/11 64 位</dd></div>
+  </dl>
+</header>
+
+<section id="overview" data-track-section="overview">
+  <h2>一眼看</h2>
+  <p>主题骨架、组件与列表、单壳导航、细节打磨和三轮交叉审查修复全部完成；本地全量测试、性能与打包冒烟通过。</p>
+  <div class="figs" role="img" aria-label="47 个测试套件全绿，21 项全局动作，2 万行排序 0.434 秒">
+    <div class="fig"><b>47</b><span>个测试套件全绿</span></div>
+    <div class="fig"><b>21</b><span>项全局动作统一登记</span></div>
+    <div class="fig"><b>0.434s</b><span>2 万行排序（较 P1 基线 -46.9%）</span></div>
+  </div>
+</section>
+
+<section id="shots" data-track-section="shots">
+  <h2>新版界面</h2>
+  <p>Modern Dark 单壳：左侧五项导航，扫描鉴定、总览和只读 Inspector 共用同一套 token。</p>
+  <div class="shots">
+    <figure class="shot">
+      <img src="images/scan-main.webp" width="1440" height="900" alt="SonicCheck v3.1.0 扫描鉴定主界面：结果表六态判定、底部统计卡、右侧只读 Inspector">
+      <figcaption><b>扫描鉴定</b> · 结果表 delegate 绘制判定徽章与标记，底部统计卡 + 只读 Inspector（详情 / 对比 / 结果）。</figcaption>
+    </figure>
+    <figure class="shot">
+      <img src="images/workbench-overview.webp" width="1440" height="900" alt="SonicCheck v3.1.0 总览工作台：左侧五项导航、曲库健康卡与当前曲库总览">
+      <figcaption><b>总览</b> · 左侧五项导航：扫描鉴定 / 总览 / 跨库查歌 / 跨库查重 / 整理记录；旧工作台嵌入为工作台页。</figcaption>
+    </figure>
+    <figure class="shot small">
+      <img src="images/command-palette.webp" width="560" height="544" alt="SonicCheck v3.1.0 Ctrl+K 命令面板">
+      <figcaption><b>Ctrl+K 命令面板</b> · 全局动作统一登记，可直接搜索并执行。</figcaption>
+    </figure>
+    <figure class="shot mid">
+      <img src="images/settings.webp" width="820" height="720" alt="SonicCheck v3.1.0 设置页：两列卡片网格">
+      <figcaption><b>设置页</b> · 改为可滚动的两列卡片网格，字段与 QSettings 键保持不变。</figcaption>
+    </figure>
+    <figure class="shot">
+      <img src="images/error-state.webp" width="1440" height="900" alt="SonicCheck v3.1.0 错误态：无法打开文件夹时提供重新选择文件夹按钮">
+      <figcaption><b>错误态</b> · 无法打开文件夹时，结果区给出「重新选择文件夹」入口。</figcaption>
+    </figure>
+    <figure class="shot">
+      <img src="images/toast-undo.webp" width="1440" height="900" alt="SonicCheck v3.1.0 Toast 撤销：扫描设置更新后出现撤销按钮">
+      <figcaption><b>Toast 可撤销</b> · 扫描设置更新后原地提示，可直接撤销。</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="whats-new" data-track-section="whats-new">
+  <h2>改了什么</h2>
+  <ol class="phases">
+    <li>
+      <span class="tag">P0</span>
+      <div>
+        <h3>主题骨架</h3>
+        <p>新增 <span class="mono">widgets/theme/tokens.py</span>（纯数据 token）与 <span class="mono">resources/theme/dark.qss.tpl</span>；清除 8 处内联 <span class="mono">setStyleSheet</span>，频谱视图改读 token；统一间距 / 圆角 / 字体，建立 MIT 许可的线性 SVG 图标体系。</p>
+      </div>
+    </li>
+    <li>
+      <span class="tag">P1</span>
+      <div>
+        <h3>组件与列表升级</h3>
+        <p>新增 <span class="mono">widgets/ui_kit/</span>：Card、Badge、IconButton、SegmentedControl、EmptyState、Toast、StatCard、ScoreBar、Sparkline 与 motion 动效工具；结果表用 delegate 绘制判定徽章，新增统计卡与只读 Inspector 面板。</p>
+      </div>
+    </li>
+    <li>
+      <span class="tag">P2</span>
+      <div>
+        <h3>单壳与导航</h3>
+        <p>固定宽 148 的 <span class="mono">nav_rail</span> 五项导航 + <span class="mono">QStackedWidget</span> 合壳；全局动作注册表与 <span class="mono">Ctrl+K</span> 命令面板；Inspector 只读详情 / 对比 / 结果，可预选当前行进入处置与 AI 建议复核；扫描设置收进左栏弹层与摘要。</p>
+      </div>
+    </li>
+    <li>
+      <span class="tag">P3</span>
+      <div>
+        <h3>打磨</h3>
+        <p>快捷键帮助（<span class="mono">Ctrl+/</span>）、<span class="mono">Ctrl+N</span> 新建扫描、<span class="mono">J / K</span> 选行与 <span class="mono">Enter</span> 看详情；Toast 支持撤销并避开状态栏 / 统计卡 / 日志；空、加载、错误三态覆盖层；设置页卡片重排。</p>
+      </div>
+    </li>
+    <li>
+      <span class="tag">修复</span>
+      <div>
+        <h3>三轮交叉审查修复</h3>
+        <p>文件夹名保底列宽与工具栏单排、六态判定口径统一、清点阶段取消与异常恢复、搜索无匹配不被过期错误态覆盖、Toast 定位与勾选图标资源路径等 P1–P3 问题全部闭合，并补齐回归测试。</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="verify" data-track-section="verify">
+  <h2>验收数据</h2>
+  <ul class="metrics">
+    <li><b>全量测试</b><span><span class="mono">tests/run_all.py</span> 47 个套件全绿、整体退出码 0；<span class="mono">test_theme_p3.py</span> 46/46，<span class="mono">test_theme_review_fixes.py</span> 52/52。</span></li>
+    <li><b>对比度</b><span>正文对卡片底 15.03:1，次要文字 7.11:1；语义色 ok 9.67:1 / warn 11.13:1 / bad 6.72:1。</span></li>
+    <li><b>列表性能</b><span>2 万行 5 轮中位：插入 0.86s（-38.1%）、回填 0.31s（-45.6%）、评分排序 0.434s（-46.9%）、搜索过滤 0.127s（-43.8%），均在 P1 基线 +15% 容差内。</span></li>
+    <li><b>截图走查</b><span>1440×900 与 1280×800 两档主界面；空 / 加载 / 错误三态、四种判定态、Toast、快捷键帮助页、设置页、扫描设置弹层与 Inspector 对比 / 结果。</span></li>
+    <li><b>打包冒烟</b><span><span class="mono">pyinstaller --noconfirm --clean SonicCheck.spec</span> 成功；冻结版 GUI 启动正常、Modern Dark 生效，<span class="mono">--scan</span> 合成音频退出码 0、CSV 正常产出。</span></li>
+  </ul>
+</section>
+
+<section id="known" data-track-section="known">
+  <h2>已知边界</h2>
+  <ul class="notes">
+    <li>本版只改 UI/UX：<span class="mono">core/analyzer.py</span> 零改动、<span class="mono">ENGINE_VERSION=1</span>；状态库 <span class="mono">SCHEMA_VERSION=6</span> 未变。</li>
+    <li>结果模型排序筛选与导出 CSV / 报告的「仅真无损 / 仅假无损」仍沿用二态 <span class="mono">is_fake</span> 契约；屏幕绘制、Inspector 详情与对比、汇总卡、扫描结束日志和自然语言查询明细已统一六态 <span class="mono">verdict_for</span>。</li>
+    <li><span class="mono">TEXT_MUTED</span> 对卡片底约 3.76:1；主按钮 13px 白字对 accent 渐变约 3.17–3.69:1，低于普通文字 4.5:1 标准，留待后续主题对比度体系统一打磨。</li>
+    <li>原生窗口真实鼠标键盘端到端点击、125% / 150% DPI 缩放、万级以上真实音频慢盘长压测、屏幕阅读器、超长路径与非管理员权限场景未纳入本次自动化验收，发布前需人工复验。</li>
+    <li>正式发版 zip（<span class="mono">SonicCheck_v3.1.0_win64.zip</span>）与 SHA256 待推送、打 tag 与 Release 批准后生成；当前仅完成本地临时目录打包冒烟。</li>
+  </ul>
+</section>
+
+<section id="docs" data-track-section="docs">
+  <h2>相关文档</h2>
+  <ul class="links">
+    <li>完整发布说明：<span class="mono">docs/release/release_notes_v3.1.0.md</span></li>
+    <li>验收记录：<span class="mono">docs/reviews/TASK_ModernDark_v3.1.0_轻量第三轮交叉验收.md</span>、<span class="mono">…复审与验证.md</span>、<span class="mono">…交叉审查与验证.md</span></li>
+    <li>GitHub 仓库：<a href="https://github.com/GarrettFynn/SonicCheck">github.com/GarrettFynn/SonicCheck</a></li>
+  </ul>
+</section>
+
+<footer>
+  <span class="made"><svg viewBox="0 0 32 32" aria-hidden="true"><g transform="rotate(-10 16 16)"><rect x="5.5" y="6.5" width="9" height="23" rx="3" fill="var(--lp-mark-left,#2F422F)"/><rect x="17.5" y="2.5" width="9" height="23" rx="3" fill="#A3BC89"/></g></svg><b>活页</b></span>
+  <span class="scene">SonicCheck v3.1.0 发布说明 · Modern Dark 界面改版</span>
+</footer>
+
+</div>
+</body>
+</html>

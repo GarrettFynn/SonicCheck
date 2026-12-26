@@ -1,0 +1,436 @@
+# SonicCheck v3.2.0 AI 接入 CLI 产品需求文档（PRD）
+
+> 状态：评审稿 v1.0（2026-12-27）｜建议版本：v3.2.0 独立里程碑
+> 上游计划书：
+>
+> [TASK_AI_CLI 接口.md](TASK_AI_CLI接口.md)
+>
+> （规划草案；命令面、JSON 协议、代码架构、打包等技术细节以它为准，本文不重复）
+> 一句话：给 SonicCheck 增加一套
+>
+> **机器优先、默认只读、计划与执行分离、可撤销**
+>
+> 的命令行接口 
+>
+> `SonicCheckCLI.exe`
+>
+> ，让 AI 助手能直接完成扫描、查询、报告、建议与受控写操作，不依赖 GUI 自动化。
+
+
+
+***
+
+## 0. 评审要拍板的事
+
+
+
+| # | 决定                | 建议                                                                                      | 不拍板的后果               |
+| - | ----------------- | --------------------------------------------------------------------------------------- | -------------------- |
+| ① | 是否立项、版本归属         | **批准，作为 v3.2.0 独立里程碑**（不做 v3.1.x 小版本）                                                   | 无排期，v3.2.0 主线空转      |
+| ② | 首发范围              | **只读闭环（Phase 0–2）+ 受控写操作：重命名 / 目录归整 + 撤销（Phase 3）**；dedupe /tag-write 写命令、LLM 建议、MCP 后置 | 范围蔓延，Phase 3 误写风险变大  |
+| ③ | 产品红线              | 认可「默认只读、写操作必须 plan → apply --confirm、全程可撤销、不提供删除命令」                                     | 安全约束进不了验收            |
+| ④ | 计划书 § 十三 的 7 项待拍板 | 按本文 §8 的默认建议执行（都是可逆决定）                                                                  | 开工前仍要逐项确认，卡住 Phase 0 |
+
+**按默认建议执行时的口径（评审不反对即生效）**：独立 console 程序 `SonicCheckCLI.exe`；同一个发布 zip 里附 `SonicCheckCLI/` 子目录；计划文件式存储、不动 `SCHEMA_VERSION=6`；建议层首期只做规则建议；写操作首期只开放 rename /organize + undo；MCP 不进 v3.2.0。
+
+**核对代码后新发现 3 个阻塞依赖（计划书没写，详见 §2.2）**：
+
+
+
+1. 六态口径 `verdict_for / kind_of` 目前在 `widgets/` 下并依赖 PyQt6，而 CLI 被禁止 import widgets → 开工前要先抽成 `core/` 层 Qt-free 单一实现；
+
+2. 计划书里的退出码 14「曲库被占用」没有现成实现 —— 代码里只有 SQLite `timeout=30` + WAL，**没有库级写锁或单实例锁** → 要列为 Phase 3 新实现项；
+
+3. 安全模式开关 `settings/safe` 存在 QSettings（非便携在注册表、便携在 `settings.ini`），CLI 不能用 PyQt6 → 需无 Qt 读取方式（或显式参数覆盖）。
+
+
+
+***
+
+## 1. 背景与现状（事实）
+
+
+
+| 事实                                                                                                                                                                                 | 来源                                                  |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| 当前正式版 **v3.1.0**（2026-12-24 发布）；`APP_VERSION=3.1.0`、`SCHEMA_VERSION=6`、`ENGINE_VERSION=1`                                                                                          | README.md、docs/handoff/INDEX.md                     |
+| GUI 已覆盖：真假无损鉴定、声纹去重、标签写回 / 目录归整 / 歌单、回执中心与撤销、多库工作台、AI 辅助 6 项（**只建议不执行**）                                                                                                           | README.md                                           |
+| 已有无头 CLI：`--scan`、`--export-manifest`、`--verify`、`--sentinel`（及 `--sentinel-dry-run`）；退出码 0 成功 / 2 参数错误 / 3 无音频 / 4 全部失败 / 5 校验不一致；`--threads 1..16`、`--seconds 5..120`（默认 8 / 30） | main.py                                             |
+| 写操作已有「计划 → 预览 → 确认 → 执行」、journal 账本、批次 / 条目级撤销与回执、安全模式                                                                                                                             | docs/design/RECEIPTS.md、STATE\_LIBRARY.md、README.md |
+| 曲库状态库为 `<曲库>/.soniccheck/library.db`；SQLite WAL + `timeout=30`；未检索到库级锁 / 单实例锁实现                                                                                                    | core/library\_db.py（代码核对）                           |
+| 旧 CLI 输出是给人看的中文文本，不是稳定 JSON；计划书记载既有实测：`SonicCheck.exe` 为 `--windowed`，子进程重定向 stdout 容易为空                                                                                           | 计划书 § 一                                             |
+
+**要解决的问题**：AI 助手（能读写文件、执行命令的代理）想替用户管理曲库时，没有可靠入口 ——GUI 点击自动化脆弱，人类可读文本不可解析。v3.0/v3.1 已经把 AI 能力做进 GUI（只建议不执行），但「AI 自己当操作者」这条路还断着。
+
+**判断**：本期不加新判定能力，而是把已有能力（扫描 / 查询 / 报告 / 查重 / 回执 / 重命名 / 归整）做成机器可调用的接口，**复用**既有的安全体系（计划、确认、回执、撤销、安全模式），不另起一套写逻辑。
+
+
+
+***
+
+## 2. 需求里未明确的边界与依赖
+
+### 2.1 未明确的边界（及默认建议）
+
+
+
+| 编号   | 未明确的事                                                | 计划书现状                          | 本文档默认建议（评审不反对即生效）                                                                                            |
+| ---- | ---------------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| B-01 | 版本归属：v3.2.0 独立里程碑还是 v3.1.x 小版本                       | 待拍板                            | **v3.2.0 独立里程碑**                                                                                             |
+| B-02 | 入口形态：独立 `SonicCheckCLI.exe` 还是 `SonicCheck.exe ai …` | 待拍板（倾向独立）                      | **独立 console 程序&#x20;**`SonicCheckCLI.exe`；旧 `SonicCheck.exe` 与旧参数原样保留                                       |
+| B-03 | 发布形态：两个 zip 还是同一 zip 附目录                             | 待拍板（A/B 两案）                    | **同一 zip 附&#x20;**`SonicCheckCLI/`**&#x20;子目录**（解压即用、发布资产不翻倍）。初始门槛：zip 增量 ≤ 100MB；超出或打包不稳则退回两个 zip（门槛可按实测调整） |
+| B-04 | 计划存储：文件式还是入库升 schema 7                               | 待拍板（倾向文件式）                     | **文件式** `<曲库>/.soniccheck/ai/plans/<plan_id>.json`（带 TTL 与指纹），不动 `SCHEMA_VERSION=6`                          |
+| B-05 | 建议层：首期只做规则还是同期接 LLM                                  | 待拍板（倾向规则先行）                    | **首期只做规则建议**（带 `rule_id / evidence / source`）；LLM 建议后置、默认关闭                                                  |
+| B-06 | 写操作首期范围：只 rename/organize 还是含 dedupe/tag-write       | 待拍板（倾向 rename/organize + undo） | **rename / organize + undo**；dedupe /tag-write 写命令后置                                                         |
+| B-07 | MCP 适配是否进 v3.2.0                                     | 待拍板                            | **不进**；CLI 稳定后再评估                                                                                            |
+| B-08 | 未扫描目录调用 `query / duplicates / report / advise` 的行为   | 未定义                            | **不隐式触发扫描**：返回空结果 + `warnings`（提示先 `scan`），退出码 0。若评审要更严格，可改独立错误码                                             |
+| B-09 | `scan` 中途取消（Ctrl+C）的语义                               | 未定义                            | 已完成条目照常落库；stdout 输出 `ok:false` + `error.code="E_INTERRUPTED"`；退出码建议 130（待定）；未完成行按「已取消」处理                     |
+| B-10 | `apply` 执行中途单条失败的语义                                  | 只写了条件不满足时不得部分执行                | 前置校验失败 = 零写入；执行中途单条失败沿用现有 journal 批次如实记账、可撤销，**不承诺整体回滚**；返回 `fail` 列表与跳过原因                                   |
+| B-11 | 错误对象是否给「能不能重试」信号                                     | 未定义                            | 建议 `error` 增加 `retryable` 布尔（AI 据此决定重试 / 换参数 / 停手）                                                           |
+| B-12 | 输出语言                                                 | `message` 可本地化，AI 依据 `code`    | JSON 字段名固定英文，`message` 中文；AI 判断只看 `code` 与 `details`                                                         |
+| B-13 | 平台范围                                                 | 未写                             | 仅 **Windows 10/11 x64**（与 GUI 一致）；不承诺 Linux /macOS                                                           |
+| B-14 | 旧 CLI 兼容期限                                           | 只说保留                           | v3.x 内只增不删；移除须另起版本并在发布说明声明                                                                                   |
+| B-15 | 用户文档谁负责告诉 AI 怎么用                                     | Phase 4 提「发布文档」                | 列为 Phase 4 验收：README + `使用说明.txt` 补 AI CLI 用法、示例与退出码表                                                        |
+
+### 2.2 依赖（开工前必须先成立）
+
+
+
+| 编号     | 依赖                        | 现状（代码 / 文档核对）                                                                                                                                                        | 用到哪一步                                        | 解锁条件                                                                                           |
+| ------ | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| DEP-01 | **六态 Qt-free 单一实现**       | `verdict_for` 在 `widgets/result_style.py`，`kind_of / StatusKind` 在 `widgets/result_model.py`；两文件均 import PyQt6 / 依赖 `widgets.theme`（`theme/palette.py` import PyQt6） | Phase 1 `scan / query / report` 的六态字段与「同源」验收 | 把六态分类抽到 `core/` 层单一实现，GUI `verdict_for` 改为薄封装；现有六态断言（`tests/test_theme_review_fixes.py` 等）保持通过 |
+| DEP-02 | **Qt-free 写操作服务层**        | `core/` 已有 `renamer / tag_writer / organizer / journal / receipts` 等底层；但写操作编排、安全模式分支与预览确认主要在 `app_controllers.py`（FileOpsController）                                 | Phase 3 `plan / apply / undo`                | 先核对哪些编排可直接调用、哪些要抽服务；GUI 与 CLI 共用同一服务，不复制写逻辑                                                    |
+| DEP-03 | **曲库写锁（新实现）**             | 代码核对：无库级锁 / 单实例锁；`core/library_db.py` 仅 `sqlite3.connect(timeout=30)` + WAL                                                                                          | Phase 3 `apply / undo` 并发保护、退出码 14           | Phase 3 新增锁文件实现 + 并发测试（AC-P3-6）                                                                |
+| DEP-04 | **无 Qt 读取安全模式 / 便携设置**    | `main_window._initial_settings`：便携读 `<曲库>/.soniccheck/config/settings.ini`（QSettings IniFormat），非便携 `QSettings()`（注册表）；键为 `settings/safe`                            | Phase 3 安全模式遵循                               | 给出无 Qt 读取方式（INI /winreg），或加 `--safe-mode` 显式覆盖并在输出中声明；先实测注册表读取                                 |
+| DEP-05 | 冻结 console 程序的 stdout 实测  | 计划书 § 四：现 `SonicCheck.exe` 为 `--windowed`，子进程捕获 stdout 易为空                                                                                                           | Phase 0 验收                                   | `SonicCheckCLI.spec`（console=True、onedir）+ `subprocess.run(capture_output=True)` 实测通过          |
+| DEP-06 | 门禁基线                      | v3.1.0 全量 `tests/run_all.py` 48 个套件全绿；`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 冻结；`python dev/audit_slots_dynamic.py` 动态巡检                                              | 每个阶段                                         | 不新增失败；新增测试进 `tests/run_all.py`；改动 GUI 接线必须跑动态巡检                                                |
+| DEP-07 | scanner 已排除 `.soniccheck` | 事实（ONBOARDING：scanner 排除 `_待清除` / `_安全输出` / `.soniccheck`）                                                                                                           | 计划文件落 `.soniccheck/ai/plans/` 不被当音频枚举        | 无需动作，验收时顺带断言                                                                                   |
+
+
+
+***
+
+## 3. 用户、场景与非目标
+
+### 3.1 角色
+
+
+
+| 角色                | 是谁                                                      | 在本功能里要什么                    | 要保护什么                   |
+| ----------------- | ------------------------------------------------------- | --------------------------- | ----------------------- |
+| **主用户：AI 助手（代理）** | 代用户操作本地曲库的自动化代理                                         | 稳定结构化 JSON、明确退出码、能判断成败与是否重试 | ——                      |
+| 委托人               | 会用 AI 助手的高级用户（SonicCheck 既有用户画像：Windows、本地曲库千～万级、在意假无损） | 让 AI 替自己跑扫描、出报告、做可撤销的整理     | 曲库文件与标签；对「AI 改了我的文件」零容忍 |
+| 相邻对象              | ① 曲库音频原件与标签 ② 同一曲库上开着的 GUI 会话 ③ 既有脚本用户（旧 CLI 参数）        | 不被本功能破坏                     | 三者的现状都默认保留，不因新 CLI 改变行为 |
+| 非目标用户             | 只点 GUI 的用户                                              | ——（GUI 不动，继续可用）             | ——                      |
+
+### 3.2 非目标（本期不做 + 何时重新考虑）
+
+
+
+| 不做                                | 为什么                              | 何时重新考虑          |
+| --------------------------------- | -------------------------------- | --------------- |
+| GUI 点击自动化                         | 脆弱、不可审计                          | 不做（架构路线）        |
+| 改判定算法 / `core/analyzer.py` / 六态定义 | 口径冻结（DEC-001），`ENGINE_VERSION=1` | 另立引擎版本里程碑       |
+| 文件删除命令                            | 文件安全红线：删除一律走隔离区、人工确认             | 不做              |
+| 跳过确认的写操作                          | 误改用户文件不可逆                        | 不做              |
+| 云同步 / 多用户 / 账号 / 遥测               | 纯本地工具定位与隐私边界                     | 不做              |
+| 强制依赖 LLM                          | 要离线可用、不产生预算与隐私问题                 | 用户明确要求且单独评审     |
+| 把整个 GUI 工作台搬进 CLI                 | 范围失控                             | 只读查询稳定后按需追加     |
+| MCP 适配层                           | 先把 CLI 契约做稳                      | CLI 稳定后评估（B-07） |
+
+
+
+***
+
+## 4. 用户故事
+
+> 优先级：P0 = v3.2.0 必须有；P1 = v3.2.0 应当有；P2 = 后置。
+
+
+
+| 编号    | 用户故事                                                                      | 优先级 | 对应命令                                                              | 阶段      |
+| ----- | ------------------------------------------------------------------------- | --- | ----------------------------------------------------------------- | ------- |
+| US-01 | 作为 AI 助手，我想在调用前查到版本、可用命令与参数范围，以便按 schema 正确构造调用                           | P0  | `capabilities`、`version`                                          | Phase 0 |
+| US-02 | 作为 AI 助手，我想在正式调用前确认 ffmpeg/ffprobe、状态库、权限与磁盘可用，以便环境不满足时能给出明确原因            | P0  | `doctor --dir`                                                    | Phase 0 |
+| US-03 | 作为 AI 助手，我想对一个曲库目录扫描并拿到六态计数 + 逐行结果（JSON 或 JSONL 事件流），不打开窗口；结果与 GUI / 核心一致 | P0  | `scan`                                                            | Phase 1 |
+| US-04 | 作为 AI 助手，我想按六态 / 评分 / 标记 / 关键词筛选、排序、分页查询已扫描结果                             | P0  | `query`                                                           | Phase 1 |
+| US-05 | 作为 AI 助手，我想生成确定性报告（JSON / Markdown，可选 HTML）供阅读或存档                         | P0  | `report`                                                          | Phase 1 |
+| US-06 | 作为 AI 助手，我想只读查看重复组与证据，不移动任何文件                                             | P1  | `duplicates`                                                      | Phase 2 |
+| US-07 | 作为 AI 助手，我想查看历史批次回执，判断某批次能不能撤销                                            | P1  | `receipts`                                                        | Phase 2 |
+| US-08 | 作为 AI 助手，我想拿到带证据的规则建议（先处理哪些），建议不改变判定、不碰文件                                 | P1  | `advise`                                                          | Phase 2 |
+| US-09 | 作为 AI 助手，我想为改名 / 目录归整生成计划（`plan_id`、影响文件清单、前后值、风险），这一步不碰业务文件              | P1  | `plan rename` / `plan organize`、`plans`、`show-plan`、`cancel-plan` | Phase 3 |
+| US-10 | 作为 AI 助手，我想带 `--confirm` 执行计划，拿到 `batch_id`、变更数、回执位置与撤销命令                 | P1  | `apply --confirm`                                                 | Phase 3 |
+| US-11 | 作为 AI 助手（或委托人），我想对已执行批次执行撤销；冲突项被跳过并说明原因，不静默                               | P1  | `undo`                                                            | Phase 3 |
+| US-12 | 作为既有脚本用户，我要 `--scan` / `--verify` / `--sentinel` 等旧参数的行为与退出码不变            | P0  | 旧参数                                                               | 全程      |
+| US-13 | 作为委托人（横切），我要确认：只读命令不改任何文件、缺 `--confirm` 零写入、计划过期或文件变化时拒绝执行                | P0  | 全部                                                                | 全程      |
+
+
+
+***
+
+## 5. 核心流程
+
+
+
+```
+AI 助手（或用户）
+   │  1) capabilities / version / doctor ── 先看能做什么、环境行不行
+   ▼
+[只读]  scan → query / report / duplicates / receipts / advise      ← 不改任何文件
+   │
+   │  2) plan rename|organize ──► plan_id（不写业务文件）
+   │                                  │ 过期 / 取消 / 文件变化 → 拒绝（退出码 10 / 12）
+   ▼                                  ▼
+3) apply <plan_id> --confirm ──► 校验全部通过 → 执行 + journal 批次
+   │  缺 --confirm → 11（零写入）        → 返回 batch_id + 回执 + 撤销命令
+   │  库被占用 → 14
+   ▼
+4) undo <batch_id> ──► 恢复成功 / 冲突跳过并说明
+```
+
+### F-1 只读闭环（AI 日常主路径）
+
+
+
+| 步骤 | 动作                                                 | 输入                                                                                        | 系统行为                                       | 用户（AI）可见结果                                                  |
+| -- | -------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------ | ----------------------------------------------------------- |
+| 1  | `capabilities`、`version`                           | 无                                                                                         | 返回命令、参数范围、输出 schema 版本与四个版本号               | 一个 JSON envelope                                            |
+| 2  | `doctor --dir <曲库>`（可选）                            | 曲库路径                                                                                      | 检查 ffmpeg/ffprobe、状态库、权限、磁盘、锁状态；**不写业务数据** | 各项可用性结论                                                     |
+| 3  | `scan <曲库>`                                        | 曲库路径 + `--threads` / `--seconds` / `--fresh` / `--format json\|jsonl` / `--out`           | 复用缓存与 GUI 同源扫描；写缓存到状态库（非业务文件）              | `verdict_counts` + `rows`；jsonl 时逐行事件、末行 `result` 或 `error` |
+| 4  | `query <曲库> …`                                     | `--verdict` `--min-score` `--max-score` `--mark` `--search` `--sort` `--limit` `--offset` | 只读查已扫描结果                                   | 过滤后的行 + 分页信息                                                |
+| 5  | `report <曲库> --format json\|md\|html --out <path>` | 曲库路径                                                                                      | 生成确定性报告                                    | 报告文件绝对路径 + 大小                                               |
+| 6  | `advise` / `duplicates`（可选）                        | 曲库路径                                                                                      | 规则建议 / 重复组证据，只读                            | `advisory[]` / 重复组列表                                        |
+
+**不变量**：F-1 全程不改用户音频文件、标签与目录结构。
+
+### F-2 受控写操作闭环（核心，AI 不得跳过任何一步）
+
+
+
+| 步骤 | 动作                                                           | 系统行为                                                                                  | 用户（AI）可见结果                                               |
+| -- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| 1  | `plan rename\|organize <曲库> …`                               | 生成 `plan_id`、影响文件清单、每个文件前后值、风险项、`safe_mode` 状态、文件指纹（mtime + size，必要时 hash）；**不写业务文件** | 计划摘要 JSON + `plan_id`                                    |
+| 2  | （AI 或人审阅）`show-plan <plan_id>`；不同意 → `cancel-plan <plan_id>` | 只读展示 / 删除计划记录（不碰业务文件）                                                                 | 影响清单 / 取消结果                                              |
+| 3  | `apply <plan_id> --confirm`                                  | 校验四件事：计划存在未过期、`--confirm` 已传且匹配、所有目标文件指纹未变、无冲突锁。全部通过 → 执行 → 写 journal 批次              | 成功：`batch_id`、变更数、回执位置、撤销命令；失败：`error.code` + 退出码（详见 §6） |
+| 4  | `undo <batch_id>`（需要时）                                       | 复用 `core/receipts.py` 的撤销校验与执行                                                        | `ok` / `fail` / `skipped` 数量与原因                          |
+
+**硬规则**：任一前置校验不满足 → 返回 10 / 11 / 12 / 14 且**零写入**；不提供隐式执行，不接受「只传 plan\_id 不带 `--confirm`」。
+
+### F-3 计划生命周期
+
+`created` → `applied`（成功）/ `expired`（超 TTL）/ `cancelled`（cancel-plan）/ `conflict`（apply 时指纹不一致被拒，计划作废需重新 `plan`）。
+
+
+
+* 冲突后的计划不得复用（避免 AI 对已变化文件重复 apply）。
+
+* 计划文件落在 `<曲库>/.soniccheck/ai/plans/`，不进入音频枚举（DEP-07）。
+
+### F-4 撤销流程
+
+`receipts <曲库>` 查到 `batch_id` → `undo <batch_id>` → 逐条校验当前状态：可撤销的执行、不可撤销 / 已冲突的跳过并给原因 → 返回统计。
+
+
+
+* 安全模式批次里「复制」类条目按既有记账为不可撤销（`reversible=0`），在 `apply` 返回与 `receipts` 中如实标注，不假装能撤销。
+
+### F-5 旧入口兼容（保持不变）
+
+`SonicCheck.exe --scan <dir> --out report.csv|html [--threads N] [--seconds N] [--fresh]`、`--export-manifest`、`--verify`、`--sentinel` 的行为与退出码 0/2/3/4/5 不变；新 AI 命令只走 `SonicCheckCLI.exe`。
+
+
+
+***
+
+## 6. 异常状态
+
+**总则**：不允许「退出码 0 但结果为空 / 异常」；错误统一走 envelope（`ok:false` + `error.code / message / details`，建议 + `retryable`）；stdout 只能有 JSON（日志走 stderr 或 `--log-file`）。
+
+
+
+| 编号    | 场景                      | 触发条件                                           | 用户（AI）看到什么                                                                          | 退出码                | 恢复路径                        |
+| ----- | ----------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------ | --------------------------- |
+| EX-01 | 参数错误                    | 缺必填、数值越界、未知子命令                                 | `ok:false`，`E_BAD_ARGS` + `details` 指到参数                                            | 2                  | 按 `capabilities` 修正参数       |
+| EX-02 | 目录中没有音频                 | `scan` 目标目录无支持音频                               | `E_NO_AUDIO`                                                                        | 3                  | 核对路径                        |
+| EX-03 | 全部分析失败                  | 所有文件分析失败                                       | `E_ALL_FAILED` + 失败数                                                                | 4                  | 跑 `doctor` 查 ffmpeg / 权限    |
+| EX-04 | 传输校验不一致                 | `verify` 发现差异                                  | 结构化差异列表                                                                             | 5                  | 重传或重新导出清单                   |
+| EX-05 | 计划不存在 / 已过期 / 已取消       | `apply` / `show-plan` / `undo` 引用了无效 `plan_id` | `E_PLAN_NOT_FOUND` / `E_PLAN_EXPIRED` / `E_PLAN_CANCELLED`                          | 10                 | 重新 `plan`                   |
+| EX-06 | 写操作缺 `--confirm` 或确认不匹配 | 写操作未传 `--confirm`                              | `E_CONFIRM_REQUIRED` / `E_CONFIRM_MISMATCH`                                         | 11                 | 补 `--confirm`（零写入）          |
+| EX-07 | 状态冲突                    | 计划生成后目标文件变化 / 计划失效 / 曲库状态冲突                    | `E_STATE_CONFLICT` + 变化文件清单                                                         | 12                 | 零写入；重新 `plan`               |
+| EX-08 | 路径 / 权限错误               | 目录不存在、不可写、`..` 逃逸                              | `E_PATH_*`                                                                          | 13                 | 修正路径；不重试同一参数                |
+| EX-09 | 曲库被占用                   | 同一曲库正被 GUI / 另一 CLI 写入                         | `E_LIB_LOCKED`                                                                      | 14                 | 等待对方结束或换库；只读命令仍可执行          |
+| EX-10 | 内部错误                    | 未预期异常                                          | stdout 仍是 `ok:false` + `E_INTERNAL`；stderr 给诊断                                      | 20                 | 带 stderr 日志反馈；不要盲目重试        |
+| EX-11 | LLM 可选层不可用              | 启用 LLM 但其不可用                                   | `E_LLM_UNAVAILABLE`                                                                 | 21                 | 不影响只读命令，可关掉 LLM 重试          |
+| EX-12 | ffmpeg /ffprobe 缺失      | `doctor` 检查到不可用；`scan` 前置检查                    | `doctor` 明确报不可用；`scan` 结构化失败（建议 `E_FFMPEG_MISSING`）                                 | 待定（建议沿用环境类 13 或新增） | 安装 / 放回 `resources/ffmpeg/` |
+| EX-13 | 曲库状态库损坏                 | 打开时发现损坏                                        | `doctor` 报告；只读命令触发既有损坏自愈（隔离重建 `.corrupt-<ts>`）并给 `warnings`（**待验证现有自愈在 CLI 路径的表现**） | 0（带 warning）       | 告知用户状态已重建、需重新扫描             |
+| EX-14 | 未扫描目录调用只读查询类命令          | `query / duplicates / report / advise` 指向未扫描目录 | 空结果 + `warnings`（按 B-08 默认）                                                         | 0                  | 先 `scan`                    |
+| EX-15 | `scan` 中途取消             | 用户 Ctrl+C                                      | 已完成条目落库；`ok:false` + `E_INTERRUPTED`（按 B-09 默认）                                     | 建议 130（待定）         | 重新 `scan` 复用缓存              |
+| EX-16 | `apply` 执行中途单条失败        | 前置校验通过后某条执行失败                                  | 返回 `fail` 列表与原因，batch 已入 journal（按 B-10 默认）                                         | 0 或部分失败码（待定）       | 看回执；需要时 `undo <batch_id>`   |
+| EX-17 | 安全模式开启时 `apply`         | `settings/safe` 为开                             | 计划里 `safe_mode:true`；产物写安全输出目录，源文件零改动；返回中标注不可撤销条目                                   | 0                  | 正常完成，按提示处理产物                |
+| EX-18 | 路径含中文 / 空格 / 长路径        | 任意命令                                           | 正常工作                                                                                | 0                  | ——                          |
+| EX-19 | stdout 被污染 / 被吞         | 第三方库往 stdout 打印；冻结版输出异常                        | 契约测试拦住；`--out` 写文件兜底                                                                | ——                 | 契约测试不通过即阻断发布                |
+
+
+
+***
+
+## 7. 埋点指标与观测
+
+**结论先行：本期不新增云端埋点，也不做任何上报。** SonicCheck 是纯本地离线工具，没有账号与遥测服务，隐私边界是产品红线（不输出凭据、不输出 API Key）；给本地 CLI 加「埋点」既没有承载，也没必要。本期用两类替代：
+
+### 7.1 随命令输出自带的可观测字段（零新增成本）
+
+
+
+| 字段                                                                    | 含义                | AI / 用户拿它做什么             |
+| --------------------------------------------------------------------- | ----------------- | ------------------------ |
+| `schema_version`、`meta.{app_version, engine_version, schema_version}` | 协议与引擎版本           | 判断输出是否可信、缓存是否需重算         |
+| `meta.started_at`（ISO 8601 带时区）、`meta.duration_ms`                    | 每次调用耗时            | 判断是否超时 / 变慢              |
+| `warnings[]`                                                          | 非致命提示（如未扫描、状态库重建） | 决定是否继续                   |
+| `error.{code, message, details, retryable?}`                          | 结构化错误             | 依据 `code` 决定重试 / 改参 / 停手 |
+| 退出码枚举（0/2/3/4/5/10–14/20/21）                                          | 进程级结果             | 脚本与 AI 分流                |
+| `--format jsonl` 的 `started / progress / result` 事件                   | 长任务进度             | 进度展示与超时判断                |
+
+### 7.2 验收型指标（自动化测试即采集，机器可验）
+
+
+
+| 指标       | 口径                                                       | 采集方式              | 目标                    |
+| -------- | -------------------------------------------------------- | ----------------- | --------------------- |
+| 只读零写入率   | 只读命令执行前后，曲库内音频文件的 (size, mtime, sha256) 零变化              | 新增测试（Phase 1 / 2） | 100%                  |
+| 写门禁拦截率   | 缺 `--confirm` / 过期计划 / 文件变化 / 锁冲突 → 零写入且退出码为 11/10/12/14 | 新增测试（Phase 3）     | 100% 命中拦截             |
+| 六态同源一致率  | 同一测试库：CLI `scan` 的六态计数与 core / GUI 口径一致                  | 新增一致性测试           | 100% 一致               |
+| 旧 CLI 回归 | `--scan / --verify / --sentinel` 行为与退出码不变                | 既有测试 + 新增回归       | 通过                    |
+| 全量门禁     | `python tests/run_all.py`                                | 既有                | 48 套件 + 新增套件全绿，exit 0 |
+| 冻结版捕获成功率 | `SonicCheckCLI.exe …` 经 `subprocess` 捕获到合法 JSON          | 新增冒烟（Phase 0 / 4） | 通过                    |
+
+### 7.3 发布后的观察（定性，不设数字承诺）
+
+
+
+* 只看用户反馈（GitHub Issue / AtomGit / 直接反馈），**不采集遥测**。观察三件事：
+
+1. 「AI 助手按文档跑不通 scan/query/report」类反馈 → 说明契约或文档问题，修文档 / 补示例；
+
+2. 「误写 / 误改文件」类反馈 → **目标为 0**，出现一次即阻断，关闭写命令（隐藏 `apply`）只保留只读；
+
+3. 旧 CLI 参数报错回归 → 目标 0。
+
+* 若以后要做定量（如调用次数统计），需用户明确同意后做本地 opt-in 日志，另行评审；基线未知，不承诺提升幅度。
+
+
+
+***
+
+## 8. 待拍板（计划书 § 十三，附本文档建议）
+
+
+
+| # | 问题      | 建议                                             | 理由                                                       |
+| - | ------- | ---------------------------------------------- | -------------------------------------------------------- |
+| 1 | 版本归属    | v3.2.0 独立里程碑                                   | v3.1.0 已发布收尾；改动跨新程序 + 打包 + 协议，独立版本可回退                    |
+| 2 | CLI 名称  | 独立 `SonicCheckCLI.exe`（console）                | `--windowed` 的 `SonicCheck.exe` stdout 不可靠，独立 console 最稳 |
+| 3 | 发布形态    | 同一 zip 附 `SonicCheckCLI/` 子目录（初始门槛：增量 ≤ 100MB） | 一个包解压即用；发布资产不翻倍；超门槛再退回两个 zip                             |
+| 4 | 计划存储    | 文件式，不改 schema 6                                | 避免迁移风险与旧版打开新库的隔离重建问题                                     |
+| 5 | 建议层范围   | 首期只做规则建议                                       | 离线可用，不引入预算 / 隐私 / 确认流程                                   |
+| 6 | 写操作首期范围 | rename / organize + undo                       | 风险最小，复用既有 journal /receipts；dedupe /tag-write 后续         |
+| 7 | MCP 适配  | CLI 稳定后评估                                      | 不同时做两层协议                                                 |
+
+
+
+***
+
+## 9. 验收标准（可执行）
+
+### 9.1 全局门禁（每阶段收尾必跑）
+
+
+
+```
+python tests/run_all.py            # 现有 48 套件 + 新增套件全绿，exit 0
+python dev/audit_slots_dynamic.py  # 若改动 GUI 接线 / 六态封装必跑
+```
+
+
+
+* import 审计（新增 `tests/test_ai_cli_protocol.py` 静态断言）：`cli/` 不 import `PyQt6` / `widgets` / `main_window` / `app_controllers`。
+
+* `ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 不变；不触碰 `core/analyzer.py` 判定 / 评分路径（未改则无需 `dev/compare_new_vs_legacy.py`）。
+
+### 9.2 分阶段验收（给定 — 当 — 则）
+
+
+
+| 编号      | 给定                       | 当                                                                                               | 则                                                                                            |
+| ------- | ------------------------ | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| AC-P0-1 | 源码环境                     | `python -m cli capabilities`                                                                    | stdout 是合法 JSON，`ok:true`，含全部命令、参数范围与 `cli_schema_version`；exit 0                            |
+| AC-P0-2 | 源码环境                     | `python -m cli version`                                                                         | 返回 app\_version /engine\_version/schema\_version /cli\_schema\_version                       |
+| AC-P0-3 | 临时库目录                    | `python -m cli doctor --dir <lib>`                                                              | 报告 ffmpeg/ffprobe、状态库、权限可用性；不写业务数据                                                           |
+| AC-P0-4 | 冻结目录                     | `subprocess.run([r"...\SonicCheckCLI\SonicCheckCLI.exe", "capabilities"], capture_output=True)` | stdout 可完整解析为 JSON（非空），exit 0 —— 证明 console 打包 stdout 可靠                                     |
+| AC-P1-1 | 含真 / 假 / 失败合成音频的临时库      | `scan <lib> --format json`                                                                      | `ok:true`；`verdict_counts` 与 core / GUI 六态一致；`rows` 含计划书约定的关键字段；源文件 (size, mtime, sha256) 不变 |
+| AC-P1-2 | 同上                       | `scan <lib> --format jsonl`                                                                     | 每行一个 JSON；末行 `event` 为 `result` 或 `error`；stdout 无杂文本                                        |
+| AC-P1-3 | 已扫描库                     | `query <lib> --verdict fake_lossless --limit 1`                                                 | 返回 ≤1 行且均为假无损 / 有损转码类；`--offset` 翻页生效                                                        |
+| AC-P1-4 | 已扫描库                     | `report <lib> --format md --out <path>`                                                         | 文件生成；含范围、参数、六态计数、版本与证据来源；无日志污染                                                               |
+| AC-P1-5 | 缺 ffmpeg 的环境             | `scan`                                                                                          | 结构化失败（EX-12），不是裸 traceback                                                                   |
+| AC-P2-1 | 有重复组的库                   | `duplicates <lib>`                                                                              | 只读返回重复组与证据；文件哈希前后不变                                                                          |
+| AC-P2-2 | 有历史批次的库                  | `receipts <lib>` / `--batch-id <id>`                                                            | 返回批次与可撤销状态                                                                                   |
+| AC-P2-3 | 已扫描库                     | `advise <lib>`                                                                                  | 每条 advisory 带 `rule_id / evidence / source`；无证据时 `advisory` 为空数组、不编造                         |
+| AC-P3-1 | 有可改名文件的库                 | `plan rename <lib> --policy …`                                                                  | 返回 `plan_id`；计划文件在 `<lib>/.soniccheck/ai/plans/<plan_id>.json`；业务文件零改动                       |
+| AC-P3-2 | 已生成计划                    | `apply <plan_id>`（不带 `--confirm`）                                                               | exit 11 / `E_CONFIRM_REQUIRED`；零写入                                                           |
+| AC-P3-3 | 已生成计划后改了一个目标文件           | `apply <plan_id> --confirm`                                                                     | exit 12 / `E_STATE_CONFLICT`；零写入；计划失效需重新 `plan`                                              |
+| AC-P3-4 | 已生成计划且文件未变               | `apply <plan_id> --confirm`                                                                     | exit 0；返回 `batch_id`、变更数、回执位置、undo 命令；journal 有对应批次；文件已改名                                    |
+| AC-P3-5 | 上一步成功                    | `undo <batch_id>`                                                                               | 文件恢复原名；返回 ok /skipped 统计与原因                                                                  |
+| AC-P3-6 | 两个进程同时对同一库 `apply`       | ——                                                                                              | 一个成功，另一个 exit 14 / `E_LIB_LOCKED`；无数据损坏                                                      |
+| AC-P3-7 | 安全模式开启的库                 | 重复 AC-P3-1 \~ P3-4                                                                              | 计划显示 `safe_mode:true`；apply 产物写到安全输出目录；源文件零改动；返回中标注不可撤销条目                                    |
+| AC-P4-1 | 冻结包解压到含中文 + 空格的路径、任意 cwd | `scan / query / report / plan / apply / undo`                                                   | 均可用；退出码与 JSON 正确                                                                             |
+| AC-P4-2 | 发布包                      | 检查 README 与 `使用说明.txt`                                                                          | 有 AI CLI 用法示例与退出码表；旧 `--scan` 说明仍在                                                           |
+
+### 9.3 异常验收
+
+
+
+* EX-01 \~ EX-11 每条在 `tests/test_ai_cli_*` 至少一个断言：`error.code` + 退出码 +（涉及写操作时）零写入断言。
+
+* 反向断言：成功路径不得返回非零退出码或 `ok:false`。
+
+
+
+***
+
+## 10. 风险（产品视角）
+
+
+
+| 风险                  | 影响              | 缓解                                                    | 触发回退的条件                              |
+| ------------------- | --------------- | ----------------------------------------------------- | ------------------------------------ |
+| AI 误用写命令            | 误改名 / 误整理用户文件   | 默认只读；plan → apply `--confirm`；安全模式；可撤销                | 出现任何「误写」反馈 → 关闭写命令（隐藏 `apply`），只保留只读 |
+| 写逻辑两套（CLI 与 GUI 分叉） | 同一曲库结果不一致       | 先抽 Qt-free 服务层（DEP-02）+ 同源一致性测试                       | 一致性测试不过 → 阻断发布                       |
+| 冻结版 stdout 被吞       | AI 拿不到结果        | 独立 console exe（DEP-05）+ subprocess 验收 + `--out` 兜底    | AC-P0-4 不过 → 不进入 Phase 1             |
+| 计划生成后文件变化           | 误改用户文件          | 指纹校验、不一致直接拒绝且零写入                                      | ——                                   |
+| 并发写同一曲库             | 数据损坏            | 曲库写锁（DEP-03）+ exit 14                                 | ——                                   |
+| 隐私泄漏（路径 / 凭据）       | 用户目录、API Key 外泄 | `--redact-paths`；禁输出凭据 / 保险箱内容；`doctor` 只报「已配置 / 不可用」 | ——                                   |
+| LLM 建议被当成判定         | 用户误解结论          | 事实与建议分离；`advisory` 标 `source / evidence`；LLM 默认关闭     | ——                                   |
+
+
+
+***
+
+## 11. 附：依据与状态
+
+
+
+| 类型          | 内容                                                                                                                                     | 依据                                                                                                                  |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| 事实          | v3.1.0 状态、版本号、48 套件；旧 CLI 参数与退出码；写操作已具备计划 / 确认 / 回执 / 撤销 / 安全模式                                                                        | README.md、main.py、docs/release/release\_notes\_v3.1.0.md、docs/design/RECEIPTS.md                                    |
+| 事实          | 六态 `verdict_for / kind_of` 在 `widgets/` 且依赖 PyQt6；无库级锁（仅 SQLite timeout=30 + WAL）；`settings/safe` 走 QSettings（便携 settings.ini/ 非便携注册表） | 代码核对：widgets/result\_style.py、widgets/result\_model.py、widgets/theme/palette.py、core/library\_db.py、main\_window.py |
+| 推断          | AI 助手通过 CLI 调用比 GUI 自动化更可靠、可审计；用户会接受「AI 只读 + 人确认写」的分工                                                                                  | 由计划书目标与产品定位推出，待真实使用验证                                                                                               |
+| 产品决定 / 默认建议 | §0 的建议、§2.1 的 B-01 \~ B-15、§8 的 7 项建议                                                                                                  | 本文档提出，评审可改                                                                                                          |
+| 待验证         | 冻结 console 程序 stdout 稳定性；无 Qt 读注册表；状态库损坏时 CLI 只读路径的表现；安全模式设置在 CLI 下的读取与写入表现                                                            | 分别在 Phase 0 / Phase 3 的验收中实证                                                                                        |
+
+### 变更记录
+
+
+
+| 日期         | 版本   | 说明                                                                                                          |
+| ---------- | ---- | ----------------------------------------------------------------------------------------------------------- |
+| 2026-12-27 | v1.0 | 首版评审稿：基于 `docs/tasks/TASK_AI_CLI接口.md` 规划草案迭代，补未明确边界、依赖、用户故事、核心流程、异常状态、指标与可执行验收；并核对代码补了三处阻塞依赖（DEP-01/03/04） |

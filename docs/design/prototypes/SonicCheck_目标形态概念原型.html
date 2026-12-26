@@ -1,0 +1,1953 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SonicCheck 目标形态概念原型 · 产品愿景与功能蓝图</title>
+<style>
+  :root{
+    --bg:#eef1f5;
+    --ink:#12202c;
+    --ink-2:#314455;
+    --muted:#6b7d8f;
+    --line:#e1e7ef;
+    --line-2:#edf1f6;
+    --card:#ffffff;
+    --soft:#f6f8fb;
+    --navy:#0c141d;
+    --navy-2:#121d29;
+    --navy-3:#1a2938;
+    --accent:#0e9f8a;
+    --accent-2:#2dd4bf;
+    --accent-soft:#e7f8f4;
+    --amber:#c2740a;
+    --amber-soft:#fff7e6;
+    --rose:#d13452;
+    --rose-soft:#fff1f4;
+    --blue:#2563eb;
+    --blue-soft:#eef4ff;
+    --violet:#7c3aed;
+    --violet-soft:#f3eeff;
+    --radius:14px;
+    --shadow:0 22px 60px rgba(10,20,32,.16);
+    --font:"Microsoft YaHei","PingFang SC","Noto Sans SC","Segoe UI",system-ui,-apple-system,sans-serif;
+    --mono:"Cascadia Code","SFMono-Regular",Consolas,"Liberation Mono",monospace;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);font-size:14px;line-height:1.65;
+    -webkit-font-smoothing:antialiased;
+  }
+  button,input,textarea,select{font-family:inherit}
+  button{cursor:pointer}
+  a{color:inherit;text-decoration:none}
+  .ic{width:18px;height:18px;fill:currentColor;flex:none;display:inline-block;vertical-align:-3px}
+  .wrap{max-width:1360px;margin:0 auto;padding:0 28px}
+
+  /* ===== Page hero ===== */
+  .page-hero{
+    position:relative;overflow:hidden;color:#e7eef5;
+    background:
+      radial-gradient(1000px 520px at 88% -18%,rgba(45,212,191,.24),transparent 58%),
+      radial-gradient(760px 420px at 2% 112%,rgba(96,165,250,.16),transparent 60%),
+      linear-gradient(135deg,#081019 0%,#0d1a26 52%,#0d2a2c 100%);
+    padding:42px 0 158px;
+  }
+  .page-hero::after{
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background-image:linear-gradient(rgba(148,163,184,.06) 1px,transparent 1px),linear-gradient(90deg,rgba(148,163,184,.06) 1px,transparent 1px);
+    background-size:46px 46px;mask-image:linear-gradient(to bottom,rgba(0,0,0,.7),transparent 90%);
+  }
+  .page-hero .wrap{position:relative;z-index:1}
+  .hero-top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+  .brand-lockup{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.02em;color:#f1f7fb}
+  .brand-mark{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:#06201d;background:linear-gradient(135deg,#5eead4,#2dd4bf);box-shadow:0 6px 20px rgba(45,212,191,.22)}
+  .brand-lockup small{display:block;font-size:11px;letter-spacing:.16em;color:#7dd3c7;font-weight:600;line-height:1.2}
+  .hero-tag{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;border:1px solid rgba(148,163,184,.28);background:rgba(8,16,25,.45);font-size:12px;color:#a9bccd}
+  .hero-tag b{color:#5eead4;font-weight:600}
+  .hero-grid{display:grid;grid-template-columns:minmax(0,1.22fr) minmax(320px,.78fr);gap:38px;align-items:end;margin-top:34px}
+  .hero-kicker{font-size:12px;font-weight:700;letter-spacing:.18em;color:#5eead4;text-transform:uppercase;margin-bottom:12px}
+  .page-hero h1{margin:0 0 14px;font-size:clamp(30px,3.6vw,46px);line-height:1.16;letter-spacing:-.025em;color:#f8fbfd;font-weight:800}
+  .page-hero h1 span{color:#5eead4}
+  .hero-lead{margin:0;max-width:720px;color:#b8c8d8;font-size:15px;line-height:1.8}
+  .hero-cta{display:flex;gap:10px;flex-wrap:wrap;margin-top:24px}
+  .btn-hero{display:inline-flex;align-items:center;gap:8px;border-radius:11px;padding:10px 16px;font-size:13.5px;font-weight:600;border:1px solid transparent;transition:.18s ease}
+  .btn-hero.primary{background:linear-gradient(135deg,#2dd4bf,#0e9f8a);color:#05201c;box-shadow:0 10px 26px rgba(13,148,136,.25)}
+  .btn-hero.primary:hover{transform:translateY(-1px);filter:brightness(1.04)}
+  .btn-hero.ghost{border-color:rgba(148,163,184,.28);background:rgba(12,20,29,.5);color:#d7e5ef}
+  .btn-hero.ghost:hover{background:rgba(18,29,41,.8)}
+  .hero-note{display:flex;gap:12px;flex-wrap:wrap;margin-top:18px;color:#8fa5b9;font-size:12px}
+  .hero-note span{display:inline-flex;align-items:center;gap:6px}
+  .hero-note .ic{width:15px;height:15px;color:#5eead4}
+  .hero-side{display:grid;gap:10px}
+  .hero-side-card{border:1px solid rgba(148,163,184,.2);background:rgba(11,19,28,.58);backdrop-filter:blur(6px);border-radius:14px;padding:14px 16px}
+  .hero-side-card .k{font-size:11px;letter-spacing:.1em;color:#7f98ad;font-weight:700}
+  .hero-side-card .v{margin-top:4px;color:#e5eff7;font-size:13.5px;line-height:1.6}
+  .hero-side-card .v b{color:#99f6e4}
+
+  /* ===== Tour bar ===== */
+  .tour-wrap{position:relative;z-index:2;margin-top:-96px}
+  .tour-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;background:rgba(255,255,255,.93);border:1px solid rgba(226,232,240,.9);border-radius:14px;box-shadow:0 12px 28px rgba(15,23,42,.08);backdrop-filter:blur(10px)}
+  .tour-bar .label{font-size:12px;font-weight:700;color:var(--muted);padding:0 6px 0 4px;display:inline-flex;align-items:center;gap:6px}
+  .tour-btn{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:#fff;color:var(--ink-2);border-radius:9px;padding:6px 10px;font-size:12.5px;transition:.16s}
+  .tour-btn:hover{border-color:#b6dcd5;background:var(--accent-soft);color:#0c6f63}
+  .tour-btn .n{font-family:var(--mono);font-size:10.5px;color:var(--accent);font-weight:700}
+
+  /* ===== App window ===== */
+  .app-stage{position:relative;z-index:1;margin-top:16px}
+  .app-window{position:relative;max-width:1320px;margin:0 auto;background:#fff;border-radius:18px;overflow:hidden;box-shadow:var(--shadow);border:1px solid rgba(15,23,42,.12)}
+  .win-bar{height:44px;display:flex;align-items:center;gap:12px;background:#0b131c;color:#8fa6ba;padding:0 14px;font-size:12px;border-bottom:1px solid rgba(148,163,184,.14);user-select:none}
+  .win-brand{display:flex;align-items:center;gap:8px;color:#e7f1f8;font-weight:700;min-width:180px}
+  .win-brand .mini{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;background:linear-gradient(135deg,#2dd4bf,#0e9f8a);color:#04201c}
+  .win-brand .mini .ic{width:14px;height:14px}
+  .win-brand .pill{font-size:10px;border:1px solid rgba(94,234,212,.35);color:#99f6e4;padding:1px 6px;border-radius:999px;font-weight:600}
+  .win-center{flex:1;text-align:center;color:#7f98ad;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .win-center b{color:#c8d8e5;font-weight:600}
+  .win-state{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:#7f98ad;white-space:nowrap}
+  .dot-live{width:7px;height:7px;border-radius:50%;background:#2dd4bf;box-shadow:0 0 0 3px rgba(45,212,191,.14)}
+  .win-controls{display:flex;gap:2px;margin-left:6px}
+  .win-controls span{width:30px;height:28px;display:grid;place-items:center;border-radius:6px;color:#7f98ad}
+  .win-controls span:hover{background:rgba(148,163,184,.14);color:#dce8f2}
+
+  .app-body{display:grid;grid-template-columns:224px minmax(0,1fr);height:770px}
+  .sidebar{background:linear-gradient(180deg,#0d1620,#101d29);color:#b8c9d8;display:flex;flex-direction:column;padding:16px 12px 12px;overflow-y:auto;border-right:1px solid rgba(148,163,184,.12)}
+  .side-brand{display:flex;align-items:center;gap:10px;padding:4px 8px 14px}
+  .side-brand .mark{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:linear-gradient(135deg,#2dd4bf,#0e9f8a);color:#04201c;box-shadow:0 6px 16px rgba(13,148,136,.28);flex:none}
+  .side-brand .mark .ic{width:20px;height:20px}
+  .side-brand b{display:block;color:#f2f7fb;font-size:15px;letter-spacing:.01em;line-height:1.2}
+  .side-brand small{display:block;color:#7b96ab;font-size:10.5px;letter-spacing:.08em;margin-top:2px}
+  .side-group{margin-top:10px}
+  .side-group-title{font-size:10px;font-weight:700;letter-spacing:.14em;color:#5f788d;padding:0 10px;margin-bottom:4px;text-transform:uppercase}
+  .side-btn{width:100%;display:flex;align-items:center;gap:9px;padding:8px 10px;border:0;background:transparent;color:#a9bccd;border-radius:9px;font-size:13px;text-align:left;transition:.16s;position:relative}
+  .side-btn .ic{width:17px;height:17px;color:#7e9ab0}
+  .side-btn:hover{background:rgba(148,163,184,.09);color:#e2edf5}
+  .side-btn.active{background:rgba(45,212,191,.12);color:#eafffb;font-weight:600}
+  .side-btn.active::before{content:"";position:absolute;left:-12px;top:7px;bottom:7px;width:3px;border-radius:0 3px 3px 0;background:#2dd4bf}
+  .side-btn.active .ic{color:#5eead4}
+  .side-btn .badge{margin-left:auto;font-size:10.5px;line-height:1;padding:3px 6px;border-radius:999px;background:rgba(148,163,184,.16);color:#bdd0df;font-weight:600}
+  .side-btn .badge.warm{background:rgba(251,191,36,.16);color:#fcd34d}
+  .side-sep{height:1px;background:rgba(148,163,184,.12);margin:12px 8px 6px}
+  .side-bottom{margin-top:auto;padding-top:12px}
+  .side-lib{border:1px solid rgba(148,163,184,.16);background:rgba(15,26,38,.7);border-radius:11px;padding:10px 11px;margin-bottom:8px}
+  .side-lib .k{font-size:10px;letter-spacing:.12em;color:#6f899e;font-weight:700}
+  .side-lib .name{display:flex;align-items:center;gap:7px;color:#ecf5fb;font-size:13px;font-weight:600;margin-top:4px}
+  .side-lib .path{font-family:var(--mono);font-size:10.5px;color:#7894aa;margin-top:2px;word-break:break-all}
+  .side-lib .swap{width:100%;margin-top:8px;border:1px solid rgba(148,163,184,.2);background:rgba(148,163,184,.06);color:#b8cedf;border-radius:7px;padding:5px 8px;font-size:11.5px;display:flex;align-items:center;justify-content:center;gap:6px}
+  .side-lib .swap:hover{background:rgba(45,212,191,.12);color:#b8fff4;border-color:rgba(45,212,191,.3)}
+  .side-foot{font-size:10.5px;color:#587186;padding:4px 6px 0;line-height:1.6}
+
+  .workspace{display:flex;flex-direction:column;min-width:0;background:#f4f6f9}
+  .topbar{height:68px;flex:none;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 24px}
+  .topbar h2{margin:0;font-size:16px;line-height:1.25;color:var(--ink);font-weight:700}
+  .topbar p{margin:3px 0 0;font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .topbar-actions{display:flex;align-items:center;gap:8px;flex:none}
+  .top-search{display:none;align-items:center;gap:7px;border:1px solid var(--line);background:var(--soft);border-radius:9px;padding:6px 10px;width:220px}
+  .top-search.show{display:flex}
+  .top-search .ic{width:15px;height:15px;color:var(--muted)}
+  .top-search input{border:0;outline:0;background:transparent;width:100%;font-size:12.5px;color:var(--ink)}
+  .icon-btn{width:32px;height:32px;border-radius:9px;border:1px solid var(--line);background:#fff;color:var(--ink-2);display:grid;place-items:center;transition:.16s}
+  .icon-btn:hover{background:var(--soft);border-color:#cbd5e1}
+  .ghost-btn{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:#fff;color:var(--ink-2);border-radius:9px;padding:6px 10px;font-size:12px;font-weight:500;white-space:nowrap;transition:.16s}
+  .ghost-btn:hover{background:var(--soft);border-color:#cbd5e1}
+  .ghost-btn .ic{width:15px;height:15px;color:var(--amber)}
+  .ghost-btn.unlocked .ic{color:var(--accent)}
+
+  .views{position:relative;flex:1;overflow:hidden}
+  .view{position:absolute;inset:0;overflow-y:auto;padding:20px 24px 26px;opacity:0;visibility:hidden;transform:translateY(8px);transition:opacity .2s ease,transform .2s ease,visibility .2s}
+  .view.active{opacity:1;visibility:visible;transform:none}
+  .view::-webkit-scrollbar,.sidebar::-webkit-scrollbar{width:8px;height:8px}
+  .view::-webkit-scrollbar-thumb,.sidebar::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:99px}
+  .sidebar::-webkit-scrollbar-thumb{background:#334155}
+
+  /* ===== Reusable UI ===== */
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border-radius:9px;border:1px solid transparent;padding:7px 12px;font-size:12.5px;font-weight:600;transition:.16s;white-space:nowrap}
+  .btn .ic{width:15px;height:15px}
+  .btn.primary{background:var(--accent);color:#fff;box-shadow:0 4px 12px rgba(14,159,138,.22)}
+  .btn.primary:hover{background:#0b8a78;transform:translateY(-1px)}
+  .btn.primary:disabled,.btn.ghost:disabled,.btn.danger:disabled,.btn.soft:disabled{opacity:.48;cursor:not-allowed;transform:none}
+  .btn.ghost{background:#fff;border-color:var(--line);color:var(--ink-2)}
+  .btn.ghost:hover{background:var(--soft);border-color:#cbd5e1}
+  .btn.soft{background:var(--accent-soft);color:#0b7569;border-color:#c5eee7}
+  .btn.soft:hover{background:#d9f4ef}
+  .btn.danger{background:#fff;color:var(--rose);border-color:#f6c9d4}
+  .btn.danger:hover{background:var(--rose-soft)}
+  .btn.tiny{padding:4px 8px;font-size:11.5px;border-radius:7px}
+  .btn.wide{width:100%}
+  .pill{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700;white-space:nowrap}
+  .pill.ok{background:var(--accent-soft);color:#0c766a}
+  .pill.fake{background:var(--rose-soft);color:#b3223b}
+  .pill.warn{background:var(--amber-soft);color:#9a5a05}
+  .pill.info{background:var(--blue-soft);color:#1d4ed8}
+  .pill.violet{background:var(--violet-soft);color:#6522d9}
+  .pill.neutral{background:#eef2f7;color:#57697b}
+  .pill.dark{background:rgba(148,163,184,.12);color:#bdd0df}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:0 2px 8px rgba(15,23,42,.035)}
+  .card-pad{padding:16px 18px}
+  .card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+  .card-head h3{margin:0;font-size:13.5px;color:var(--ink);font-weight:700;display:flex;align-items:center;gap:7px}
+  .card-head h3 .ic{width:16px;height:16px;color:var(--accent)}
+  .card-head .more{font-size:11.5px;color:var(--accent);font-weight:600;display:inline-flex;align-items:center;gap:3px}
+  .card-head .more:hover{text-decoration:underline}
+  .muted{color:var(--muted)}
+  .small{font-size:11.5px}
+  .mono{font-family:var(--mono)}
+  .sep{height:1px;background:var(--line-2);margin:12px 0}
+
+  /* ===== Overview ===== */
+  .overview-hero{position:relative;overflow:hidden;border-radius:16px;padding:20px 22px;background:radial-gradient(620px 220px at 88% 0%,rgba(45,212,191,.24),transparent 62%),linear-gradient(130deg,#101c29,#142b2e);color:#e5f0f8;display:grid;grid-template-columns:1.3fr .7fr;gap:18px;align-items:center;margin-bottom:14px}
+  .overview-hero::after{content:"";position:absolute;inset:0;background-image:linear-gradient(rgba(148,163,184,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(148,163,184,.05) 1px,transparent 1px);background-size:34px 34px;mask-image:linear-gradient(90deg,#000,transparent 78%);pointer-events:none}
+  .overview-hero > *{position:relative;z-index:1}
+  .overview-hero .k{font-size:10.5px;font-weight:700;letter-spacing:.16em;color:#7de0d2;margin-bottom:6px}
+  .overview-hero h3{margin:0 0 6px;font-size:22px;line-height:1.25;letter-spacing:-.01em;color:#f5fafc}
+  .overview-hero p{margin:0;color:#b5c8d8;font-size:12.8px;max-width:650px}
+  .hero-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  .hero-actions .btn.primary{background:linear-gradient(135deg,#2dd4bf,#0e9f8a);color:#04211d}
+  .hero-actions .btn.dark-ghost{background:rgba(11,20,29,.55);border:1px solid rgba(148,163,184,.25);color:#d4e4f0}
+  .hero-actions .btn.dark-ghost:hover{background:rgba(11,20,29,.85)}
+  .score-ring{width:118px;height:118px;border-radius:50%;display:grid;place-items:center;margin:0 auto;background:conic-gradient(#2dd4bf 0 86%,rgba(148,163,184,.18) 0);position:relative}
+  .score-ring::before{content:"";position:absolute;inset:9px;border-radius:50%;background:#10202b}
+  .score-ring .inner{position:relative;z-index:1;text-align:center;line-height:1.15}
+  .score-ring .num{font-size:27px;font-weight:800;color:#ecfbf7;letter-spacing:-.03em}
+  .score-ring .lbl{font-size:10px;color:#8fb0b5;letter-spacing:.06em}
+  .score-caption{font-size:10.5px;color:#7d9ba5;text-align:center;margin-top:6px}
+  .kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
+  .kpi{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;position:relative;overflow:hidden}
+  .kpi::before{content:"";position:absolute;top:0;left:0;right:0;height:2px;background:var(--accent);opacity:.75}
+  .kpi.rose::before{background:var(--rose)}
+  .kpi.amber::before{background:#e29a1a}
+  .kpi.blue::before{background:#3b82f6}
+  .kpi .lbl{font-size:11px;color:var(--muted);display:flex;align-items:center;gap:5px}
+  .kpi .num{font-size:21px;font-weight:800;letter-spacing:-.02em;color:var(--ink);margin:3px 0 1px;font-variant-numeric:tabular-nums}
+  .kpi .sub{font-size:10.5px;color:var(--muted)}
+  .kpi .sub b{color:var(--accent);font-weight:700}
+  .overview-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(260px,.85fr);gap:14px}
+  .health-table{width:100%;border-collapse:collapse;font-size:12px}
+  .health-table th{text-align:left;font-size:10.5px;color:var(--muted);font-weight:700;padding:0 8px 8px;white-space:nowrap;border-bottom:1px solid var(--line-2)}
+  .health-table td{padding:10px 8px;border-bottom:1px solid var(--line-2);vertical-align:middle}
+  .health-table tr:last-child td{border-bottom:0}
+  .health-row{cursor:pointer;transition:.14s}
+  .health-row:hover{background:#f8fbfd}
+  .health-row.active{background:var(--accent-soft)}
+  .health-row.active td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
+  .lib-cell{display:flex;align-items:center;gap:8px;min-width:150px}
+  .lib-dot{width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px rgba(14,159,138,.12);flex:none}
+  .lib-dot.off{background:#94a3b8;box-shadow:none}
+  .lib-cell b{display:block;color:var(--ink);font-size:12.5px;line-height:1.25}
+  .lib-cell small{display:block;color:var(--muted);font-family:var(--mono);font-size:10px;line-height:1.35}
+  .side-stack{display:grid;gap:12px}
+  .advice-row{display:flex;align-items:flex-start;gap:10px;padding:9px 0;border-bottom:1px solid var(--line-2)}
+  .advice-row:last-child{border-bottom:0;padding-bottom:0}
+  .advice-icon{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;flex:none}
+  .advice-icon.teal{background:var(--accent-soft);color:#0b7569}
+  .advice-icon.amber{background:var(--amber-soft);color:#a35e06}
+  .advice-icon.blue{background:var(--blue-soft);color:#1d4ed8}
+  .advice-icon .ic{width:16px;height:16px}
+  .advice-row b{display:block;font-size:12.3px;color:var(--ink);line-height:1.35}
+  .advice-row p{margin:2px 0 0;font-size:11.2px;color:var(--muted);line-height:1.5}
+  .advice-row .go{margin-left:auto;color:var(--accent);font-size:11.5px;font-weight:600;white-space:nowrap;padding-top:3px}
+  .privacy-card{display:flex;gap:10px;align-items:flex-start;background:#f8fbfd;border:1px dashed #cfdbe6;border-radius:12px;padding:12px 14px}
+  .privacy-card .ic{width:18px;height:18px;color:var(--accent);margin-top:2px}
+  .privacy-card b{display:block;font-size:12px;color:var(--ink);margin-bottom:3px}
+  .privacy-card p{margin:0;font-size:11.2px;color:var(--muted);line-height:1.58}
+
+  /* ===== Scan view ===== */
+  .scan-banner{display:flex;align-items:center;gap:16px;padding:14px 16px;background:#fff;border:1px solid var(--line);border-radius:14px;margin-bottom:12px}
+  .scan-ring{width:58px;height:58px;border-radius:50%;flex:none;display:grid;place-items:center;position:relative;background:conic-gradient(var(--accent) 100%,#e7ecf2 0)}
+  .scan-ring::before{content:"";position:absolute;inset:5px;border-radius:50%;background:#fff}
+  .scan-ring span{position:relative;z-index:1;font-size:12px;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums}
+  .scan-meta{flex:1;min-width:0}
+  .scan-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+  .scan-line strong{font-size:13px;color:var(--ink);font-weight:700}
+  .progress-track{height:7px;background:#e8edf3;border-radius:999px;overflow:hidden}
+  .progress-fill{height:100%;width:100%;background:linear-gradient(90deg,#0e9f8a,#2dd4bf);border-radius:999px;transition:width .25s ease}
+  .scan-sub{display:flex;gap:12px;flex-wrap:wrap;margin-top:7px;font-size:11px;color:var(--muted)}
+  .scan-sub span{display:inline-flex;align-items:center;gap:4px}
+  .scan-sub .ic{width:13px;height:13px;color:#8aa0b4}
+  .filter-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:9px}
+  .chips{display:flex;gap:6px;flex-wrap:wrap}
+  .chip{border:1px solid var(--line);background:#fff;color:var(--ink-2);border-radius:999px;padding:4px 10px;font-size:11.5px;font-weight:500;display:inline-flex;align-items:center;gap:5px;transition:.15s}
+  .chip:hover{border-color:#b6dcd5;background:var(--accent-soft)}
+  .chip.active{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:600}
+  .chip .count{font-family:var(--mono);font-size:10px;opacity:.72}
+  .data-table-wrap{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:auto}
+  .data-table{width:100%;border-collapse:collapse;font-size:12px;min-width:760px}
+  .data-table th{text-align:left;padding:9px 12px;font-size:10.5px;color:var(--muted);font-weight:700;background:#f9fbfd;border-bottom:1px solid var(--line);white-space:nowrap;position:sticky;top:0;z-index:1}
+  .data-table td{padding:9px 12px;border-bottom:1px solid var(--line-2);vertical-align:middle}
+  .data-table tbody tr{cursor:pointer;transition:.13s}
+  .data-table tbody tr:hover{background:#f8fbfd}
+  .data-table tbody tr:last-child td{border-bottom:0}
+  .file-cell{display:flex;align-items:center;gap:9px;min-width:220px}
+  .file-ico{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:#f0f4f8;color:#52697d;flex:none}
+  .file-ico.fake{background:var(--rose-soft);color:#b3223b}
+  .file-ico.upscale,.file-ico.low{background:var(--amber-soft);color:#a35e06}
+  .file-ico.dup{background:var(--blue-soft);color:#1d4ed8}
+  .file-ico.drm{background:var(--violet-soft);color:#6522d9}
+  .file-cell b{display:block;color:var(--ink);font-size:12.3px;font-weight:600;line-height:1.3}
+  .file-cell small{display:block;color:var(--muted);font-size:10.7px;margin-top:1px;line-height:1.35}
+  .fmt-cell b{display:block;font-family:var(--mono);font-size:11px;color:var(--ink-2)}
+  .fmt-cell small{font-size:10.5px;color:var(--muted)}
+  .score{display:inline-flex;align-items:center;justify-content:center;min-width:35px;padding:2px 7px;border-radius:7px;font-weight:800;font-size:11.5px;font-variant-numeric:tabular-nums}
+  .score.good{background:var(--accent-soft);color:#0b7569}
+  .score.mid{background:var(--amber-soft);color:#9a5a05}
+  .score.bad{background:var(--rose-soft);color:#b3223b}
+  .score.none{background:#eef2f7;color:#64748b}
+  .empty-row td{text-align:center;padding:26px 12px;color:var(--muted);font-size:12px}
+  .table-note{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px;font-size:11px;color:var(--muted)}
+  .legend-strip{display:flex;gap:12px;flex-wrap:wrap;margin-top:10px;font-size:11px;color:var(--muted)}
+  .legend-strip span{display:inline-flex;align-items:center;gap:5px}
+  .legend-dot{width:7px;height:7px;border-radius:50%;display:inline-block}
+
+  /* ===== Dupes ===== */
+  .dup-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+  .dup-summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--ink-2)}
+  .dup-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .switch-label{display:inline-flex;align-items:center;gap:7px;font-size:11.5px;color:var(--ink-2);cursor:pointer;user-select:none}
+  .switch-ui{width:30px;height:17px;border-radius:999px;background:#cbd5e1;position:relative;transition:.16s;flex:none}
+  .switch-ui::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.18);transition:.16s}
+  input[type="checkbox"].native-hidden{position:absolute;opacity:0;pointer-events:none}
+  input[type="checkbox"].native-hidden:checked + .switch-ui{background:var(--accent)}
+  input[type="checkbox"].native-hidden:checked + .switch-ui::after{transform:translateX(13px)}
+  .dup-progress{display:none;align-items:center;gap:10px;margin-bottom:10px;padding:9px 12px;background:#fff;border:1px solid var(--line);border-radius:10px;font-size:11.5px;color:var(--ink-2)}
+  .dup-progress.show{display:flex}
+  .dup-progress .bar{flex:1;height:6px;border-radius:999px;background:#e8edf3;overflow:hidden}
+  .dup-progress .bar i{display:block;height:100%;width:40%;border-radius:999px;background:linear-gradient(90deg,#0e9f8a,#2dd4bf);animation:dupscan 1.1s ease-in-out infinite alternate}
+  @keyframes dupscan{from{transform:translateX(-10%);width:28%}to{transform:translateX(150%);width:42%}}
+  .evidence-legend{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+  .ev-card{background:#fff;border:1px solid var(--line);border-radius:11px;padding:9px 11px}
+  .ev-card b{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--ink);margin-bottom:2px}
+  .ev-card p{margin:0;font-size:10.5px;color:var(--muted);line-height:1.45}
+  .ev-dot{width:7px;height:7px;border-radius:50%;flex:none}
+  .ev-dot.hash{background:#0e9f8a}.ev-dot.sig{background:#2563eb}.ev-dot.fp{background:#7c3aed}.ev-dot.weak{background:#94a3b8}
+  .dup-list{display:grid;gap:10px}
+  .dup-group{background:#fff;border:1px solid var(--line);border-radius:13px;overflow:hidden}
+  .dup-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 14px;background:#fbfcfe;border-bottom:1px solid var(--line-2)}
+  .dup-title{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12.8px;font-weight:700;color:var(--ink)}
+  .dup-title .muted{font-weight:400;font-size:11px}
+  .dup-members{display:grid}
+  .dup-member{display:grid;grid-template-columns:minmax(160px,.9fr) minmax(200px,1.5fr) minmax(140px,1fr) auto;gap:10px;align-items:center;padding:9px 14px;border-bottom:1px solid var(--line-2);font-size:11.7px}
+  .dup-member:last-child{border-bottom:0}
+  .lib-chip{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:var(--ink-2);white-space:nowrap}
+  .lib-chip i{width:6px;height:6px;border-radius:50%;background:var(--accent);display:inline-block}
+  .lib-chip.off i{background:#94a3b8}
+  .dup-member .path{font-family:var(--mono);font-size:10.5px;color:var(--ink-2);word-break:break-all;line-height:1.45}
+  .dup-member .path small{display:block;font-family:var(--font);font-size:10.5px;color:var(--muted);margin-top:1px}
+  .member-meta{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+  .member-actions{display:flex;gap:5px;justify-content:flex-end;flex-wrap:wrap}
+  .dup-group.weak-row{display:none;border-style:dashed;background:#fcfdfe}
+  .dup-wrap.show-weak .dup-group.weak-row{display:block}
+  .stale-note{color:var(--amber);font-size:10.5px;font-weight:600;display:inline-flex;align-items:center;gap:4px}
+  .dupes-foot{margin-top:10px;display:flex;gap:10px;align-items:flex-start;font-size:11px;color:var(--muted);line-height:1.6}
+
+  /* ===== Receipts ===== */
+  .receipt-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+  .receipt-layout{display:grid;grid-template-columns:minmax(260px,.78fr) minmax(0,1.22fr);gap:12px}
+  .receipt-list{display:grid;gap:7px;align-content:start}
+  .receipt-item{border:1px solid var(--line);background:#fff;border-radius:11px;padding:10px 12px;cursor:pointer;transition:.14s}
+  .receipt-item:hover{border-color:#c8d5e2;background:#fbfdff}
+  .receipt-item.active{border-color:#86d8cb;background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
+  .receipt-item .rt{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px}
+  .receipt-item b{font-size:12.3px;color:var(--ink);font-weight:700}
+  .receipt-item .time{margin-left:auto;font-size:10.5px;color:var(--muted);white-space:nowrap}
+  .receipt-item p{margin:0;font-size:11.2px;color:var(--muted);line-height:1.45;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .receipt-item .rfoot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:5px;font-size:10.5px;color:var(--muted)}
+  .receipt-panel{background:#fff;border:1px solid var(--line);border-radius:13px;min-height:420px;display:flex;flex-direction:column}
+  .receipt-detail{display:none;padding:15px 16px;flex:1}
+  .receipt-detail.active{display:flex;flex-direction:column}
+  .receipt-head{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+  .receipt-head h4{margin:0 0 4px;font-size:13.5px;color:var(--ink)}
+  .receipt-head p{margin:0;font-size:11.3px;color:var(--muted)}
+  .receipt-stats{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+  .stat-box{background:var(--soft);border:1px solid var(--line-2);border-radius:9px;padding:7px 10px;min-width:78px}
+  .stat-box b{display:block;font-size:15px;color:var(--ink);font-weight:800;line-height:1.2;font-variant-numeric:tabular-nums}
+  .stat-box span{font-size:10.5px;color:var(--muted)}
+  .entries{display:grid;gap:6px;border:1px solid var(--line-2);border-radius:10px;overflow:hidden}
+  .entry{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:8px;align-items:center;padding:9px 10px;border-bottom:1px solid var(--line-2);background:#fff;font-size:11.3px}
+  .entry:last-child{border-bottom:0}
+  .entry input[type="checkbox"]{width:14px;height:14px;accent-color:var(--accent)}
+  .entry.skip{grid-template-columns:minmax(0,1fr) auto;padding-left:36px;background:#fcfcfd;color:var(--muted)}
+  .entry.skip input{display:none}
+  .entry .ename{font-weight:600;color:var(--ink);word-break:break-all}
+  .entry .ereason{display:block;font-size:10.5px;color:var(--muted);margin-top:1px;font-weight:400}
+  .entry .estatus{font-size:10.5px;font-weight:700;color:var(--accent);white-space:nowrap}
+  .entry.skip .estatus{color:var(--muted)}
+  .entry.undone{background:#fafbfc;color:var(--muted)}
+  .entry.undone .ename{color:var(--muted);text-decoration:line-through}
+  .entry.undone .estatus{color:var(--slate,#64748b)}
+  .receipt-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:11px;margin-top:auto}
+  .receipt-note{font-size:10.8px;color:var(--muted);max-width:460px;line-height:1.55}
+  .receipt-actions{display:flex;gap:6px;flex-wrap:wrap}
+  .export-group{display:flex;gap:5px;flex-wrap:wrap}
+  .export-btn{border:1px solid var(--line);background:#fff;color:var(--ink-2);border-radius:7px;padding:4px 8px;font-size:11px;font-weight:500}
+  .export-btn:hover{background:var(--soft);border-color:#cbd5e1}
+
+  /* ===== AI ===== */
+  .ai-layout{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(280px,.85fr);gap:12px}
+  .ai-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+  .ai-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+  .ai-top h3{margin:0;font-size:14px;color:var(--ink);display:flex;align-items:center;gap:7px}
+  .ai-top h3 .ic{width:17px;height:17px;color:var(--accent)}
+  .ai-provider{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+  .select{border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 8px;font-size:11.5px;color:var(--ink-2);outline:0}
+  .select:focus{border-color:#86d8cb}
+  .cap-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+  .cap-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:var(--soft);border-radius:999px;padding:2px 8px;font-size:10.5px;color:var(--ink-2)}
+  .cap-chip .dot{width:6px;height:6px;border-radius:50%;background:var(--accent)}
+  .cap-chip.off{opacity:.55}
+  .cap-chip.off .dot{background:#94a3b8}
+  .query-box{width:100%;min-height:72px;border:1px solid var(--line);border-radius:11px;padding:10px 12px;font-size:13px;line-height:1.6;color:var(--ink);resize:vertical;outline:0;background:#fbfcfe}
+  .query-box:focus{border-color:#7bd3c6;background:#fff;box-shadow:0 0 0 3px rgba(14,159,138,.08)}
+  .sample-row{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
+  .sample{border:1px solid var(--line);background:#fff;border-radius:999px;padding:3px 9px;font-size:10.8px;color:var(--ink-2)}
+  .sample:hover{background:var(--accent-soft);border-color:#b6dcd5}
+  .ai-buttons{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .preview-box{margin-top:12px;border:1px solid #c7ebe4;background:linear-gradient(180deg,#f4fdfb,#fbfefe);border-radius:12px;padding:12px 14px}
+  .preview-title{display:flex;align-items:center;gap:7px;font-size:12.3px;font-weight:700;color:#0c6f63;margin-bottom:7px}
+  .preview-title .ic{width:16px;height:16px}
+  .preview-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-bottom:8px}
+  .preview-cell{background:rgba(255,255,255,.72);border:1px solid #d7f0eb;border-radius:8px;padding:7px 9px}
+  .preview-cell b{display:block;font-size:12.5px;color:#0c5048;font-weight:800;line-height:1.3}
+  .preview-cell span{font-size:10px;color:#5d8a84}
+  .preview-quote{border-left:3px solid #7bd3c6;padding:4px 10px;font-size:11.5px;color:#285a54;background:rgba(255,255,255,.6);border-radius:0 7px 7px 0;margin-bottom:7px;word-break:break-word}
+  .preview-not{font-size:10.8px;color:#4d7a74;line-height:1.58}
+  .ai-results{display:none;margin-top:10px;border:1px solid var(--line);border-radius:11px;overflow:hidden}
+  .ai-results.show{display:block}
+  .ai-results-head{padding:8px 11px;background:#f9fbfd;border-bottom:1px solid var(--line-2);font-size:11px;color:var(--muted);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .ai-result-row{display:flex;align-items:center;gap:8px;padding:8px 11px;border-bottom:1px solid var(--line-2);font-size:11.7px}
+  .ai-result-row:last-child{border-bottom:0}
+  .ai-result-row b{font-weight:600;color:var(--ink)}
+  .ai-result-row .score{margin-left:auto}
+  .suggest-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+  .suggest-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+  .suggest-head h3{margin:0;font-size:13.5px;color:var(--ink);display:flex;align-items:center;gap:7px}
+  .suggest-head h3 .ic{width:16px;height:16px;color:var(--violet)}
+  .suggest-group{background:var(--soft);border:1px solid var(--line-2);border-radius:11px;padding:11px 12px;margin-bottom:10px}
+  .suggest-group .gtitle{font-size:12.5px;font-weight:700;color:var(--ink);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .conf{font-size:11px;font-weight:700;color:var(--accent)}
+  .suggest-line{font-size:11.3px;color:var(--ink-2);margin-top:7px;line-height:1.55}
+  .suggest-line b{color:var(--ink)}
+  .suggest-reason{margin:6px 0 0;padding-left:15px;font-size:10.8px;color:var(--muted);line-height:1.58}
+  .suggest-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+  .adopted-box{display:none;margin-top:10px;align-items:flex-start;gap:8px;background:var(--accent-soft);border:1px solid #bfeae2;border-radius:10px;padding:9px 11px;font-size:11.3px;color:#0c6b60}
+  .adopted-box.show{display:flex}
+  .adopted-box .ic{width:16px;height:16px;margin-top:2px}
+  .adopted-box b{display:block;font-size:11.8px}
+  .adopted-box small{display:block;margin-top:2px;font-size:10.5px;color:#4a7d76}
+  .ai-privacy{margin-top:10px;border:1px dashed #d4dde7;border-radius:11px;padding:11px 13px;font-size:10.8px;color:var(--muted);line-height:1.65;background:#fbfcfe}
+  .ai-privacy b{display:block;color:var(--ink);font-size:11.5px;margin-bottom:4px;display:flex;align-items:center;gap:6px}
+  .ai-privacy b .ic{width:14px;height:14px;color:var(--accent)}
+
+  /* ===== Drawer ===== */
+  .drawer-backdrop{position:absolute;inset:44px 0 0 0;background:rgba(8,15,23,.38);z-index:24;opacity:0;visibility:hidden;transition:.2s}
+  .drawer-backdrop.show{opacity:1;visibility:visible}
+  .detail-drawer{position:absolute;top:44px;right:0;bottom:0;width:min(430px,100%);z-index:25;background:#fff;box-shadow:-18px 0 40px rgba(15,23,42,.14);transform:translateX(104%);transition:transform .25s cubic-bezier(.2,.8,.2,1);display:flex;flex-direction:column}
+  .detail-drawer.open{transform:none}
+  .drawer-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:16px 18px 12px;border-bottom:1px solid var(--line-2)}
+  .drawer-head .k{font-size:10px;letter-spacing:.12em;font-weight:700;color:var(--muted);margin-bottom:3px}
+  .drawer-head h3{margin:0;font-size:15px;color:var(--ink);word-break:break-all;line-height:1.4}
+  .drawer-head p{margin:3px 0 0;font-size:11px;color:var(--muted)}
+  .drawer-body{padding:14px 18px 18px;overflow-y:auto;flex:1}
+  .detail-verdict{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+  .spectrum-box{background:#0d1823;border-radius:11px;padding:10px 12px 8px;margin-bottom:12px}
+  .spectrum-label{display:flex;justify-content:space-between;color:#7c9ab1;font-size:10px;margin-bottom:4px}
+  .spectrum-bars{height:78px;display:flex;align-items:flex-end;gap:2px}
+  .spectrum-bars i{flex:1;border-radius:2px 2px 0 0;background:linear-gradient(to top,#0e9f8a,#5eead4);min-height:2px;opacity:.9}
+  .spectrum-bars i.fake{background:linear-gradient(to top,#b3223b,#fb7185)}
+  .spectrum-bars i.warn{background:linear-gradient(to top,#b45309,#fbbf24)}
+  .spectrum-bars i.drm{background:linear-gradient(to top,#5b21b6,#a78bfa)}
+  .spectrum-foot{display:flex;justify-content:space-between;color:#64839b;font-size:9.5px;margin-top:3px}
+  .detail-block{margin-bottom:12px}
+  .detail-block h4{margin:0 0 5px;font-size:11.5px;color:var(--ink);font-weight:700;display:flex;align-items:center;gap:6px}
+  .detail-block h4 .ic{width:14px;height:14px;color:var(--accent)}
+  .detail-block ul{margin:0;padding-left:17px;color:var(--ink-2);font-size:11.5px;line-height:1.65}
+  .detail-block li+li{margin-top:3px}
+  .detail-kv{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  .kv{background:var(--soft);border:1px solid var(--line-2);border-radius:8px;padding:7px 9px}
+  .kv span{display:block;font-size:9.8px;color:var(--muted)}
+  .kv b{display:block;font-size:11.6px;color:var(--ink);margin-top:1px;font-weight:600;word-break:break-all}
+  .drawer-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid var(--line-2)}
+  .drawer-note{margin-top:9px;font-size:10.5px;color:var(--muted);line-height:1.55}
+
+  /* ===== Modal ===== */
+  .overlay{position:fixed;inset:0;z-index:100;background:rgba(8,15,23,.55);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:20px;opacity:0;visibility:hidden;transition:.18s}
+  .overlay.open{opacity:1;visibility:visible}
+  .modal{width:min(480px,100%);background:#fff;border-radius:16px;box-shadow:0 30px 80px rgba(0,0,0,.3);overflow:hidden;transform:translateY(10px) scale(.985);transition:.2s}
+  .overlay.open .modal{transform:none}
+  .modal-head{padding:16px 18px 12px;border-bottom:1px solid var(--line-2);display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+  .modal-kicker{font-size:10px;font-weight:700;letter-spacing:.13em;color:var(--accent);margin-bottom:4px}
+  .modal-head h3{margin:0;font-size:15px;color:var(--ink);line-height:1.4}
+  .modal-body{padding:14px 18px;font-size:12.2px;color:var(--ink-2);line-height:1.68}
+  .modal-body p{margin:0 0 8px}
+  .modal-body p:last-child{margin-bottom:0}
+  .modal-body .quote-box{background:var(--soft);border:1px solid var(--line-2);border-radius:9px;padding:9px 11px;font-size:11.5px;color:var(--ink-2);margin:8px 0}
+  .modal-body .warn-line{display:flex;gap:7px;align-items:flex-start;color:#8d5605;background:var(--amber-soft);border:1px solid #f3dfb3;border-radius:9px;padding:8px 10px;font-size:11.3px;margin-top:9px}
+  .modal-body .warn-line .ic{width:15px;height:15px;margin-top:2px;flex:none}
+  .modal-foot{display:flex;justify-content:flex-end;gap:8px;padding:11px 18px 15px;border-top:1px solid var(--line-2)}
+  .settings-modal{width:min(620px,100%)}
+  .settings-body{padding:14px 18px 4px;max-height:70vh;overflow-y:auto}
+  .settings-section{border:1px solid var(--line);border-radius:12px;padding:13px 14px;margin-bottom:11px}
+  .settings-section h4{margin:0 0 4px;font-size:12.8px;color:var(--ink);display:flex;align-items:center;gap:7px}
+  .settings-section h4 .ic{width:16px;height:16px;color:var(--accent)}
+  .settings-desc{font-size:11.3px;color:var(--muted);margin:0 0 9px;line-height:1.6}
+  .setting-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  .vault-status{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;border-radius:999px;padding:3px 9px}
+  .vault-status.unlocked{background:var(--accent-soft);color:#0b7569}
+  .vault-status.locked{background:var(--amber-soft);color:#985a05}
+  .vault-controls{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+  .vault-input{flex:1;min-width:160px;border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;outline:0;background:#fff}
+  .vault-input:focus{border-color:#7bd3c6;box-shadow:0 0 0 3px rgba(14,159,138,.08)}
+  .vault-input:disabled{background:#f1f5f9;color:#94a3b8}
+  .vault-hint{font-size:10.8px;color:var(--muted);margin-top:8px;line-height:1.6}
+  .vault-hint.warn{color:#985a05}
+  .toggle{width:36px;height:20px;border-radius:999px;background:#cbd5e1;border:0;position:relative;transition:.16s;flex:none}
+  .toggle::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:.16s}
+  .toggle[aria-pressed="true"]{background:var(--accent)}
+  .toggle[aria-pressed="true"]::after{transform:translateX(16px)}
+  .settings-inline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .settings-inline label{font-size:11.5px;color:var(--ink-2)}
+  .inline-note{font-size:11px;color:var(--muted);margin-top:7px;line-height:1.55}
+
+  /* ===== Toast ===== */
+  .toast-wrap{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:200;display:flex;flex-direction:column;gap:7px;align-items:center;pointer-events:none}
+  .toast{background:#0f1b27;color:#eff6fb;padding:9px 15px;border-radius:10px;font-size:12.3px;box-shadow:0 12px 30px rgba(0,0,0,.25);display:flex;align-items:center;gap:8px;animation:toastIn .24s ease;max-width:min(520px,90vw);line-height:1.45}
+  .toast .ic{width:16px;height:16px;color:#5eead4;flex:none}
+  .toast.out{animation:toastOut .22s ease forwards}
+  @keyframes toastIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+  @keyframes toastOut{to{opacity:0;transform:translateY(6px)}}
+
+  /* ===== Blueprint section ===== */
+  .blueprint{padding:46px 0 30px}
+  .bp-head{max-width:840px;margin-bottom:22px}
+  .bp-kicker{font-size:11.5px;font-weight:700;letter-spacing:.16em;color:var(--accent);text-transform:uppercase;margin-bottom:6px}
+  .bp-head h2{margin:0 0 8px;font-size:clamp(23px,2.8vw,32px);line-height:1.25;letter-spacing:-.015em;color:var(--ink)}
+  .bp-head p{margin:0;color:var(--muted);font-size:13.5px;line-height:1.75}
+  .goal-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:22px}
+  .goal-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:17px 18px}
+  .goal-card .gn{font-family:var(--mono);font-size:11px;color:var(--accent);font-weight:700;margin-bottom:7px}
+  .goal-card h3{margin:0 0 5px;font-size:14.5px;color:var(--ink)}
+  .goal-card p{margin:0;color:var(--muted);font-size:12.3px;line-height:1.7}
+  .feature-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .feature-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:17px 18px;display:flex;gap:12px;align-items:flex-start}
+  .feature-icon{width:36px;height:36px;border-radius:10px;background:var(--accent-soft);color:#0b7569;display:grid;place-items:center;flex:none}
+  .feature-icon .ic{width:20px;height:20px}
+  .feature-icon.blue{background:var(--blue-soft);color:#1d4ed8}
+  .feature-icon.violet{background:var(--violet-soft);color:#6522d9}
+  .feature-icon.amber{background:var(--amber-soft);color:#985a05}
+  .feature-card h3{margin:0 0 4px;font-size:13.5px;color:var(--ink);display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+  .feature-card p{margin:0 0 7px;font-size:12px;color:var(--muted);line-height:1.68}
+  .feature-tag{font-size:10px;font-weight:700;padding:2px 6px;border-radius:5px;background:var(--accent-soft);color:#0b7569;white-space:nowrap}
+  .feature-tag.vision{background:var(--blue-soft);color:#1d4ed8}
+  .principles{margin-top:18px;background:linear-gradient(120deg,#0d1822,#11252a);border-radius:16px;padding:18px 20px;color:#dbe8f1}
+  .principles h3{margin:0 0 11px;font-size:13px;letter-spacing:.08em;color:#8fe1d6;font-weight:700}
+  .principle-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+  .principle{border:1px solid rgba(148,163,184,.18);background:rgba(15,27,38,.56);border-radius:10px;padding:9px 10px;font-size:11.3px;line-height:1.5;color:#bdd0df}
+  .principle b{display:block;color:#f1f8fc;font-size:11.8px;margin-bottom:2px}
+  .page-foot{border-top:1px solid var(--line);padding:18px 0 28px;color:var(--muted);font-size:11.5px}
+  .page-foot .wrap{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+
+  /* ===== Responsive ===== */
+  @media(max-width:1080px){
+    .hero-grid{grid-template-columns:1fr;gap:22px}
+    .hero-side{grid-template-columns:repeat(3,1fr)}
+    .overview-grid,.ai-layout{grid-template-columns:1fr}
+    .evidence-legend{grid-template-columns:repeat(2,1fr)}
+    .feature-grid{grid-template-columns:repeat(2,1fr)}
+    .principle-grid{grid-template-columns:repeat(3,1fr)}
+  }
+  @media(max-width:900px){
+    .wrap{padding:0 16px}
+    .page-hero{padding:28px 0 130px}
+    .app-window{margin-left:0;margin-right:0;border-radius:14px}
+    .app-body{grid-template-columns:1fr;height:auto}
+    .sidebar{flex-direction:row;align-items:center;overflow-x:auto;padding:8px 10px;gap:4px;border-right:0;border-bottom:1px solid rgba(148,163,184,.14)}
+    .side-brand,.side-foot,.side-group-title,.side-sep,.side-bottom{display:none}
+    .side-group{display:flex;gap:4px;margin:0}
+    .side-btn{white-space:nowrap;padding:7px 9px;font-size:12px}
+    .side-btn.active::before{display:none}
+    .side-btn .badge{display:none}
+    .workspace{min-height:0}
+    .topbar{height:auto;min-height:58px;padding:9px 14px}
+    .topbar p{display:none}
+    .top-search{width:170px}
+    .views{height:760px}
+    .view{padding:14px 14px 20px}
+    .overview-hero{grid-template-columns:1fr}
+    .score-ring{display:none}
+    .kpi-grid{grid-template-columns:repeat(2,1fr)}
+    .receipt-layout{grid-template-columns:1fr}
+    .receipt-panel{min-height:0}
+    .dup-member{grid-template-columns:1fr 1fr;gap:6px}
+    .dup-member .member-actions{grid-column:1/-1;justify-content:flex-start}
+    .goal-grid{grid-template-columns:1fr}
+    .hero-side{grid-template-columns:1fr}
+    .hero-side-card:nth-child(n+2){display:none}
+  }
+  @media(max-width:640px){
+    .feature-grid{grid-template-columns:1fr}
+    .principle-grid{grid-template-columns:repeat(2,1fr)}
+    .kpi-grid{grid-template-columns:1fr 1fr}
+    .scan-banner{align-items:flex-start;flex-wrap:wrap}
+    .scan-meta{min-width:calc(100% - 76px)}
+    .scan-banner>.btn{width:100%}
+    .evidence-legend{grid-template-columns:1fr}
+    .preview-grid{grid-template-columns:1fr}
+    .tour-bar{padding:8px}
+    .win-center{display:none}
+    .win-state{font-size:10px}
+  }
+  @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+
+<!-- Phosphor icons (regular weight, MIT) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-grid" viewBox="0 0 256 256"><path d="M104,40H56A16,16,0,0,0,40,56v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,104,40Zm0,64H56V56h48v48Zm96-64H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Zm0,64H152V56h48v48Zm-96,32H56a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,104,136Zm0,64H56V152h48v48Zm96-64H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,200,136Zm0,64H152V152h48v48Z"/></symbol>
+  <symbol id="i-wave" viewBox="0 0 256 256"><path d="M56,96v64a8,8,0,0,1-16,0V96a8,8,0,0,1,16,0ZM88,24a8,8,0,0,0-8,8V224a8,8,0,0,0,16,0V32A8,8,0,0,0,88,24Zm40,32a8,8,0,0,0-8,8V192a8,8,0,0,0,16,0V64A8,8,0,0,0,128,56Zm40,32a8,8,0,0,0-8,8v64a8,8,0,0,0,16,0V96A8,8,0,0,0,168,88Zm40-16a8,8,0,0,0-8,8v96a8,8,0,0,0,16,0V80A8,8,0,0,0,208,72Z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 256 256"><path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"/></symbol>
+  <symbol id="i-stack" viewBox="0 0 256 256"><path d="M230.91,172A8,8,0,0,1,228,182.91l-96,56a8,8,0,0,1-8.06,0l-96-56A8,8,0,0,1,36,169.09l92,53.65,92-53.65A8,8,0,0,1,230.91,172ZM220,121.09l-92,53.65L36,121.09A8,8,0,0,0,28,134.91l96,56a8,8,0,0,0,8.06,0l96-56A8,8,0,1,0,220,121.09ZM24,80a8,8,0,0,1,4-6.91l96-56a8,8,0,0,1,8.06,0l96,56a8,8,0,0,1,0,13.82l-96,56a8,8,0,0,1-8.06,0l-96-56A8,8,0,0,1,24,80Zm23.88,0L128,126.74,208.12,80,128,33.26Z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 256 256"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm64-88a8,8,0,0,1-8,8H128a8,8,0,0,1-8-8V72a8,8,0,0,1,16,0v48h48A8,8,0,0,1,192,128Z"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 256 256"><path d="M197.58,129.06,146,110l-19-51.62a15.92,15.92,0,0,0-29.88,0L78,110l-51.62,19a15.92,15.92,0,0,0,0,29.88L78,178l19,51.62a15.92,15.92,0,0,0,29.88,0L146,178l51.62-19a15.92,15.92,0,0,0,0-29.88ZM137,164.22a8,8,0,0,0-4.74,4.74L112,223.85,91.78,169A8,8,0,0,0,87,164.22L32.15,144,87,123.78A8,8,0,0,0,91.78,119L112,64.15,132.22,119a8,8,0,0,0,4.74,4.74L191.85,144ZM144,40a8,8,0,0,1,8-8h16V16a8,8,0,0,1,16,0V32h16a8,8,0,0,1,0,16H184V64a8,8,0,0,1-16,0V48H152A8,8,0,0,1,144,40ZM248,88a8,8,0,0,1-8,8h-8v8a8,8,0,0,1-16,0V96h-8a8,8,0,0,1,0-16h8V72a8,8,0,0,1,16,0v8h8A8,8,0,0,1,248,88Z"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 256 256"><path d="M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm109.94-52.79a8,8,0,0,0-3.89-5.4l-29.83-17-.12-33.62a8,8,0,0,0-2.83-6.08,111.91,111.91,0,0,0-36.72-20.67,8,8,0,0,0-6.46.59L128,41.85,97.88,25a8,8,0,0,0-6.47-.6A112.1,112.1,0,0,0,54.73,45.15a8,8,0,0,0-2.83,6.07l-.15,33.65-29.83,17a8,8,0,0,0-3.89,5.4,106.47,106.47,0,0,0,0,41.56,8,8,0,0,0,3.89,5.4l29.83,17,.12,33.62a8,8,0,0,0,2.83,6.08,111.91,111.91,0,0,0,36.72,20.67,8,8,0,0,0,6.46-.59L128,214.15,158.12,231a7.91,7.91,0,0,0,3.9,1,8.09,8.09,0,0,0,2.57-.42,112.1,112.1,0,0,0,36.68-20.73,8,8,0,0,0,2.83-6.07l.15-33.65,29.83-17a8,8,0,0,0,3.89-5.4A106.47,106.47,0,0,0,237.94,107.21Zm-15,34.91-28.57,16.25a8,8,0,0,0-3,3c-.58,1-1.19,2.06-1.81,3.06a7.94,7.94,0,0,0-1.22,4.21l-.15,32.25a95.89,95.89,0,0,1-25.37,14.3L134,199.13a8,8,0,0,0-3.91-1h-.19c-1.21,0-2.43,0-3.64,0a8.08,8.08,0,0,0-4.1,1l-28.84,16.1A96,96,0,0,1,67.88,201l-.11-32.2a8,8,0,0,0-1.22-4.22c-.62-1-1.23-2-1.8-3.06a8.09,8.09,0,0,0-3-3.06l-28.6-16.29a90.49,90.49,0,0,1,0-28.26L61.67,97.63a8,8,0,0,0,3-3c.58-1,1.19-2.06,1.81-3.06a7.94,7.94,0,0,0,1.22-4.21l.15-32.25a95.89,95.89,0,0,1,25.37-14.3L122,56.87a8,8,0,0,0,4.1,1c1.21,0,2.43,0,3.64,0a8.08,8.08,0,0,0,4.1-1l28.84-16.1A96,96,0,0,1,188.12,55l.11,32.2a8,8,0,0,0,1.22,4.22c.62,1,1.23,2,1.8,3.06a8.09,8.09,0,0,0,3,3.06l28.6,16.29A90.49,90.49,0,0,1,222.9,142.12Z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 256 256"><path d="M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.26,47,25.53a8,8,0,0,0,4.2,0c1-.27,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm0,72c0,37.07-13.66,67.16-40.6,89.42A129.3,129.3,0,0,1,128,223.62a128.25,128.25,0,0,1-38.92-21.81C61.82,179.51,48,149.3,48,112l0-56,160,0ZM82.34,141.66a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32l-56,56a8,8,0,0,1-11.32,0Z"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 256 256"><path d="M216,72H131.31L104,44.69A15.86,15.86,0,0,0,92.69,40H40A16,16,0,0,0,24,56V200.62A15.4,15.4,0,0,0,39.38,216H216.89A15.13,15.13,0,0,0,232,200.89V88A16,16,0,0,0,216,72ZM40,56H92.69l16,16H40ZM216,200H40V88H216Z"/></symbol>
+  <symbol id="i-folder-open" viewBox="0 0 256 256"><path d="M245,110.64A16,16,0,0,0,232,104H216V88a16,16,0,0,0-16-16H130.67L102.94,51.2a16.14,16.14,0,0,0-9.6-3.2H40A16,16,0,0,0,24,64V208h0a8,8,0,0,0,8,8H211.1a8,8,0,0,0,7.59-5.47l28.49-85.47A16.05,16.05,0,0,0,245,110.64ZM93.34,64,123.2,86.4A8,8,0,0,0,128,88h72v16H69.77a16,16,0,0,0-15.18,10.94L40,158.7V64Zm112,136H43.1l26.67-80H232Z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 256 256"><path d="M232.4,114.49,88.32,26.35a16,16,0,0,0-16.2-.3A15.86,15.86,0,0,0,64,39.87V216.13A15.94,15.94,0,0,0,80,232a16.07,16.07,0,0,0,8.36-2.35L232.4,141.51a15.81,15.81,0,0,0,0-27ZM80,215.94V40l143.83,88Z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 256 256"><path d="M200,32H160a16,16,0,0,0-16,16V208a16,16,0,0,0,16,16h40a16,16,0,0,0,16-16V48A16,16,0,0,0,200,32Zm0,176H160V48h40ZM96,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16H96a16,16,0,0,0,16-16V48A16,16,0,0,0,96,32Zm0,176H56V48H96Z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 256 256"><path d="M224,48V96a8,8,0,0,1-8,8H168a8,8,0,0,1,0-16h28.69L182.06,73.37a79.56,79.56,0,0,0-56.13-23.43h-.45A79.52,79.52,0,0,0,69.59,72.71,8,8,0,0,1,58.41,61.27a96,96,0,0,1,135,.79L208,76.69V48a8,8,0,0,1,16,0ZM186.41,183.29a80,80,0,0,1-112.47-.66L59.31,168H88a8,8,0,0,0,0-16H40a8,8,0,0,0-8,8v48a8,8,0,0,0,16,0V179.31l14.63,14.63A95.43,95.43,0,0,0,130,222.06h.53a95.36,95.36,0,0,0,67.07-27.33,8,8,0,0,0-11.18-11.44Z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 256 256"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"/></symbol>
+  <symbol id="i-check-circle" viewBox="0 0 256 256"><path d="M173.66,98.34a8,8,0,0,1,0,11.32l-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35A8,8,0,0,1,173.66,98.34ZM232,128A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128Z"/></symbol>
+  <symbol id="i-warning" viewBox="0 0 256 256"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm-8-80V80a8,8,0,0,1,16,0v56a8,8,0,0,1-16,0Zm20,36a12,12,0,1,1-12-12A12,12,0,0,1,140,172Z"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 256 256"><path d="M247.31,124.76c-.35-.79-8.82-19.58-27.65-38.41C194.57,61.26,162.88,48,128,48S61.43,61.26,36.34,86.35C17.51,105.18,9,124,8.69,124.76a8,8,0,0,0,0,6.5c.35.79,8.82,19.57,27.65,38.4C61.43,194.74,93.12,208,128,208s66.57-13.26,91.66-38.34c18.83-18.83,27.3-37.61,27.65-38.4A8,8,0,0,0,247.31,124.76ZM128,192c-30.78,0-57.67-11.19-79.93-33.25A133.47,133.47,0,0,1,25,128,133.33,133.33,0,0,1,48.07,97.25C70.33,75.19,97.22,64,128,64s57.67,11.19,79.93,33.25A133.46,133.46,0,0,1,231.05,128C223.84,141.46,192.43,192,128,192Zm0-112a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Z"/></symbol>
+  <symbol id="i-music" viewBox="0 0 256 256"><path d="M212.92,17.69a8,8,0,0,0-6.86-1.45l-128,32A8,8,0,0,0,72,56V166.08A36,36,0,1,0,88,196V110.25l112-28v51.83A36,36,0,1,0,216,164V24A8,8,0,0,0,212.92,17.69ZM52,216a20,20,0,1,1,20-20A20,20,0,0,1,52,216ZM88,93.75V62.25l112-28v31.5ZM180,184a20,20,0,1,1,20-20A20,20,0,0,1,180,184Z"/></symbol>
+  <symbol id="i-export" viewBox="0 0 256 256"><path d="M216,112v96a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V112A16,16,0,0,1,56,96H80a8,8,0,0,1,0,16H56v96H200V112H176a8,8,0,0,1,0-16h24A16,16,0,0,1,216,112ZM93.66,69.66,120,43.31V136a8,8,0,0,0,16,0V43.31l26.34,26.35a8,8,0,0,0,11.32-11.32l-40-40a8,8,0,0,0-11.32,0l-40,40A8,8,0,0,0,93.66,69.66Z"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 256 256"><path d="M128,112a28,28,0,0,0-8,54.83V184a8,8,0,0,0,16,0V166.83A28,28,0,0,0,128,112Zm0,40a12,12,0,1,1,12-12A12,12,0,0,1,128,152Zm80-72H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80ZM96,56a32,32,0,0,1,64,0V80H96ZM208,208H48V96H208V208Z"/></symbol>
+  <symbol id="i-drive" viewBox="0 0 256 256"><path d="M208,136H48a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V152A16,16,0,0,0,208,136Zm0,64H48V152H208v48Zm0-160H48A16,16,0,0,0,32,56v48a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V56A16,16,0,0,0,208,40Zm0,64H48V56H208v48ZM192,80a12,12,0,1,1-12-12A12,12,0,0,1,192,80Zm0,96a12,12,0,1,1-12-12A12,12,0,0,1,192,176Z"/></symbol>
+  <symbol id="i-list" viewBox="0 0 256 256"><path d="M80,64a8,8,0,0,1,8-8H216a8,8,0,0,1,0,16H88A8,8,0,0,1,80,64Zm136,56H88a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16Zm0,64H88a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16ZM44,52A12,12,0,1,0,56,64,12,12,0,0,0,44,52Zm0,64a12,12,0,1,0,12,12A12,12,0,0,0,44,116Zm0,64a12,12,0,1,0,12,12A12,12,0,0,0,44,180Z"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 256 256"><path d="M221.66,133.66l-72,72a8,8,0,0,1-11.32-11.32L196.69,136H40a8,8,0,0,1,0-16H196.69L138.34,61.66a8,8,0,0,1,11.32-11.32l72,72A8,8,0,0,1,221.66,133.66Z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 256 256"><path d="M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z"/></symbol>
+  <symbol id="i-magic" viewBox="0 0 256 256"><path d="M48,64a8,8,0,0,1,8-8H72V40a8,8,0,0,1,16,0V56h16a8,8,0,0,1,0,16H88V88a8,8,0,0,1-16,0V72H56A8,8,0,0,1,48,64ZM184,192h-8v-8a8,8,0,0,0-16,0v8h-8a8,8,0,0,0,0,16h8v8a8,8,0,0,0,16,0v-8h8a8,8,0,0,0,0-16Zm56-48H224V128a8,8,0,0,0-16,0v16H192a8,8,0,0,0,0,16h16v16a8,8,0,0,0,16,0V160h16a8,8,0,0,0,0-16ZM219.31,80,80,219.31a16,16,0,0,1-22.62,0L36.68,198.63a16,16,0,0,1,0-22.63L176,36.69a16,16,0,0,1,22.63,0l20.68,20.68A16,16,0,0,1,219.31,80Zm-54.63,32L144,91.31l-96,96L68.68,208ZM208,68.69,187.31,48l-32,32L176,100.69Z"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 256 256"><path d="M40,88H73a32,32,0,0,0,62,0h81a8,8,0,0,0,0-16H135a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16Zm64-24A16,16,0,1,1,88,80,16,16,0,0,1,104,64ZM216,168H199a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16h97a32,32,0,0,0,62,0h17a8,8,0,0,0,0-16Zm-48,24a16,16,0,1,1,16-16A16,16,0,0,1,168,192Z"/></symbol>
+  <symbol id="i-info" viewBox="0 0 256 256"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm16-40a8,8,0,0,1-8,8,16,16,0,0,0-16-16V128a8,8,0,0,1,16,0v40A8,8,0,0,1,144,176ZM112,84a12,12,0,1,1,12,12A12,12,0,0,1,112,84Z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 256 256"><path d="M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM160,51.31,188.69,80H160ZM200,216H56V40h88V88a8,8,0,0,0,8,8h48V216Zm-32-80a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,136Zm0,32a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,168Z"/></symbol>
+  <symbol id="i-caret" viewBox="0 0 256 256"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 256 256"><path d="M140,128a12,12,0,1,1-12-12A12,12,0,0,1,140,128Zm56-12a12,12,0,1,0,12,12A12,12,0,0,0,196,116ZM60,116a12,12,0,1,0,12,12A12,12,0,0,0,60,116Z"/></symbol>
+</svg>
+
+<!-- ===== Page hero ===== -->
+<header class="page-hero">
+  <div class="wrap">
+    <div class="hero-top">
+      <div class="brand-lockup">
+        <span class="brand-mark"><svg class="ic"><use href="#i-wave"/></svg></span>
+        <span>SonicCheck<small>声鉴 · 曲库管家</small></span>
+      </div>
+      <div class="hero-tag"><b>概念原型</b> · 基于 v3.0.0 能力基线的目标形态</div>
+    </div>
+    <div class="hero-grid">
+      <div>
+        <div class="hero-kicker">Product Vision · Interactive Prototype</div>
+        <h1>把每一首歌，整理成<br><span>可验证、可回退、可携带</span>的本地曲库。</h1>
+        <p class="hero-lead">这是 SonicCheck 面向最终形态的产品概念原型：一个本地优先、证据先于结论的 HiFi 曲库整理工作台。它不是当前版本的界面截图，而是把已有能力收进统一壳层后的目标体验——扫描鉴定、跨库洞察、可回执整理、便携凭据与能力化 AI，在一个窗口里完成。</p>
+        <div class="hero-cta">
+          <a class="btn-hero primary" href="#prototype"><svg class="ic"><use href="#i-play"/></svg>体验交互原型</a>
+          <a class="btn-hero ghost" href="#blueprint"><svg class="ic"><use href="#i-list"/></svg>查看功能蓝图</a>
+        </div>
+        <div class="hero-note">
+          <span><svg class="ic"><use href="#i-shield"/></svg>本地优先 · 离线可用</span>
+          <span><svg class="ic"><use href="#i-check-circle"/></svg>页面数据均为演示数据</span>
+          <span><svg class="ic"><use href="#i-info"/></svg>原型布局为目标概念，不代表当前版本已全部实现</span>
+        </div>
+      </div>
+      <div class="hero-side">
+        <div class="hero-side-card">
+          <div class="k">最终形态 · 一句话</div>
+          <div class="v"><b>一个窗口</b>看全曲库健康；<b>一套证据</b>解释每个判断；<b>每一步</b>都可确认、可撤销、可导出回执。</div>
+        </div>
+        <div class="hero-side-card">
+          <div class="k">原型覆盖</div>
+          <div class="v">工作台总览 · 扫描鉴定 · 跨库查重 · 整理记录 · AI 助手 · 便携保险箱（均可点击体验）</div>
+        </div>
+        <div class="hero-side-card">
+          <div class="k">边界不变</div>
+          <div class="v">AI 只建议不执行 · 文件只进隔离区不真删 · 不绕过 DRM · 密钥不落明文</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<!-- ===== Tour ===== -->
+<div class="wrap tour-wrap" id="prototype">
+  <div class="tour-bar">
+    <span class="label"><svg class="ic"><use href="#i-magic"/></svg>原型导览</span>
+    <button class="tour-btn" onclick="navigate('overview')"><span class="n">01</span>工作台总览</button>
+    <button class="tour-btn" onclick="navigate('scan')"><span class="n">02</span>扫描鉴定</button>
+    <button class="tour-btn" onclick="navigate('dupes')"><span class="n">03</span>跨库查重</button>
+    <button class="tour-btn" onclick="navigate('receipts')"><span class="n">04</span>整理记录</button>
+    <button class="tour-btn" onclick="navigate('ai')"><span class="n">05</span>AI 助手</button>
+    <button class="tour-btn" onclick="openSettings()"><span class="n">06</span>便携保险箱</button>
+  </div>
+</div>
+
+<!-- ===== App window ===== -->
+<div class="app-stage">
+  <div class="app-window" id="appWindow">
+    <div class="win-bar">
+      <div class="win-brand">
+        <span class="mini"><svg class="ic"><use href="#i-wave"/></svg></span>
+        SonicCheck
+        <span class="pill">概念原型</span>
+      </div>
+      <div class="win-center"><b id="crumbRoot">工作台</b> / <span id="crumbView">总览</span></div>
+      <div class="win-state"><span class="dot-live"></span>本地模式 · 演示数据</div>
+      <div class="win-controls" aria-hidden="true"><span>─</span><span>□</span><span>×</span></div>
+    </div>
+
+    <div class="app-body">
+      <!-- Sidebar -->
+      <aside class="sidebar">
+        <div class="side-brand">
+          <span class="mark"><svg class="ic"><use href="#i-wave"/></svg></span>
+          <div><b>SonicCheck</b><small>声鉴 · 曲库管家</small></div>
+        </div>
+
+        <div class="side-group">
+          <div class="side-group-title">工作区</div>
+          <button class="side-btn active" data-view="overview" onclick="navigate('overview')"><svg class="ic"><use href="#i-grid"/></svg>总览</button>
+          <button class="side-btn" data-view="scan" onclick="navigate('scan')"><svg class="ic"><use href="#i-wave"/></svg>扫描鉴定<span class="badge">9 样本</span></button>
+          <button class="side-btn" data-view="dupes" onclick="navigate('dupes')"><svg class="ic"><use href="#i-stack"/></svg>跨库查重<span class="badge">37 组</span></button>
+          <button class="side-btn" data-view="receipts" onclick="navigate('receipts')"><svg class="ic"><use href="#i-clock"/></svg>整理记录<span class="badge warm">3 批</span></button>
+          <button class="side-btn" data-view="ai" onclick="navigate('ai')"><svg class="ic"><use href="#i-sparkle"/></svg>AI 助手<span class="badge">4 条</span></button>
+        </div>
+
+        <div class="side-group">
+          <div class="side-group-title">系统</div>
+          <button class="side-btn" onclick="openSettings()"><svg class="ic"><use href="#i-gear"/></svg>设置与便携保险箱</button>
+        </div>
+
+        <div class="side-bottom">
+          <div class="side-lib">
+            <div class="k">当前曲库</div>
+            <div class="name"><span class="lib-dot" id="sideLibDot"></span><span id="currentLibName">主曲库</span></div>
+            <div class="path" id="currentLibPath">D:\Music</div>
+            <button class="swap" onclick="cycleLibrary()"><svg class="ic" style="width:13px;height:13px"><use href="#i-refresh"/></svg>切换曲库</button>
+          </div>
+          <div class="side-foot">本地优先 · 只读面板不写库<br>原型基于 v3.0.0 能力基线</div>
+        </div>
+      </aside>
+
+      <!-- Workspace -->
+      <div class="workspace">
+        <header class="topbar">
+          <div style="min-width:0">
+            <h2 id="viewTitle">工作台总览</h2>
+            <p id="viewSubtitle">2 个在线曲库 · 43,280 首 · 1 个离线 · 演示数据</p>
+          </div>
+          <div class="topbar-actions">
+            <div class="top-search" id="topSearchWrap">
+              <svg class="ic"><use href="#i-search"/></svg>
+              <input id="globalSearch" type="search" placeholder="搜索当前结果…" oninput="applyScanFilter()">
+            </div>
+            <button class="icon-btn" title="刷新当前视图" onclick="toast('已刷新当前视图（演示）')"><svg class="ic"><use href="#i-refresh"/></svg></button>
+            <button class="ghost-btn unlocked" id="topVaultBtn" onclick="openSettings()"><svg class="ic"><use href="#i-lock"/></svg><span id="topVaultBtnLabel">便携保险箱：已解锁</span></button>
+          </div>
+        </header>
+
+        <div class="views">
+          <!-- ===== View: Overview ===== -->
+          <section class="view active" id="view-overview">
+            <div class="overview-hero">
+              <div>
+                <div class="k">LOCAL LIBRARY WORKBENCH</div>
+                <h3>曲库健康，一眼看清。</h3>
+                <p>2 个在线曲库共 43,280 首，1 个离线。780 首疑似假无损，12 项待你确认——所有判断都有证据，每个动作都可回退。</p>
+                <div class="hero-actions">
+                  <button class="btn primary" onclick="navigate('scan')"><svg class="ic"><use href="#i-play"/></svg>开始扫描鉴定</button>
+                  <button class="btn dark-ghost" onclick="navigate('dupes')"><svg class="ic"><use href="#i-stack"/></svg>运行跨库查重</button>
+                </div>
+              </div>
+              <div>
+                <div class="score-ring"><div class="inner"><div class="num">86</div><div class="lbl">曲库健康分</div></div></div>
+                <div class="score-caption">演示数据 · 综合假无损率、待处理与离线状态</div>
+              </div>
+            </div>
+
+            <div class="kpi-grid">
+              <div class="kpi">
+                <div class="lbl"><svg class="ic" style="width:14px;height:14px"><use href="#i-music"/></svg>在线曲目</div>
+                <div class="num">43,280</div>
+                <div class="sub"><b>+12</b> 新歌待入库</div>
+              </div>
+              <div class="kpi rose">
+                <div class="lbl"><svg class="ic" style="width:14px;height:14px"><use href="#i-warning"/></svg>疑似假无损</div>
+                <div class="num">780</div>
+                <div class="sub">占在线曲目 <b style="color:var(--rose)">1.8%</b></div>
+              </div>
+              <div class="kpi amber">
+                <div class="lbl"><svg class="ic" style="width:14px;height:14px"><use href="#i-list"/></svg>待处理</div>
+                <div class="num">12</div>
+                <div class="sub">5 项来自主曲库 · 7 项来自移动硬盘</div>
+              </div>
+              <div class="kpi blue">
+                <div class="lbl"><svg class="ic" style="width:14px;height:14px"><use href="#i-stack"/></svg>重复候选</div>
+                <div class="num">37 <span style="font-size:12px;font-weight:600;color:var(--muted)">组</span></div>
+                <div class="sub">高置信 33 组 · 弱同名 4 组</div>
+              </div>
+            </div>
+
+            <div class="overview-grid">
+              <div class="card card-pad">
+                <div class="card-head">
+                  <h3><svg class="ic"><use href="#i-drive"/></svg>曲库健康</h3>
+                  <span class="more" onclick="navigate('dupes')">查看跨库视图 <svg class="ic" style="width:12px;height:12px"><use href="#i-caret"/></svg></span>
+                </div>
+                <table class="health-table">
+                  <thead><tr><th>曲库</th><th>曲目</th><th>假无损</th><th>待处理</th><th>上次校验</th><th>状态</th></tr></thead>
+                  <tbody id="healthBody">
+                    <tr class="health-row active" data-lib="main" onclick="selectLibrary('main')">
+                      <td><div class="lib-cell"><span class="lib-dot"></span><div><b>主曲库</b><small>D:\Music</small></div></div></td>
+                      <td>24,860</td><td><span class="pill fake">2.1%</span></td><td>5</td><td class="small muted">今天 21:32</td><td><span class="pill ok">在线</span></td>
+                    </tr>
+                    <tr class="health-row" data-lib="mobile" onclick="selectLibrary('mobile')">
+                      <td><div class="lib-cell"><span class="lib-dot"></span><div><b>移动硬盘</b><small>E:\HiFi</small></div></div></td>
+                      <td>18,420</td><td><span class="pill warn">1.4%</span></td><td>7</td><td class="small muted">今天 20:10</td><td><span class="pill ok">在线</span></td>
+                    </tr>
+                    <tr class="health-row" data-lib="nas" onclick="selectLibrary('nas')">
+                      <td><div class="lib-cell"><span class="lib-dot off"></span><div><b>NAS 备份库</b><small>\\NAS\Music</small></div></div></td>
+                      <td class="muted">—</td><td class="muted">—</td><td class="muted">—</td><td class="small muted">2 天前</td><td><span class="pill neutral">离线</span></td>
+                    </tr>
+                  </tbody>
+                </table>
+                <div class="sep"></div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                  <button class="btn soft tiny" onclick="toast('已打开主曲库待处理队列（演示）')">打开待处理队列</button>
+                  <button class="btn ghost tiny" onclick="toast('已登记当前曲库（演示）')">登记当前曲库</button>
+                  <button class="btn ghost tiny" onclick="toast('会先确认，再移除登记；不删除任何文件（演示）')">移除所选</button>
+                </div>
+              </div>
+
+              <div class="side-stack">
+                <div class="card card-pad">
+                  <div class="card-head" style="margin-bottom:5px"><h3><svg class="ic" style="color:var(--violet)"><use href="#i-sparkle"/></svg>AI 待复核</h3><span class="pill violet">4 组</span></div>
+                  <div class="advice-row">
+                    <div class="advice-icon teal"><svg class="ic"><use href="#i-sparkle"/></svg></div>
+                    <div><b>重复组保留建议</b><p>已生成 4 组建议，等待你采用或忽略；AI 不会自己动文件。</p></div>
+                    <span class="go" onclick="navigate('ai')">去复核 →</span>
+                  </div>
+                  <div class="advice-row">
+                    <div class="advice-icon amber"><svg class="ic"><use href="#i-warning"/></svg></div>
+                    <div><b>3 首低分曲目</b><p>建议先看证据，再决定是否加入待处理队列。</p></div>
+                    <span class="go" onclick="navigate('scan')">去查看 →</span>
+                  </div>
+                </div>
+
+                <div class="card card-pad">
+                  <div class="card-head" style="margin-bottom:5px"><h3><svg class="ic"><use href="#i-clock"/></svg>最近回执</h3><span class="more" onclick="navigate('receipts')">全部</span></div>
+                  <div class="advice-row">
+                    <div class="advice-icon blue"><svg class="ic"><use href="#i-folder-open"/></svg></div>
+                    <div><b>隔离清除 · #1042</b><p>移动硬盘 · 1 项成功 · 可在该库撤销</p></div>
+                    <span class="go" onclick="navigate('receipts')">查看 →</span>
+                  </div>
+                  <div class="advice-row">
+                    <div class="advice-icon teal"><svg class="ic"><use href="#i-file"/></svg></div>
+                    <div><b>标签写回 · #1041</b><p>主曲库 · 2 首成功 · 含写前备份</p></div>
+                    <span class="go" onclick="navigate('receipts')">查看 →</span>
+                  </div>
+                </div>
+
+                <div class="privacy-card">
+                  <svg class="ic"><use href="#i-shield"/></svg>
+                  <div><b>信任来自边界，不是口号</b><p>AI 只建议不执行 · 文件操作先预览后确认 · 隔离不真删 · 保险箱密钥仅在本次会话内存持有。</p></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ===== View: Scan ===== -->
+          <section class="view" id="view-scan">
+            <div class="scan-banner">
+              <div class="scan-ring" id="scanRing"><span id="scanPercent">100%</span></div>
+              <div class="scan-meta">
+                <div class="scan-line">
+                  <span class="pill ok" id="scanStatePill">已完成</span>
+                  <strong id="scanStatusText">扫描完成 · 24,860 首 · 用时 03:42</strong>
+                </div>
+                <div class="progress-track"><div class="progress-fill" id="scanProgress" style="width:100%"></div></div>
+                <div class="scan-sub">
+                  <span><svg class="ic"><use href="#i-music"/></svg><span id="scanCount">已分析 24,860 / 24,860</span></span>
+                  <span><svg class="ic"><use href="#i-clock"/></svg>缓存命中 83%</span>
+                  <span><svg class="ic"><use href="#i-check-circle"/></svg>ffmpeg 就绪</span>
+                  <span class="muted">当前：<b id="scanLibLabel" style="color:var(--ink-2)">主曲库</b></span>
+                </div>
+              </div>
+              <button class="btn primary" id="scanBtn" onclick="toggleScan()"><svg class="ic"><use href="#i-refresh"/></svg><span id="scanBtnLabel">重新扫描</span></button>
+            </div>
+
+            <div class="filter-row">
+              <div class="chips" id="scanChips">
+                <button class="chip active" data-filter="all" onclick="setScanFilter('all',this)">全部 <span class="count">9</span></button>
+                <button class="chip" data-filter="fake" onclick="setScanFilter('fake',this)">假无损 <span class="count">3</span></button>
+                <button class="chip" data-filter="upscale" onclick="setScanFilter('upscale',this)">升频 <span class="count">1</span></button>
+                <button class="chip" data-filter="low" onclick="setScanFilter('low',this)">低分 <span class="count">2</span></button>
+                <button class="chip" data-filter="dup" onclick="setScanFilter('dup',this)">重复组 <span class="count">1</span></button>
+                <button class="chip" data-filter="new" onclick="setScanFilter('new',this)">新歌 <span class="count">1</span></button>
+                <button class="chip" data-filter="drm" onclick="setScanFilter('drm',this)">DRM <span class="count">1</span></button>
+              </div>
+              <div class="small muted">点击任意行查看判定证据与频谱示意</div>
+            </div>
+
+            <div class="data-table-wrap">
+              <table class="data-table" id="scanTable">
+                <thead>
+                  <tr><th>文件</th><th>格式 / 码率</th><th>时长</th><th>评分</th><th>判定</th><th style="width:36px"></th></tr>
+                </thead>
+                <tbody id="scanBody">
+                  <tr data-id="t1" data-kind="true" onclick="openDetail('t1')">
+                    <td><div class="file-cell"><span class="file-ico"><svg class="ic"><use href="#i-music"/></svg></span><div><b>03 晴天.flac</b><small>周杰伦 · 叶惠美 · 主曲库</small></div></div></td>
+                    <td class="fmt-cell"><b>FLAC</b><small>44.1 kHz · 1,411 kbps</small></td><td>04:29</td><td><span class="score good">92</span></td><td><span class="pill ok">真无损</span></td><td><svg class="ic" style="color:#8ba0b3"><use href="#i-caret"/></svg></td>
+                  </tr>
+                  <tr data-id="t2" data-kind="fake" onclick="openDetail('t2')">
+                    <td><div class="file-cell"><span class="file-ico fake"><svg class="ic"><use href="#i-warning"/></svg></span><div><b>01 夜曲 (Live).flac</b><small>周杰伦 · 十一月的萧邦 · 主曲库</small></div></div></td>
+                    <td class="fmt-cell"><b>FLAC</b><small>48 kHz · 1,536 kbps</small></td><td>04:42</td><td><span class="score bad">42</span></td><td><span class="pill fake">假无损</span></td><td><svg class="ic" style="color:#8ba0b3"><use href="#i-caret"/></svg></td>
+                  </tr>
+                  <tr data-id="t3" data-kind="fake" onclick="openDetail('t3')">
+                    <td><div class="file-cell"><span class="file-ico fake"><svg class="ic"><use href="#i-warning"/></svg></span><div><b>04 七里香.flac</b><small>周杰伦 · 七里香 · 主曲库</small></div></div></td>
+                    <td class="fmt-cell"><b>FLAC</b><small>44.1 kHz · 1,058 kbps</small></td><td>04:59</td><td><span class="score bad">48</span></td><td><span class="pill fake">假无损</span></td><td><svg class="ic" style="color:#8ba0b3"><use href="#i-caret"/></svg></td>
+                  </tr>
+                  <tr data-id="t4" data-kind="upscale" onclick="openDetail('t4')">
+                    <td><div class="file-cell"><span class="file-ico upscale"><svg class="ic"><use href="#i-wave"/></svg></span><div><b>09 珊瑚海.flac</b><small>周杰伦 / 梁心颐 · 十一月的萧邦 · 移动硬盘</small></div></div></td>
+                    <td class="fmt-cell"><b>FLAC</b><small>96 kHz · 2,304 kbps</small></td><td>04:15</td><td><span class="score mid">55</span></td><td><span class="pill warn">疑似升频</span></td><td><svg class="ic" style="color:#8ba0b3"><use href="#i-caret"/></svg></td>
+                  </tr>
+                  <tr data-id="t5" data-kind="low" onclick="openDetail('t5')">
+                    <td><div class="file-cell"><span class="file-ico low"><svg class="ic"><use href="#i-wave"/></svg></span><div><b>02 稻香 (Demo).flac</b><small>周杰伦 · 魔杰座 · 移动硬盘</small></div></div></td>
+                    <td class="fmt-cell"><b>FLAC</b><small>44.1 kHz · 1,411 kbps</small></td><td>04:01</td><td><span class="score bad">39</span></td><td><span class="pill warn">低分</span></td><td><svg class="ic" style="color:#8ba0b3"><use href="#i-caret"/></svg></td>
+                  </tr>
+                  <tr data-id="t6" data-kind="fake low" onclick="openDetail('t6')">
+                    <td><div class="file-cell"><span class="file-ico fake"><svg class="ic"><use href="#i-warning"/></svg></span><div><b>12 兰亭序.flac</b><small>周杰伦 · 魔杰座 · 主曲库</small></div></div></td>
+                    <td class="fmt-cell"><b>FLAC</b><small>44.1 kHz · 921 kbps</small></td><td>04:14</td><td><span class="score bad">51</span></td><td><span class="pill fake">假无损</span></td><td><svg class="ic" style="color:#8ba0b3"><use href="#i-caret"/></svg></td>
+                  </tr>
+                  <tr data-id="t7" data-kind="true dup" onclick="openDetail('t7')">
+                    <td><div class="file-cell"><span class="file-ico dup"><svg class="ic"><use href="#i-stack"/></svg></span><div><b>03 告白气球.flac</b><small>周杰伦 · 周杰伦的床边故事 · 主曲库</small></div></div></td>
+                    <td class="fmt-cell"><b>FLAC</b><small>44.1 kHz · 1,411 kbps</small></td><td>03:35</td><td><span class="score good">88</span></td><td><span class="pill info">真无损 · 重复候选</span></td><td><svg class="ic" style="color:#8ba0b3"><use href="#i-caret"/></svg></td>
+                  </tr>
+                  <tr data-id="t8" data-kind="drm" onclick="openDetail('t8')">
+                    <td><div class="file-cell"><span class="file-ico drm"><svg class="ic"><use href="#i-lock"/></svg></span><div><b>download_01.m4p</b><small>未知歌手 · 下载目录 · 主曲库</small></div></div></td>
+                    <td class="fmt-cell"><b>M4P</b><small>44.1 kHz · 256 kbps</small></td><td>03:48</td><td><span class="score none">—</span></td><td><span class="pill violet">DRM 保护</span></td><td><svg class="ic" style="color:#8ba0b3"><use href="#i-caret"/></svg></td>
+                  </tr>
+                  <tr data-id="t9" data-kind="new" onclick="openDetail('t9')">
+                    <td><div class="file-cell"><span class="file-ico"><svg class="ic"><use href="#i-music"/></svg></span><div><b>new_track_1222.flac</b><small>新歌哨兵发现 · 主曲库 · 待分析</small></div></div></td>
+                    <td class="fmt-cell"><b>FLAC</b><small>48 kHz · 1,290 kbps</small></td><td>03:57</td><td><span class="score mid">67</span></td><td><span class="pill neutral">待人工</span></td><td><svg class="ic" style="color:#8ba0b3"><use href="#i-caret"/></svg></td>
+                  </tr>
+                  <tr class="empty-row" id="scanEmpty" style="display:none"><td colspan="6">当前筛选下没有曲目，试试其他条件。</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="table-note">
+              <span>演示样本 9 条（不代表完整曲库）；扫描进度与筛选为模拟交互。</span>
+              <div class="legend-strip">
+                <span><i class="legend-dot" style="background:#0e9f8a"></i>≥80 真无损</span>
+                <span><i class="legend-dot" style="background:#d97706"></i>60–79 需复核</span>
+                <span><i class="legend-dot" style="background:#d13452"></i>&lt;60 高风险</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- ===== View: Dupes ===== -->
+          <section class="view" id="view-dupes">
+            <div class="dup-top">
+              <div class="dup-summary">
+                <span class="pill info">证据基于上次扫描缓存</span>
+                <span>已搜索 <b>2</b> 个在线库 · <b>43,280</b> 首；离线 1；未扫描 0；读取失败 0</span>
+              </div>
+              <div class="dup-actions">
+                <label class="switch-label" for="weakToggle">
+                  <input type="checkbox" id="weakToggle" class="native-hidden" onchange="toggleWeak(this.checked)">
+                  <span class="switch-ui"></span>显示弱同名候选（仅参考）
+                </label>
+                <button class="btn primary" id="dupScanBtn" onclick="startDupScan()"><svg class="ic"><use href="#i-stack"/></svg><span id="dupScanLabel">扫描候选</span></button>
+                <button class="btn ghost" id="dupCancelBtn" style="display:none" onclick="cancelDupScan()">取消扫描</button>
+              </div>
+            </div>
+
+            <div class="dup-progress" id="dupProgress"><span>正在扫描跨库候选…</span><div class="bar"><i></i></div><span class="muted">只读状态库，不读取音频文件</span></div>
+
+            <div class="evidence-legend">
+              <div class="ev-card"><b><i class="ev-dot hash"></i>hash 一致</b><p>内容哈希相同，最高置信；可直接进入逐库处置确认。</p></div>
+              <div class="ev-card"><b><i class="ev-dot sig"></i>signature 一致</b><p>内容签名在容差内一致，按跨库对比较。</p></div>
+              <div class="ev-card"><b><i class="ev-dot fp"></i>fingerprint 声纹</b><p>声纹相似度，受缓存上限约束，展示相似度数值。</p></div>
+              <div class="ev-card"><b><i class="ev-dot weak"></i>weak_name 弱同名</b><p>仅歌名/文件名相同，默认隐藏且始终不可处置。</p></div>
+            </div>
+
+            <div class="dup-wrap" id="dupWrap">
+              <div class="dup-list">
+                <div class="dup-group">
+                  <div class="dup-head">
+                    <div class="dup-title"><span class="pill ok">hash 一致</span>晴天 — 周杰伦 <span class="muted">2 个成员 · 2 个曲库</span></div>
+                    <span class="pill ok">高置信</span>
+                  </div>
+                  <div class="dup-members">
+                    <div class="dup-member">
+                      <div class="lib-chip"><i></i>主曲库</div>
+                      <div class="path">周杰伦/叶惠美/03 晴天.flac<small>FLAC · 44.1 kHz · 04:29 · 24.8 MB</small></div>
+                      <div class="member-meta"><span class="pill neutral">缓存有效</span></div>
+                      <div class="member-actions">
+                        <button class="btn ghost tiny" onclick="toast('已定位到主曲库（演示）')">打开所在库</button>
+                        <button class="btn danger tiny" data-lib="主曲库" data-name="03 晴天.flac" onclick="openQuarantine(this)">移入隔离区…</button>
+                      </div>
+                    </div>
+                    <div class="dup-member">
+                      <div class="lib-chip"><i></i>移动硬盘</div>
+                      <div class="path">Backup/周杰伦精选/晴天.flac<small>FLAC · 44.1 kHz · 04:29 · 24.8 MB</small></div>
+                      <div class="member-meta"><span class="pill neutral">缓存有效</span></div>
+                      <div class="member-actions">
+                        <button class="btn ghost tiny" onclick="toast('已定位到移动硬盘（演示）')">打开所在库</button>
+                        <button class="btn danger tiny" data-lib="移动硬盘" data-name="晴天.flac" onclick="openQuarantine(this)">移入隔离区…</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="dup-group">
+                  <div class="dup-head">
+                    <div class="dup-title"><span class="pill violet">fingerprint 92%</span><span class="pill info">signature 一致</span>Hotel California — Eagles <span class="muted">2 个成员 · 2 个曲库</span></div>
+                    <span class="pill ok">高置信</span>
+                  </div>
+                  <div class="dup-members">
+                    <div class="dup-member">
+                      <div class="lib-chip"><i></i>主曲库</div>
+                      <div class="path">Eagles/Hotel California/01 Hotel California.flac<small>FLAC · 44.1 kHz · 06:30 · 39.1 MB</small></div>
+                      <div class="member-meta"><span class="pill neutral">缓存有效</span></div>
+                      <div class="member-actions">
+                        <button class="btn ghost tiny" onclick="toast('已定位到主曲库（演示）')">打开所在库</button>
+                        <button class="btn danger tiny" data-lib="主曲库" data-name="01 Hotel California.flac" onclick="openQuarantine(this)">移入隔离区…</button>
+                      </div>
+                    </div>
+                    <div class="dup-member">
+                      <div class="lib-chip"><i></i>移动硬盘</div>
+                      <div class="path">Backup/Rock/Eagles - Hotel California.flac<small>FLAC · 44.1 kHz · 06:31 · 38.9 MB</small></div>
+                      <div class="member-meta"><span class="stale-note"><svg class="ic" style="width:13px;height:13px"><use href="#i-warning"/></svg>文件已变化，请重新扫描</span></div>
+                      <div class="member-actions">
+                        <button class="btn ghost tiny" onclick="toast('已打开所在库（演示）')">打开所在库</button>
+                        <button class="btn danger tiny" disabled title="stale 成员禁止处置">移入隔离区…</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="dup-group weak-row">
+                  <div class="dup-head">
+                    <div class="dup-title"><span class="pill neutral">weak_name</span>Track 01 — 未知歌手 <span class="muted">2 个成员 · 仅参考</span></div>
+                    <span class="pill neutral">弱同名 · 不可处置</span>
+                  </div>
+                  <div class="dup-members">
+                    <div class="dup-member">
+                      <div class="lib-chip"><i></i>主曲库</div>
+                      <div class="path">Downloads/01. Track 01.flac<small>FLAC · 44.1 kHz · 03:42</small></div>
+                      <div class="member-meta"><span class="pill neutral">仅参考</span></div>
+                      <div class="member-actions"><button class="btn ghost tiny" onclick="toast('弱同名仅作参考，不进入处置（演示）')">仅查看</button><button class="btn danger tiny" disabled>移入隔离区…</button></div>
+                    </div>
+                    <div class="dup-member">
+                      <div class="lib-chip"><i></i>移动硬盘</div>
+                      <div class="path">Backup/Disc 02/01. Track 01.flac<small>FLAC · 44.1 kHz · 03:44</small></div>
+                      <div class="member-meta"><span class="pill neutral">仅参考</span></div>
+                      <div class="member-actions"><button class="btn ghost tiny" onclick="toast('弱同名仅作参考，不进入处置（演示）')">仅查看</button><button class="btn danger tiny" disabled>移入隔离区…</button></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="dupes-foot">
+                <svg class="ic"><use href="#i-shield"/></svg>
+                <span>逐库确认：处置仅移动目标库文件到该库 <b>_待清除/</b>，不真删，可在该库撤销；其他曲库不受影响，绝不合并 <span class="mono">library.db</span>。stale 成员与弱同名候选始终禁止处置。</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- ===== View: Receipts ===== -->
+          <section class="view" id="view-receipts">
+            <div class="receipt-top">
+              <div class="chips" id="receiptChips">
+                <button class="chip active" data-rfilter="all" onclick="setReceiptFilter('all',this)">全部</button>
+                <button class="chip" data-rfilter="quarantine" onclick="setReceiptFilter('quarantine',this)">隔离清除</button>
+                <button class="chip" data-rfilter="tag" onclick="setReceiptFilter('tag',this)">标签写回</button>
+                <button class="chip" data-rfilter="decision" onclick="setReceiptFilter('decision',this)">人工决定</button>
+                <button class="chip" data-rfilter="undoable" onclick="setReceiptFilter('undoable',this)">仅看可撤销</button>
+              </div>
+              <div class="export-group">
+                <span class="small muted" style="align-self:center;margin-right:2px">导出当前批次</span>
+                <button class="export-btn" onclick="exportReceipt('md')">Markdown</button>
+                <button class="export-btn" onclick="exportReceipt('csv')">CSV</button>
+                <button class="export-btn" onclick="exportReceipt('html')">HTML</button>
+              </div>
+            </div>
+
+            <div class="receipt-layout">
+              <div class="receipt-list" id="receiptList">
+                <div class="receipt-item active" data-batch="1042" data-type="quarantine" data-undo="1" onclick="selectBatch('1042')">
+                  <div class="rt"><span class="pill info">隔离清除</span><span class="time">今天 21:40</span></div>
+                  <b>批次 #1042 · 跨库查重隔离</b>
+                  <p>移动硬盘 · 将 晴天.flac 移入 _待清除/</p>
+                  <div class="rfoot"><span>成功 1 · 跳过 1</span><span class="pill ok">可撤销</span></div>
+                </div>
+                <div class="receipt-item" data-batch="1041" data-type="tag" data-undo="1" onclick="selectBatch('1041')">
+                  <div class="rt"><span class="pill ok">标签写回</span><span class="time">今天 21:12</span></div>
+                  <b>批次 #1041 · 标签写回</b>
+                  <p>主曲库 · 周杰伦 / 魔杰座 · 2 首</p>
+                  <div class="rfoot"><span>成功 2 · 跳过 0</span><span class="pill ok">可撤销</span></div>
+                </div>
+                <div class="receipt-item" data-batch="1040" data-type="decision" data-undo="1" onclick="selectBatch('1040')">
+                  <div class="rt"><span class="pill violet">人工决定</span><span class="time">今天 20:48</span></div>
+                  <b>批次 #1040 · 重复组保留项</b>
+                  <p>主曲库 · 采用 / 忽略各 1 条</p>
+                  <div class="rfoot"><span>成功 2 · 跳过 0</span><span class="pill ok">可撤销</span></div>
+                </div>
+              </div>
+
+              <div class="receipt-panel">
+                <!-- 1042 -->
+                <div class="receipt-detail active" data-batch="1042">
+                  <div class="receipt-head">
+                    <div><h4>批次 #1042 · 跨库查重隔离</h4><p>移动硬盘 · 2026-12-22 21:40 · 操作范围：<span class="mono">E:\HiFi</span></p></div>
+                    <span class="pill ok">可撤销</span>
+                  </div>
+                  <div class="receipt-stats">
+                    <div class="stat-box"><b>1</b><span>成功</span></div>
+                    <div class="stat-box"><b>1</b><span>跳过</span></div>
+                    <div class="stat-box"><b>1</b><span>可撤销</span></div>
+                    <div class="stat-box"><b>1</b><span>文件条目</span></div>
+                  </div>
+                  <div class="entries">
+                    <div class="entry" data-entry="ok">
+                      <input type="checkbox" onchange="updateReceiptUndo('1042')">
+                      <div><span class="ename">隔离 · Backup/周杰伦精选/晴天.flac</span><span class="ereason">移至 移动硬盘/_待清除/ · 不删除，可在该库还原</span></div>
+                      <span class="estatus">成功 · 未撤销</span>
+                    </div>
+                    <div class="entry skip">
+                      <input type="checkbox" disabled>
+                      <div><span class="ename">隔离 · Backup/旧版/晴天 (1).flac</span><span class="ereason">跳过原因：目标已存在，不覆盖</span></div>
+                      <span class="estatus">跳过</span>
+                    </div>
+                  </div>
+                  <div class="receipt-foot">
+                    <div class="receipt-note">勾选条目 = 只撤销选中项；不勾选 = 整批撤销。撤销前会再次预览确认，不覆盖、不自动连锁后续批次。</div>
+                    <button class="btn primary" id="undoBtn-1042" onclick="openUndo('1042')">整批撤销</button>
+                  </div>
+                </div>
+
+                <!-- 1041 -->
+                <div class="receipt-detail" data-batch="1041">
+                  <div class="receipt-head">
+                    <div><h4>批次 #1041 · 标签写回</h4><p>主曲库 · 2026-12-22 21:12 · 含写前备份，可恢复</p></div>
+                    <span class="pill ok">可撤销</span>
+                  </div>
+                  <div class="receipt-stats">
+                    <div class="stat-box"><b>2</b><span>成功</span></div>
+                    <div class="stat-box"><b>0</b><span>跳过</span></div>
+                    <div class="stat-box"><b>2</b><span>可撤销</span></div>
+                    <div class="stat-box"><b>2</b><span>文件条目</span></div>
+                  </div>
+                  <div class="entries">
+                    <div class="entry" data-entry="ok">
+                      <input type="checkbox" onchange="updateReceiptUndo('1041')">
+                      <div><span class="ename">标签写回 · 周杰伦/魔杰座/07 稻香.flac</span><span class="ereason">title / artist / album / track / year · 写前备份 + 写后校验</span></div>
+                      <span class="estatus">成功 · 未撤销</span>
+                    </div>
+                    <div class="entry" data-entry="ok">
+                      <input type="checkbox" onchange="updateReceiptUndo('1041')">
+                      <div><span class="ename">标签写回 · 周杰伦/魔杰座/08 说好的幸福呢.flac</span><span class="ereason">title / artist / album / track / year · 写前备份 + 写后校验</span></div>
+                      <span class="estatus">成功 · 未撤销</span>
+                    </div>
+                  </div>
+                  <div class="receipt-foot">
+                    <div class="receipt-note">标签写回携带写前备份与 post_sha256；撤销时冲突条目会跳过并说明原因。</div>
+                    <button class="btn primary" id="undoBtn-1041" onclick="openUndo('1041')">整批撤销</button>
+                  </div>
+                </div>
+
+                <!-- 1040 -->
+                <div class="receipt-detail" data-batch="1040">
+                  <div class="receipt-head">
+                    <div><h4>批次 #1040 · 重复组保留项</h4><p>主曲库 · 2026-12-22 20:48 · 人工决定（不产生 .bak 备份）</p></div>
+                    <span class="pill ok">可撤销</span>
+                  </div>
+                  <div class="receipt-stats">
+                    <div class="stat-box"><b>2</b><span>成功</span></div>
+                    <div class="stat-box"><b>0</b><span>跳过</span></div>
+                    <div class="stat-box"><b>2</b><span>可撤销</span></div>
+                    <div class="stat-box"><b>2</b><span>决定条目</span></div>
+                  </div>
+                  <div class="entries">
+                    <div class="entry" data-entry="ok">
+                      <input type="checkbox" onchange="updateReceiptUndo('1040')">
+                      <div><span class="ename">决定 · 采用 AI 保留建议：叶惠美/03 晴天.flac</span><span class="ereason">只改保留项与待处理标记，不移动 / 删除 / 改名任何文件</span></div>
+                      <span class="estatus">成功 · 未撤销</span>
+                    </div>
+                    <div class="entry" data-entry="ok">
+                      <input type="checkbox" onchange="updateReceiptUndo('1040')">
+                      <div><span class="ename">决定 · 忽略 AI 保留建议：精选/晴天.flac</span><span class="ereason">记录人工忽略决策，不影响任何文件</span></div>
+                      <span class="estatus">成功 · 未撤销</span>
+                    </div>
+                  </div>
+                  <div class="receipt-foot">
+                    <div class="receipt-note">人工决定统一进入 <span class="mono">decision_log</span>，撤销 = 写入反向决定行；可回到采用前状态。</div>
+                    <button class="btn primary" id="undoBtn-1040" onclick="openUndo('1040')">整批撤销</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ===== View: AI ===== -->
+          <section class="view" id="view-ai">
+            <div class="ai-layout">
+              <div class="ai-card">
+                <div class="ai-top">
+                  <h3><svg class="ic"><use href="#i-sparkle"/></svg>AI 助手 · 只建议，不执行</h3>
+                  <div class="ai-provider">
+                    <select class="select" id="aiProviderSelect" onchange="syncProvider(this.value)">
+                      <option value="ollama">Ollama 本地</option>
+                      <option value="openai">OpenAI 兼容</option>
+                    </select>
+                    <span class="pill ok" id="aiProviderState"><span class="dot" style="width:6px;height:6px;border-radius:50%;background:currentColor;display:inline-block"></span>已就绪（演示）</span>
+                  </div>
+                </div>
+                <div class="cap-row">
+                  <span class="cap-chip"><span class="dot"></span>文本能力</span>
+                  <span class="cap-chip" id="visionChip"><span class="dot"></span>视觉能力</span>
+                  <label class="switch-label" for="visionToggle" style="margin-left:auto">
+                    <input type="checkbox" id="visionToggle" class="native-hidden" checked onchange="toggleVision(this.checked)">
+                    <span class="switch-ui"></span>capabilities.vision
+                  </label>
+                </div>
+                <textarea class="query-box" id="aiInput" oninput="updateAiPreview()">两库里所有假无损且评分低于 60 的 FLAC</textarea>
+                <div class="sample-row">
+                  <button class="sample" onclick="fillQuery('两库里所有假无损且评分低于 60 的 FLAC')">假无损且评分低于 60</button>
+                  <button class="sample" onclick="fillQuery('找出重复候选里码率最高的一首')">查重里码率最高的</button>
+                  <button class="sample" onclick="fillQuery('只看歌手周杰伦的 24bit FLAC')">周杰伦 · 24bit FLAC</button>
+                </div>
+                <div class="ai-buttons">
+                  <button class="btn ghost" onclick="updateAiPreview(true)"><svg class="ic"><use href="#i-eye"/></svg>生成发送预览</button>
+                  <button class="btn primary" onclick="executeAi()"><svg class="ic"><use href="#i-magic"/></svg>确认并开始语义筛选</button>
+                </div>
+
+                <div class="preview-box">
+                  <div class="preview-title"><svg class="ic"><use href="#i-shield"/></svg>将发送给模型的是什么？</div>
+                  <div class="preview-grid">
+                    <div class="preview-cell"><b>1 条</b><span>查询句</span></div>
+                    <div class="preview-cell"><b>1 份</b><span>字段说明</span></div>
+                    <div class="preview-cell"><b>≈ <span id="previewTokens">186</span></b><span>估算 tokens</span></div>
+                  </div>
+                  <div class="preview-quote">“<span id="previewQuery">两库里所有假无损且评分低于 60 的 FLAC</span>”</div>
+                  <div class="preview-not"><b>不会发送：</b>音频 / PCM、曲目路径、曲目明细、API Key、Authorization 头。模型只把查询句翻译成过滤条件，筛选在本地只读执行；“视觉能力”关闭时，多模态入口自动置灰并拒绝。</div>
+                </div>
+
+                <div class="ai-results" id="aiResults">
+                  <div class="ai-results-head"><span>已搜索 2 个在线库 · 43,280 首；离线 1；未扫描 0；读取失败 0</span><span>命中 3 首 · 仅只读结果</span></div>
+                  <div class="ai-result-row"><b>01 夜曲 (Live).flac</b><span class="pill fake">假无损</span><button class="btn ghost tiny" onclick="navigate('scan')">查看</button><span class="score bad">42</span></div>
+                  <div class="ai-result-row"><b>04 七里香.flac</b><span class="pill fake">假无损</span><button class="btn ghost tiny" onclick="navigate('scan')">查看</button><span class="score bad">48</span></div>
+                  <div class="ai-result-row"><b>12 兰亭序.flac</b><span class="pill fake">假无损</span><button class="btn ghost tiny" onclick="navigate('scan')">查看</button><span class="score bad">51</span></div>
+                </div>
+              </div>
+
+              <div>
+                <div class="suggest-card">
+                  <div class="suggest-head">
+                    <h3><svg class="ic"><use href="#i-sparkle"/></svg>AI 保留建议</h3>
+                    <span class="pill violet" id="suggestBadge">待复核</span>
+                  </div>
+                  <div class="suggest-group">
+                    <div class="gtitle"><span>晴天 — 周杰伦 · 2 个成员</span><span class="conf">置信度 92%</span></div>
+                    <div class="suggest-line"><b>建议保留：</b>主曲库 / 周杰伦/叶惠美/03 晴天.flac</div>
+                    <ul class="suggest-reason">
+                      <li>无损校验通过，DR 9，频谱完整无断崖</li>
+                      <li>码率与标签完整度均高于另一成员</li>
+                      <li>同组另一成员建议作为重复项处理（需你确认）</li>
+                    </ul>
+                  </div>
+                  <div class="suggest-actions" id="suggestActions">
+                    <button class="btn primary" onclick="openAdopt()"><svg class="ic"><use href="#i-check"/></svg>采用建议</button>
+                    <button class="btn ghost" onclick="ignoreSuggestion()">忽略</button>
+                    <button class="btn ghost tiny" onclick="toast('只读查看完整理由（演示）')">查看理由</button>
+                  </div>
+                  <div class="adopted-box" id="adoptedBox">
+                    <svg class="ic"><use href="#i-check-circle"/></svg>
+                    <div><b>已采用 · 只改保留项与待处理标记</b><small>未移动 / 删除 / 改名任何文件 · 可在整理记录中撤销 <button class="btn ghost tiny" style="margin-left:4px" onclick="navigate('receipts')">查看回执</button></small></div>
+                  </div>
+                  <div class="ai-privacy" style="margin-top:12px">
+                    <b><svg class="ic"><use href="#i-shield"/></svg>发送与预算护栏</b>
+                    每次发送前展示类别 / 数量 / 估算 tokens；超出预算先确认；不序列化配置与密钥；AI 不可用不影响任何本地功能。
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <!-- Detail drawer (inside app window) -->
+    <div class="drawer-backdrop" id="drawerBackdrop" onclick="closeDetail()"></div>
+    <aside class="detail-drawer" id="detailDrawer" aria-hidden="true">
+      <div class="drawer-head">
+        <div><div class="k">判定详情</div><h3 id="detailTitle">—</h3><p id="detailMeta">—</p></div>
+        <button class="icon-btn" onclick="closeDetail()" aria-label="关闭详情"><svg class="ic"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="drawer-body" id="detailBody"></div>
+    </aside>
+  </div>
+</div>
+
+<!-- ===== Blueprint ===== -->
+<main class="blueprint" id="blueprint">
+  <div class="wrap">
+    <div class="bp-head">
+      <div class="bp-kicker">Product Blueprint · 目标形态说明</div>
+      <h2>最终形态：把分散的能力，收进一个可信的工作台。</h2>
+      <p>原型以 SonicCheck v3.0.0 的能力基线为底：扫描鉴定、曲库状态库、跨库只读洞察、回执中心、便携凭据保险箱与能力化 AI 均已具备基础。目标形态将「工作台」从弹窗式辅助入口提升为主导航壳层，让查看、判断、确认、回执在同一个窗口闭环；页面中的数字与曲目均为演示数据。</p>
+    </div>
+
+    <div class="goal-grid">
+      <div class="goal-card">
+        <div class="gn">GOAL 01</div>
+        <h3>一眼看懂</h3>
+        <p>曲库健康、假无损比例、待处理数量、离线状态与最近回执同屏呈现，先看全局，再决定从哪里开始。</p>
+      </div>
+      <div class="goal-card">
+        <div class="gn">GOAL 02</div>
+        <h3>一屏整理</h3>
+        <p>查歌、查重、回执与 AI 建议不再层层弹窗；只读面板与既有控制器复用同一套服务，数据保持一致。</p>
+      </div>
+      <div class="goal-card">
+        <div class="gn">GOAL 03</div>
+        <h3>每一步可回退</h3>
+        <p>文件操作进入 journal、人工决定进入 decision_log；批次级与条目级撤销可见、可预览、可导出回执。</p>
+      </div>
+    </div>
+
+    <div class="feature-grid">
+      <div class="feature-card">
+        <div class="feature-icon"><svg class="ic"><use href="#i-wave"/></svg></div>
+        <div>
+          <h3>扫描与判定 <span class="feature-tag">已具备</span></h3>
+          <p>频谱断崖 / -60dB 截止 / 24bit 但 DR&lt;4 三规则 + 六维评分，判定口径冻结；结果表可排序、筛选，详情抽屉解释“为什么这样判”，附频谱证据示意。</p>
+        </div>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon blue"><svg class="ic"><use href="#i-grid"/></svg></div>
+        <div>
+          <h3>统一工作台 <span class="feature-tag vision">目标整合</span></h3>
+          <p>左侧全局导航 + 中间可切换工作区 + 右侧上下文与回执提醒；工作台只做只读聚合与入口复用，不直接写文件、不直接写状态库，旧入口保留兼容。</p>
+        </div>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon violet"><svg class="ic"><use href="#i-stack"/></svg></div>
+        <div>
+          <h3>跨库只读洞察 <span class="feature-tag">已具备</span></h3>
+          <p>跨库自然语言语义筛选只发送查询句与字段说明，本地只读过滤；跨库查重按 hash &gt; signature &gt; fingerprint &gt; weak_name 分层，每库限额、进度与取消齐全。</p>
+        </div>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon"><svg class="ic"><use href="#i-clock"/></svg></div>
+        <div>
+          <h3>可回执的整理 <span class="feature-tag">已具备</span></h3>
+          <p>批次与条目级撤销、冲突跳过并说明原因、不连锁后续批次；回执可导出 Markdown / CSV / HTML。隔离清除只进 <span class="mono">_待清除/</span>，不真删。</p>
+        </div>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon amber"><svg class="ic"><use href="#i-lock"/></svg></div>
+        <div>
+          <h3>便携凭据保险箱 <span class="feature-tag">已具备</span></h3>
+          <p>便携模式下用口令 + scrypt + AES-256-GCM 加密 AI Key，明文不落盘；解锁 key 仅本次会话内存持有，缺加密组件时禁用且绝不降级明文。</p>
+        </div>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon blue"><svg class="ic"><use href="#i-sparkle"/></svg></div>
+        <div>
+          <h3>能力化 AI <span class="feature-tag">已具备</span></h3>
+          <p>OpenAI 兼容 + Ollama 本地预设，显式 <span class="mono">capabilities.vision</span>；所有确认框附发送预览，预览不含密钥；AI 只建议不执行文件动作，不可用不影响本地功能。</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="principles">
+      <h3>六条产品原则 · 最终形态不妥协</h3>
+      <div class="principle-grid">
+        <div class="principle"><b>本地优先</b>离线可用，AI 不可用不阻塞本地流程</div>
+        <div class="principle"><b>证据先于结论</b>每个判定都能展开频谱与指标依据</div>
+        <div class="principle"><b>预览后才执行</b>文件动作先计划、预览、确认</div>
+        <div class="principle"><b>可逆且有回执</b>操作入账，撤销可见并可导出</div>
+        <div class="principle"><b>AI 只建议</b>永不自动移动、删除或改名文件</div>
+        <div class="principle"><b>可携带不落明文</b>密钥加密封存，仅本次会话持有</div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<footer class="page-foot">
+  <div class="wrap">
+    <span>SonicCheck 目标形态概念原型 · 演示数据 · 基于 v3.0.0 能力基线整理</span>
+    <span>2026-12-22 · 单文件自包含 HTML 原型</span>
+  </div>
+</footer>
+
+<!-- ===== Confirm modal ===== -->
+<div class="overlay" id="confirmOverlay" onclick="if(event.target===this) closeConfirm()">
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <div><div class="modal-kicker" id="modalKicker">确认操作</div><h3 id="modalTitle">—</h3></div>
+      <button class="icon-btn" onclick="closeConfirm()" aria-label="关闭"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot">
+      <button class="btn ghost" onclick="closeConfirm()">取消</button>
+      <button class="btn primary" id="modalConfirmBtn" onclick="confirmModal()">确认</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Settings modal ===== -->
+<div class="overlay" id="settingsOverlay" onclick="if(event.target===this) closeSettings()">
+  <div class="modal settings-modal" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <div><div class="modal-kicker">设置</div><h3>设置与便携保险箱</h3></div>
+      <button class="icon-btn" onclick="closeSettings()" aria-label="关闭"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="settings-body">
+      <div class="settings-section">
+        <h4><svg class="ic"><use href="#i-drive"/></svg>便携模式</h4>
+        <p class="settings-desc">把设置、AI 配置、多曲库注册表与保险箱文件放进 <span class="mono">&lt;曲库&gt;/.soniccheck/config/</span>，随盘走；源文件缺失时跳过，目标已存在时不覆盖。</p>
+        <div class="setting-row">
+          <span class="small" style="color:var(--ink-2)">携带配置随曲库移动</span>
+          <button class="toggle" id="portableToggle" aria-pressed="true" onclick="togglePortable(this)"></button>
+        </div>
+        <div class="inline-note">原型演示：切换只改变界面状态，不写入任何文件。</div>
+      </div>
+
+      <div class="settings-section">
+        <h4><svg class="ic"><use href="#i-lock"/></svg>凭据保险箱</h4>
+        <p class="settings-desc"><span class="mono">credential_vault.json</span> · 口令 + scrypt（显式 maxmem=64MiB）+ AES-256-GCM。仅存 salt / nonce / 密文，不存口令、派生密钥或明文 key。</p>
+        <div class="setting-row">
+          <span class="vault-status unlocked" id="vaultStatusPill"><span class="dot" style="width:6px;height:6px;border-radius:50%;background:currentColor;display:inline-block"></span>已解锁 · 本次会话</span>
+        </div>
+        <div class="vault-controls">
+          <input class="vault-input" id="vaultPass" type="password" placeholder="输入口令解锁" disabled>
+          <button class="btn soft" id="vaultUnlockBtn" onclick="unlockVault()" disabled>解锁</button>
+          <button class="btn ghost" id="vaultLockBtn" onclick="lockVault()">锁定</button>
+        </div>
+        <div class="vault-hint warn">忘记口令无法恢复；不防恶意软件、键盘记录、弱口令或内存抓取。未安装加密组件时禁用保险箱，绝不降级明文。</div>
+      </div>
+
+      <div class="settings-section">
+        <h4><svg class="ic"><use href="#i-sliders"/></svg>AI Provider 与能力</h4>
+        <p class="settings-desc">OpenAI 兼容为主，Ollama 本地预设；显式声明能力，所有 AI 确认框展示发送预览（类别 / 数量 / 估算 tokens），预览不含密钥。</p>
+        <div class="settings-inline">
+          <label for="settingsProvider">Provider</label>
+          <select class="select" id="settingsProvider" onchange="syncProvider(this.value)">
+            <option value="ollama">Ollama 本地</option>
+            <option value="openai">OpenAI 兼容</option>
+          </select>
+          <label class="switch-label" for="settingsVision" style="margin-left:6px">
+            <input type="checkbox" id="settingsVision" class="native-hidden" checked onchange="toggleVision(this.checked)">
+            <span class="switch-ui"></span>capabilities.vision
+          </label>
+        </div>
+        <div class="inline-note" id="settingsProviderNote">Ollama 本地：空 Key 也可用，绝不发送 Authorization 头。</div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn primary" onclick="closeSettings()">完成</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
+
+<script>
+/* ===== State ===== */
+var currentView = 'overview';
+var scanState = 'done';        // done | scanning | paused
+var scanProgress = 100;
+var scanTimer = null;
+var scanFilter = 'all';
+var currentLib = 'main';
+var dupScanTimer = null;
+var dupScanning = false;
+var receiptFilter = 'all';
+var activeBatch = '1042';
+var modalCallback = null;
+var vaultLocked = false;
+var visionEnabled = true;
+var provider = 'ollama';
+
+var VIEW_META = {
+  overview: { title:'工作台总览', subtitle:'2 个在线曲库 · 43,280 首 · 1 个离线 · 演示数据', crumb:'总览', root:'工作台' },
+  scan:     { title:'扫描鉴定', subtitle:'证据优先：三规则 + 六维评分，点开任意一行查看判定依据', crumb:'扫描鉴定', root:'工作区' },
+  dupes:    { title:'跨库查重', subtitle:'只读各库状态库 · 四层证据 · 逐库确认隔离 · 不合并 library.db', crumb:'跨库查重', root:'工作区' },
+  receipts: { title:'整理记录', subtitle:'回执中心：文件操作与人工决定统一入账，按批次或条目撤销', crumb:'整理记录', root:'工作区' },
+  ai:       { title:'AI 助手', subtitle:'只建议不执行 · 发送前预览 · Provider 能力显式化 · 预算护栏', crumb:'AI 助手', root:'工作区' }
+};
+
+var LIBRARIES = {
+  main:   { name:'主曲库', path:'D:\\Music', online:true },
+  mobile: { name:'移动硬盘', path:'E:\\HiFi', online:true },
+  nas:    { name:'NAS 备份库', path:'\\\\NAS\\Music', online:false }
+};
+
+var DETAILS = {
+  t1: { title:'03 晴天.flac', meta:'周杰伦 · 叶惠美 · 主曲库 · FLAC 44.1kHz / 1,411kbps · 04:29', verdict:'真无损', vclass:'ok', score:92, sclass:'good',
+        summary:'频谱与编码特征吻合，未发现假无损信号。', colorClass:'',
+        evidence:['频谱能量延伸至 20 kHz 以上，无 16 kHz 断崖','动态范围 DR 9，符合该年代无损母带特征','编码器与码率一致，未见转码痕迹'],
+        kv:[['采样率','44.1 kHz'],['位深 / 码率','16-bit · 1,411 kbps'],['动态范围 DR','9'],['频谱截止','≈ 20.5 kHz']],
+        spec:[88,84,80,86,78,82,75,79,72,76,69,72,66,70,63,67,61,65,58,62,55,59,53,56] },
+  t2: { title:'01 夜曲 (Live).flac', meta:'周杰伦 · 十一月的萧邦 · 主曲库 · FLAC 48kHz / 1,536kbps · 04:42', verdict:'假无损', vclass:'fake', score:42, sclass:'bad',
+        summary:'高频在约 16 kHz 出现明显断崖，疑似由有损音源转码。', colorClass:'fake',
+        evidence:['频谱在 16 kHz 附近出现断崖式下跌，高频能量近乎消失','-60dB 截止频率约 16.1 kHz','标称 48 kHz / 1,536 kbps，与频谱证据不一致'],
+        kv:[['采样率','48 kHz'],['位深 / 码率','24-bit · 1,536 kbps'],['动态范围 DR','6'],['-60dB 截止','≈ 16.1 kHz']],
+        spec:[92,88,84,80,76,71,67,62,58,53,49,44,39,34,28,20,10,4,2,1,1,0,0,0] },
+  t3: { title:'04 七里香.flac', meta:'周杰伦 · 七里香 · 主曲库 · FLAC 44.1kHz / 1,058kbps · 04:59', verdict:'假无损', vclass:'fake', score:48, sclass:'bad',
+        summary:'高频截断明显，疑似 MP3 转 FLAC。', colorClass:'fake',
+        evidence:['16 kHz 以上频谱几乎为空，存在清晰截断线','截止频率与常见 128/192 kbps 转码特征吻合','标签完整，但音频证据优先'],
+        kv:[['采样率','44.1 kHz'],['位深 / 码率','16-bit · 1,058 kbps'],['动态范围 DR','7'],['-60dB 截止','≈ 16.0 kHz']],
+        spec:[90,87,83,79,74,70,65,60,56,51,46,41,36,30,25,18,9,4,2,1,0,0,0,0] },
+  t4: { title:'09 珊瑚海.flac', meta:'周杰伦 / 梁心颐 · 十一月的萧邦 · 移动硬盘 · FLAC 96kHz / 2,304kbps · 04:15', verdict:'疑似升频', vclass:'warn', score:55, sclass:'mid',
+        summary:'标称 96 kHz，但 22 kHz 以上能量极少，疑似由低采样率升频。', colorClass:'warn',
+        evidence:['虽标称 96 kHz，但能量集中在 22 kHz 以下','22 kHz 以上仅见噪声底，无有效高频','动态范围与码率关系异常'],
+        kv:[['采样率','96 kHz'],['位深 / 码率','24-bit · 2,304 kbps'],['动态范围 DR','8'],['有效带宽','≈ 22 kHz']],
+        spec:[88,84,81,78,74,71,68,64,61,58,54,51,47,44,40,37,33,29,26,21,12,5,2,1] },
+  t5: { title:'02 稻香 (Demo).flac', meta:'周杰伦 · 魔杰座 · 移动硬盘 · FLAC 44.1kHz / 1,411kbps · 04:01', verdict:'低分', vclass:'warn', score:39, sclass:'bad',
+        summary:'综合评分偏低，频谱形态接近有损转码且动态范围压缩明显。', colorClass:'warn',
+        evidence:['频谱高频细节偏少，整体形态接近有损转码','动态范围 DR 4，压缩痕迹明显','建议人工复核或试听确认'],
+        kv:[['采样率','44.1 kHz'],['位深 / 码率','16-bit · 1,411 kbps'],['动态范围 DR','4'],['频谱截止','≈ 17.2 kHz']],
+        spec:[86,83,80,76,72,68,64,60,56,52,49,45,42,38,34,30,27,23,19,15,10,6,3,1] },
+  t6: { title:'12 兰亭序.flac', meta:'周杰伦 · 魔杰座 · 主曲库 · FLAC 44.1kHz / 921kbps · 04:14', verdict:'假无损', vclass:'fake', score:51, sclass:'bad',
+        summary:'高频截断 + 评分偏低，建议优先复核。', colorClass:'fake',
+        evidence:['16 kHz 以上频谱快速衰减至噪声底','标称码率 921 kbps，与频谱容量不匹配','命中假无损规则，同时综合评分低于 60'],
+        kv:[['采样率','44.1 kHz'],['位深 / 码率','16-bit · 921 kbps'],['动态范围 DR','6'],['-60dB 截止','≈ 16.3 kHz']],
+        spec:[90,86,82,78,74,70,66,61,57,52,48,43,38,33,28,21,11,5,2,1,0,0,0,0] },
+  t7: { title:'03 告白气球.flac', meta:'周杰伦 · 周杰伦的床边故事 · 主曲库 · FLAC 44.1kHz / 1,411kbps · 03:35', verdict:'真无损 · 重复候选', vclass:'info', score:88, sclass:'good',
+        summary:'音频本身为真无损；与移动硬盘另一成员构成高置信重复候选。', colorClass:'',
+        evidence:['频谱完整、动态范围正常，判定真无损','与移动硬盘成员 hash 一致（高置信重复候选）','建议在跨库查重中决定保留哪一成员'],
+        kv:[['采样率','44.1 kHz'],['位深 / 码率','16-bit · 1,411 kbps'],['动态范围 DR','8'],['跨库证据','hash 一致']],
+        spec:[86,83,80,78,75,73,70,68,65,63,60,58,55,53,50,48,45,43,40,38,35,33,30,28] },
+  t8: { title:'download_01.m4p', meta:'未知歌手 · 下载目录 · 主曲库 · M4P 44.1kHz / 256kbps · 03:48', verdict:'DRM 保护', vclass:'violet', score:null, sclass:'none',
+        summary:'检测到 MP4 加密采样项（enca + sinf），仅鉴定与提示合规渠道，不解锁。', colorClass:'drm',
+        evidence:['检测到 enca / sinf 加密采样项，属于 DRM 保护内容','不进入假无损分析，不调用解锁流程','请通过合规渠道获取可播放版本'],
+        kv:[['容器','M4P (MP4)'],['码率','256 kbps'],['DRM 标记','enca + sinf'],['处理方式','只鉴定 · 不解锁']],
+        spec:[60,58,56,55,53,51,49,47,45,43,41,39,37,35,33,31,29,27,25,23,21,19,17,15] },
+  t9: { title:'new_track_1222.flac', meta:'新歌哨兵发现 · 主曲库 · FLAC 48kHz / 1,290kbps · 03:57', verdict:'待人工', vclass:'neutral', score:67, sclass:'mid',
+        summary:'新歌哨兵检测到新增/变化音频，已进入待处理队列，等待分析确认。', colorClass:'warn',
+        evidence:['文件 mtime 与大小相对上次快照发生变化','哨兵只读检测，不自动扫描、不修改任何文件','可加入待处理队列，稍后由人工决定'],
+        kv:[['采样率','48 kHz'],['位深 / 码率','24-bit · 1,290 kbps'],['来源','新歌哨兵'],['状态','待分析 / 待确认']],
+        spec:[82,78,74,70,66,62,58,54,50,46,42,38,34,30,26,22,18,14,10,8,6,4,2,1] }
+};
+
+/* ===== Utility ===== */
+function $(id){ return document.getElementById(id); }
+function icon(name){ return '<svg class="ic"><use href="#i-' + name + '"/></svg>'; }
+function toast(msg){
+  var wrap = $('toastWrap');
+  var el = document.createElement('div');
+  el.className = 'toast';
+  el.innerHTML = icon('check-circle') + '<span>' + msg + '</span>';
+  wrap.appendChild(el);
+  if (wrap.children.length > 3) wrap.removeChild(wrap.firstChild);
+  setTimeout(function(){ el.classList.add('out'); setTimeout(function(){ if (el.parentNode) el.parentNode.removeChild(el); }, 240); }, 2800);
+}
+
+/* ===== Navigation ===== */
+function navigate(view){
+  if (!VIEW_META[view]) return;
+  currentView = view;
+  document.querySelectorAll('.view').forEach(function(v){ v.classList.toggle('active', v.id === 'view-' + view); });
+  document.querySelectorAll('.side-btn[data-view]').forEach(function(b){ b.classList.toggle('active', b.getAttribute('data-view') === view); });
+  var meta = VIEW_META[view];
+  $('viewTitle').textContent = meta.title;
+  $('viewSubtitle').textContent = meta.subtitle;
+  $('crumbRoot').textContent = meta.root;
+  $('crumbView').textContent = meta.crumb;
+  $('topSearchWrap').classList.toggle('show', view === 'scan');
+  closeDetail();
+}
+
+/* ===== Library ===== */
+function selectLibrary(id, silent){
+  if (!LIBRARIES[id]) return;
+  currentLib = id;
+  var lib = LIBRARIES[id];
+  document.querySelectorAll('.health-row').forEach(function(r){ r.classList.toggle('active', r.getAttribute('data-lib') === id); });
+  $('currentLibName').textContent = lib.name;
+  $('currentLibPath').textContent = lib.path;
+  $('sideLibDot').classList.toggle('off', !lib.online);
+  $('scanLibLabel').textContent = lib.name + (lib.online ? '' : '（离线）');
+  if (!silent) toast('当前曲库已切换为：' + lib.name + '（演示）');
+}
+function cycleLibrary(){
+  var order = ['main','mobile','nas'];
+  var next = order[(order.indexOf(currentLib) + 1) % order.length];
+  selectLibrary(next);
+}
+
+/* ===== Scan view ===== */
+function updateScanUI(){
+  var p = Math.round(scanProgress);
+  $('scanProgress').style.width = p + '%';
+  $('scanPercent').textContent = p + '%';
+  $('scanRing').style.background = 'conic-gradient(var(--accent) ' + p + '%, #e7ecf2 0)';
+  $('scanCount').textContent = '已分析 ' + Math.min(24860, Math.round(24860 * p / 100)).toLocaleString() + ' / 24,860';
+  if (scanState === 'scanning'){
+    $('scanStatePill').className = 'pill warn';
+    $('scanStatePill').textContent = '扫描中';
+    $('scanStatusText').textContent = '正在分析… 扫描进行中';
+    $('scanBtnLabel').textContent = '停止扫描';
+    $('scanBtn').innerHTML = icon('pause') + '<span id="scanBtnLabel">停止扫描</span>';
+  } else if (scanState === 'paused'){
+    $('scanStatePill').className = 'pill neutral';
+    $('scanStatePill').textContent = '已暂停';
+    $('scanStatusText').textContent = '扫描已暂停 · 点击「继续扫描」';
+    $('scanProgress').style.width = p + '%';
+    $('scanBtn').innerHTML = icon('play') + '<span id="scanBtnLabel">继续扫描</span>';
+  } else {
+    $('scanStatePill').className = 'pill ok';
+    $('scanStatePill').textContent = '已完成';
+    $('scanStatusText').textContent = '扫描完成 · 24,860 首 · 用时 03:42';
+    $('scanCount').textContent = '已分析 24,860 / 24,860';
+    $('scanBtn').innerHTML = icon('refresh') + '<span id="scanBtnLabel">重新扫描</span>';
+  }
+}
+function startScanTimer(){
+  if (scanTimer) clearInterval(scanTimer);
+  scanState = 'scanning';
+  if (scanProgress >= 100) scanProgress = 0;
+  updateScanUI();
+  scanTimer = setInterval(function(){
+    if (scanState !== 'scanning') return;
+    scanProgress += Math.random() * 9 + 3;
+    if (scanProgress >= 100){
+      scanProgress = 100;
+      clearInterval(scanTimer); scanTimer = null;
+      scanState = 'done';
+      updateScanUI();
+      toast('扫描完成：状态库已更新（演示）');
+    } else {
+      updateScanUI();
+    }
+  }, 220);
+}
+function toggleScan(){
+  if (scanState === 'scanning'){
+    clearInterval(scanTimer); scanTimer = null; scanState = 'paused'; updateScanUI(); return;
+  }
+  if (scanState === 'paused'){
+    startScanTimer(); return;
+  }
+  scanProgress = 0;
+  startScanTimer();
+}
+function setScanFilter(filter, el){
+  scanFilter = filter;
+  document.querySelectorAll('#scanChips .chip').forEach(function(c){ c.classList.toggle('active', c === el); });
+  applyScanFilter();
+}
+function applyScanFilter(){
+  var q = ($('globalSearch').value || '').trim().toLowerCase();
+  var rows = document.querySelectorAll('#scanBody tr[data-id]');
+  var shown = 0;
+  rows.forEach(function(r){
+    var kinds = (r.getAttribute('data-kind') || '').split(' ');
+    var matchKind = scanFilter === 'all' || kinds.indexOf(scanFilter) !== -1;
+    var text = r.textContent.toLowerCase();
+    var matchQ = !q || text.indexOf(q) !== -1;
+    var show = matchKind && matchQ;
+    r.style.display = show ? '' : 'none';
+    if (show) shown++;
+  });
+  $('scanEmpty').style.display = shown ? 'none' : '';
+}
+
+/* ===== Detail drawer ===== */
+function openDetail(id){
+  var d = DETAILS[id];
+  if (!d) return;
+  $('detailTitle').textContent = d.title;
+  $('detailMeta').textContent = d.meta;
+  var bars = d.spec.map(function(v){ return '<i class="' + d.colorClass + '" style="height:' + Math.max(2, v) + '%"></i>'; }).join('');
+  var kv = d.kv.map(function(pair){ return '<div class="kv"><span>' + pair[0] + '</span><b>' + pair[1] + '</b></div>'; }).join('');
+  var ev = d.evidence.map(function(e){ return '<li>' + e + '</li>'; }).join('');
+  var scoreHtml = d.score === null ? '<span class="score none">—</span>' : '<span class="score ' + d.sclass + '">' + d.score + '</span>';
+  $('detailBody').innerHTML =
+    '<div class="detail-verdict"><span class="pill ' + d.vclass + '">' + d.verdict + '</span>' + scoreHtml + '</div>' +
+    '<div class="spectrum-box"><div class="spectrum-label"><span>模拟频谱能量分布（示意）</span><span>0 — 22 kHz</span></div><div class="spectrum-bars">' + bars + '</div><div class="spectrum-foot"><span>低频</span><span>中频</span><span>高频</span><span>22 kHz</span></div></div>' +
+    '<div class="detail-block"><h4>' + icon('info') + '结论摘要</h4><p style="margin:0;font-size:11.8px;color:var(--ink-2);line-height:1.65">' + d.summary + '</p></div>' +
+    '<div class="detail-block"><h4>' + icon('check-circle') + '判定依据</h4><ul>' + ev + '</ul></div>' +
+    '<div class="detail-block"><h4>' + icon('sliders') + '关键指标</h4><div class="detail-kv">' + kv + '</div></div>' +
+    '<div class="drawer-actions">' +
+      '<button class="btn primary" onclick="toast(\'已加入待处理队列（演示）\')">' + icon('list') + '加入待处理队列</button>' +
+      '<button class="btn ghost" onclick="toast(\'已生成证据报告（演示）\')">' + icon('file') + '生成证据报告</button>' +
+      '<button class="btn ghost" onclick="toast(\'已打开频谱对比（演示）\')">' + icon('eye') + '查看频谱对比</button>' +
+    '</div>' +
+    '<div class="drawer-note">原型演示：所有文件操作都需先预览确认；加入队列只改标记，不移动、不删除、不改名任何文件。</div>';
+  $('detailDrawer').classList.add('open');
+  $('detailDrawer').setAttribute('aria-hidden','false');
+  $('drawerBackdrop').classList.add('show');
+}
+function closeDetail(){
+  $('detailDrawer').classList.remove('open');
+  $('detailDrawer').setAttribute('aria-hidden','true');
+  $('drawerBackdrop').classList.remove('show');
+}
+
+/* ===== Dupes ===== */
+function toggleWeak(on){
+  $('dupWrap').classList.toggle('show-weak', on);
+  if (on) toast('已显示弱同名候选：仅参考，始终不可处置');
+}
+function startDupScan(){
+  if (dupScanning) return;
+  dupScanning = true;
+  $('dupScanBtn').disabled = true;
+  $('dupScanLabel').textContent = '扫描中…';
+  $('dupCancelBtn').style.display = '';
+  $('dupProgress').classList.add('show');
+  dupScanTimer = setTimeout(function(){
+    dupScanning = false;
+    $('dupScanBtn').disabled = false;
+    $('dupScanLabel').textContent = '重新扫描';
+    $('dupCancelBtn').style.display = 'none';
+    $('dupProgress').classList.remove('show');
+    toast('跨库查重完成：高置信 37 组 · 弱同名 4 组（演示）');
+  }, 1900);
+}
+function cancelDupScan(){
+  if (!dupScanning) return;
+  clearTimeout(dupScanTimer); dupScanTimer = null; dupScanning = false;
+  $('dupScanBtn').disabled = false;
+  $('dupScanLabel').textContent = '扫描候选';
+  $('dupCancelBtn').style.display = 'none';
+  $('dupProgress').classList.remove('show');
+  toast('已取消跨库查重扫描（演示）');
+}
+function openQuarantine(btn){
+  var lib = btn.getAttribute('data-lib');
+  var name = btn.getAttribute('data-name');
+  showConfirm({
+    kicker:'逐库确认 · 不复用其他曲库结果',
+    title:'移入隔离区确认',
+    body:'<p>将把以下文件移入 <b>' + lib + '/_待清除/</b>：</p><div class="quote-box"><b>' + name + '</b><br><span class="muted small">仅影响「' + lib + '」；不删除，可在该曲库撤销；其他曲库的文件与状态库完全不受影响。</span></div><div class="warn-line">' + icon('warning') + '<span>确认后会切换到目标曲库并清空当前界面结果；此操作会记入回执中心，可在该曲库还原或按批次撤销。</span></div>',
+    confirmText:'确认移入隔离区',
+    onConfirm:function(){
+      btn.disabled = true;
+      btn.textContent = '已移入隔离区';
+      toast('已移入 ' + lib + '/_待清除/（1 个文件，演示）');
+    }
+  });
+}
+
+/* ===== Receipts ===== */
+function setReceiptFilter(filter, el){
+  receiptFilter = filter;
+  document.querySelectorAll('#receiptChips .chip').forEach(function(c){ c.classList.toggle('active', c === el); });
+  var firstVisible = null;
+  document.querySelectorAll('#receiptList .receipt-item').forEach(function(item){
+    var type = item.getAttribute('data-type');
+    var undo = item.getAttribute('data-undo') === '1';
+    var show = filter === 'all' || (filter === 'undoable' ? undo : type === filter);
+    item.style.display = show ? '' : 'none';
+    if (show && !firstVisible) firstVisible = item.getAttribute('data-batch');
+  });
+  if (firstVisible) selectBatch(firstVisible);
+}
+function selectBatch(id){
+  activeBatch = id;
+  document.querySelectorAll('#receiptList .receipt-item').forEach(function(item){ item.classList.toggle('active', item.getAttribute('data-batch') === id); });
+  document.querySelectorAll('.receipt-detail').forEach(function(d){ d.classList.toggle('active', d.getAttribute('data-batch') === id); });
+  updateReceiptUndo(id);
+}
+function updateReceiptUndo(id){
+  var detail = document.querySelector('.receipt-detail[data-batch="' + id + '"]');
+  if (!detail) return;
+  var btn = $('undoBtn-' + id);
+  if (!btn) return;
+  var boxes = detail.querySelectorAll('.entry:not(.skip) input[type="checkbox"]:not(:disabled)');
+  var checked = 0;
+  boxes.forEach(function(b){ if (b.checked) checked++; });
+  if (btn.disabled) return;
+  btn.textContent = checked ? ('撤销选中（' + checked + '）') : '整批撤销';
+}
+function openUndo(id){
+  var detail = document.querySelector('.receipt-detail[data-batch="' + id + '"]');
+  if (!detail) return;
+  var boxes = Array.prototype.slice.call(detail.querySelectorAll('.entry:not(.skip) input[type="checkbox"]:not(:disabled)'));
+  var checked = boxes.filter(function(b){ return b.checked; });
+  var remaining = Array.prototype.slice.call(detail.querySelectorAll('.entry:not(.skip):not(.undone)'));
+  var count = checked.length || remaining.length;
+  var kind = id === '1040' ? '人工决定' : '文件操作';
+  showConfirm({
+    kicker:'撤销回执 · 批次 #' + id,
+    title: checked.length ? '撤销选中条目' : '整批撤销',
+    body:'<p>本次将撤销 <b>' + count + ' 条' + kind + '</b>（批次 #' + id + '）。</p><div class="quote-box">· 撤销前会校验当前状态，冲突或缺快照条目会跳过并说明原因<br>· 不覆盖现有文件；不自动连锁后续批次<br>' + (kind === '人工决定' ? '· 纯决定撤销只写反向决定行，不产生 .bak 备份' : '· 文件操作会生成新的撤销批次并记录回执') + '</div><div class="warn-line">' + icon('warning') + '<span>原型演示：确认后仅更新界面状态，不执行真实撤销。</span></div>',
+    confirmText:'确认撤销',
+    onConfirm:function(){
+      var targetEntries = checked.length ? checked.map(function(b){ return b.closest('.entry'); }) : Array.prototype.slice.call(detail.querySelectorAll('.entry:not(.skip):not(.undone)'));
+      targetEntries.forEach(function(entry){
+        entry.classList.add('undone');
+        var box = entry.querySelector('input[type="checkbox"]');
+        if (box){ box.checked = false; box.disabled = true; }
+        var st = entry.querySelector('.estatus');
+        if (st) st.textContent = '已撤销';
+      });
+      var btn = $('undoBtn-' + id);
+      if (btn){ btn.disabled = true; btn.textContent = '已撤销'; }
+      var item = document.querySelector('#receiptList .receipt-item[data-batch="' + id + '"]');
+      if (item){
+        item.setAttribute('data-undo','0');
+        var pill = item.querySelector('.rfoot .pill');
+        if (pill){ pill.className = 'pill neutral'; pill.textContent = '已撤销'; }
+      }
+      toast('撤销完成：已生成新的撤销批次（演示）');
+    }
+  });
+}
+function exportReceipt(ext){
+  var name = 'SonicCheck回执_批次' + activeBatch + '_20261222_2140.' + ext;
+  toast('已导出 ' + name + '（演示，不写磁盘）');
+}
+
+/* ===== AI ===== */
+function fillQuery(text){ $('aiInput').value = text; updateAiPreview(); }
+function updateAiPreview(explicit){
+  var q = ($('aiInput').value || '').trim();
+  if (!q){
+    $('previewQuery').textContent = '（请输入查询句）';
+    $('previewTokens').textContent = '0';
+    if (explicit) toast('请先输入查询句（演示）');
+    return;
+  }
+  $('previewQuery').textContent = q;
+  $('previewTokens').textContent = Math.max(60, Math.min(320, Math.round(q.length * 3.2 + 112)));
+  if (explicit) toast('已生成发送预览：仅查询句 + 字段说明，不含密钥/路径（演示）');
+}
+function executeAi(){
+  var q = ($('aiInput').value || '').trim();
+  if (!q){ toast('请先输入查询句（演示）'); return; }
+  updateAiPreview();
+  $('aiResults').classList.add('show');
+  toast('语义筛选完成：命中 3 首（演示，本地只读）');
+}
+function syncProvider(value){
+  provider = value;
+  $('aiProviderSelect').value = value;
+  $('settingsProvider').value = value;
+  $('aiProviderState').textContent = value === 'ollama' ? '已就绪（演示）' : '已就绪（演示）';
+  $('settingsProviderNote').textContent = value === 'ollama'
+    ? 'Ollama 本地：空 Key 也可用，绝不发送 Authorization 头。'
+    : 'OpenAI 兼容：需要 API Key；空 Key 会提示「请先填写 API Key」，所有确认框展示发送预览。';
+}
+function toggleVision(on){
+  visionEnabled = on;
+  $('visionToggle').checked = on;
+  $('settingsVision').checked = on;
+  $('visionChip').classList.toggle('off', !on);
+  toast(on ? '视觉能力已开启：多模态裁决入口可用（演示）' : '视觉能力已关闭：多模态入口置灰并拒绝（演示）');
+}
+function openAdopt(){
+  showConfirm({
+    kicker:'采用 AI 保留建议',
+    title:'只改保留项与待处理标记',
+    body:'<p>将把「周杰伦 / 叶惠美 / 03 晴天.flac」设为该重复组的保留项，并写入人工决定账本。</p><div class="quote-box"><b>不会移动、删除或改名任何文件。</b><br><span class="muted small">可在整理记录（回执中心）按条目撤销，恢复采用前的 keep / ignored / pending 状态。</span></div>',
+    confirmText:'采用建议',
+    onConfirm:function(){
+      $('suggestActions').style.display = 'none';
+      $('adoptedBox').classList.add('show');
+      $('suggestBadge').className = 'pill ok';
+      $('suggestBadge').textContent = '已采用';
+      toast('已采用建议：只改保留项与标记，未触碰文件（演示）');
+    }
+  });
+}
+function ignoreSuggestion(){
+  $('suggestActions').style.display = 'none';
+  $('suggestBadge').className = 'pill neutral';
+  $('suggestBadge').textContent = '已忽略';
+  toast('已记录人工忽略决策；不改动任何文件（演示）');
+}
+
+/* ===== Settings / vault ===== */
+function openSettings(){ $('settingsOverlay').classList.add('open'); }
+function closeSettings(){ $('settingsOverlay').classList.remove('open'); }
+function togglePortable(el){
+  var on = el.getAttribute('aria-pressed') !== 'true';
+  el.setAttribute('aria-pressed', on ? 'true' : 'false');
+  toast(on ? '便携模式已开启（演示）' : '便携模式已关闭（演示）');
+}
+function lockVault(){
+  vaultLocked = true;
+  var pill = $('vaultStatusPill');
+  pill.className = 'vault-status locked';
+  pill.innerHTML = '<span class="dot" style="width:6px;height:6px;border-radius:50%;background:currentColor;display:inline-block"></span>已锁定 · AI Key 暂不可用';
+  $('vaultPass').disabled = false;
+  $('vaultPass').value = '';
+  $('vaultPass').placeholder = '输入口令解锁';
+  $('vaultPass').focus();
+  $('vaultUnlockBtn').disabled = false;
+  $('vaultLockBtn').disabled = true;
+  $('topVaultBtn').classList.remove('unlocked');
+  $('topVaultBtnLabel').textContent = '便携保险箱：已锁定';
+  toast('保险箱已锁定：会话内存中的密钥已清空（演示）');
+}
+function unlockVault(){
+  if (!vaultLocked) return;
+  var pwd = $('vaultPass').value;
+  if (!pwd || pwd.length < 4){
+    toast('请输入正确口令（演示：至少 4 位）');
+    $('vaultPass').focus();
+    return;
+  }
+  vaultLocked = false;
+  var pill = $('vaultStatusPill');
+  pill.className = 'vault-status unlocked';
+  pill.innerHTML = '<span class="dot" style="width:6px;height:6px;border-radius:50%;background:currentColor;display:inline-block"></span>已解锁 · 本次会话';
+  $('vaultPass').disabled = true;
+  $('vaultPass').value = '';
+  $('vaultUnlockBtn').disabled = true;
+  $('vaultLockBtn').disabled = false;
+  $('topVaultBtn').classList.add('unlocked');
+  $('topVaultBtnLabel').textContent = '便携保险箱：已解锁';
+  toast('已解锁：密钥仅保留在本次会话内存（演示）');
+}
+
+/* ===== Generic confirm modal ===== */
+function showConfirm(opts){
+  $('modalKicker').textContent = opts.kicker || '确认操作';
+  $('modalTitle').textContent = opts.title || '请确认';
+  $('modalBody').innerHTML = opts.body || '';
+  $('modalConfirmBtn').textContent = opts.confirmText || '确认';
+  modalCallback = opts.onConfirm || null;
+  $('confirmOverlay').classList.add('open');
+}
+function closeConfirm(){ $('confirmOverlay').classList.remove('open'); modalCallback = null; }
+function confirmModal(){
+  var cb = modalCallback;
+  closeConfirm();
+  if (cb) cb();
+}
+
+/* ===== Keyboard ===== */
+document.addEventListener('keydown', function(e){
+  if (e.key === 'Escape'){
+    if ($('confirmOverlay').classList.contains('open')) closeConfirm();
+    else if ($('settingsOverlay').classList.contains('open')) closeSettings();
+    else if ($('detailDrawer').classList.contains('open')) closeDetail();
+  }
+});
+
+/* ===== Init ===== */
+updateAiPreview();
+updateReceiptUndo('1042');
+selectLibrary('main', true);
+var initialView = (location.hash || '').replace('#view-', '');
+if (VIEW_META[initialView]) navigate(initialView);
+if (location.hash === '#settings') openSettings();
+</script>
+</body>
+</html>

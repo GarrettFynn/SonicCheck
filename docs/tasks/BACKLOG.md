@@ -1,0 +1,114 @@
+# SonicCheck 需求池 / 遗留总账（BACKLOG）
+
+> 一句话：把各版发布说明的「已知问题与边界」、PRD 非目标/后置项、评审与测试未覆盖项汇到一张账上，方便阶段性总结和排期；**只做汇总，不新增需求**。
+>
+> 基线：v3.1.0（2026-12-24 发布，`APP_VERSION=3.1.0`、`SCHEMA_VERSION=6`、`ENGINE_VERSION=1`）；盘点日期 2026-12-27。来源：`docs/release/release_notes_*.md`、`docs/tasks/PRD_v3.2.0_AI接入CLI.md`、`docs/reviews/bench_cross_v3.0-5.md`、`docs/design/VERDICT_STATES.md`、`README.md`，以及当天的代码 / git 核对。
+>
+> **v3.1.1 增量（2026-12-27，代码已落、未发版）**：BL-026 便携入口、BL-009 对比度已实现并过门禁（49/49 套件 + 动态巡检 60 入口），实施记录见 `docs/tasks/ROADMAP_v3.1.1-v3.2.0.md`；发版动作仍需另行批准。
+
+## 怎么用这本账
+
+- 编号 `BL-xxx` 递增、不复用；条目闭环后在「状态」写 `已闭环 @vX.Y.Z`，过一段时间再清进文末归档区，**不删历史**。
+- 优先级：**P0** = 阻塞当前主线（v3.2.0 开工 / 数据安全）；**P1** = 下一两个版本该做；**P2** = 候选池，等排期。
+- 状态只用：`待评审`（等 PRD 拍板）/ `后置`（明确不进本期）/ `候选` / `待拍板` / `待办` / `已闭环`。
+- 规模粗估：**S** = 小改（半天内量级）；**M** = 1–3 天或单模块；**L** = 跨模块，需单独立任务书。未评估写「未估」。
+- **发版时**：把新 release notes 的「已知问题与边界」逐条对照本账——已存在则更新来源，新增则开新条目；不要让 release notes 变成唯一的遗留记录。
+- **明确不做的边界**（文末 §F）不算待办，不要重新捞回来排期；要翻案必须改 DEC 或立 PRD。
+
+## 总览
+
+| 分区 | 条数 | 说明 |
+|---|---:|---|
+| A. v3.2.0 前置依赖（待评审） | 4 | 来自 `PRD_v3.2.0_AI接入CLI.md` §2.2 DEP-01~04 |
+| B. v3.2.0 明确后置 | 3 | PRD §0 ② / B-05~B-07 |
+| C. v3.1.0 Modern Dark 遗留 | 11 | 发布说明已知边界 + 代码核对 |
+| D. 跨库 / 标注 / 其他模块 | 4 | v2.2~v3.0 发布说明仍开放项 |
+| E. 文档 / 工程流程 | 4 | 2026-12-27 盘点 |
+| F. 已接受边界 / 明确不做 | — | 不排期，见文末 |
+
+## A. v3.2.0 前置依赖（待评审，非已立项）
+
+> 来源均为 `docs/tasks/PRD_v3.2.0_AI接入CLI.md`（评审稿 v1.0）；是否立项、是否按 PRD 默认建议执行，以评审拍板为准。
+
+| 编号 | 事项 | 优先级 | 规模 | 状态 | 关联 | 来源 / 备注 |
+|---|---|---|---|---|---|---|
+| BL-001 | 六态口径抽到 `core/` 的 Qt-free 单一实现，GUI `verdict_for / kind_of` 改薄封装 | P0（若 v3.2.0 立项） | M | 待评审 | v3.2.0 Phase 1（DEP-01） | `verdict_for` 在 `widgets/result_style.py`、`kind_of/StatusKind` 在 `widgets/result_model.py`，两文件都 import PyQt6；CLI 不能 import widgets。现有六态断言必须保持通过 |
+| BL-002 | Qt-free 写操作服务层（写操作编排 / 安全模式分支 / 预览确认从 `app_controllers.py` 抽出） | P0（同左） | L | 待评审 | v3.2.0 Phase 3（DEP-02） | 底层 `core/renamer / tag_writer / organizer / journal / receipts` 已有，编排主要在 `app_controllers.py`（FileOpsController）；GUI 与 CLI 共用同一服务 |
+| BL-003 | 曲库写锁 / 单实例锁（新增；退出码 14「曲库被占用」的前提） | P0（同左） | M | 待评审 | v3.2.0 Phase 3（DEP-03） | 代码核对：`core/library_db.py` 只有 `sqlite3.connect(timeout=30)` + WAL，无库级锁 / 单实例锁 |
+| BL-004 | 无 Qt 读取安全模式 / 便携设置（`settings/safe`；QSettings 在便携 `settings.ini`、非便携注册表） | P0（同左） | M | 待评审 | v3.2.0 Phase 3（DEP-04） | 需给无 Qt 读取方式（INI / winreg）或加 `--safe-mode` 显式覆盖并在输出中声明 |
+
+## B. v3.2.0 明确后置
+
+| 编号 | 事项 | 优先级 | 规模 | 状态 | 关联 | 来源 / 备注 |
+|---|---|---|---|---|---|---|
+| BL-005 | CLI 写命令扩展：`dedupe` / `tag-write` | P2 | M | 后置 | v3.2.0 后 | PRD §0 ②、B-06、§8 #6：首期只开 rename / organize + undo，复用既有 journal / receipts |
+| BL-006 | CLI 建议层接 LLM（默认关闭） | P2 | M | 后置 | v3.2.0 后 | PRD B-05：首期只做规则建议（带 `rule_id / evidence / source`） |
+| BL-007 | MCP 适配层 | P2 | M | 后置 | v3.2.0 后 | PRD B-07、§8 #7：CLI 稳定后再评估 |
+
+## C. v3.1.0 Modern Dark / 单壳遗留
+
+| 编号 | 事项 | 优先级 | 规模 | 状态 | 关联 | 来源 / 备注 |
+|---|---|---|---|---|---|---|
+| BL-008 | 二态 → 六态契约迁移：结果模型 `DisplayRole` / 排序筛选 / 旧控制器筛选 / 导出范围（仅真无损 / 仅假无损）/ CSV / HTML 报告 / 查询过滤 / AI 指标行 | P1 | L | 候选 | `VERDICT_STATES.md` §边界 | v3.1.0 已知边界：目前只有绘制、Inspector、汇总卡、日志、查询明细用六态 `verdict_for`；模型字段迁移「留待后续版本评估」。**建议与 BL-001 合并设计**，避免同一套口径抽两遍 |
+| BL-009 | 主题对比度体系统一：`TEXT_MUTED` 对卡片底约 3.76:1；主按钮 13px 白字对 accent 渐变约 3.17–3.69:1（< 4.5:1） | P1 | S | 已闭环 @v3.1.1（代码已落，未发版） | `UI_SHELL.md` §边界 | v3.1.0 已知边界：「留待后续主题对比度体系统一打磨」。**结论**：`TEXT_MUTED` → `#8A8FA1`（卡片 5.77:1 / 选中行 4.73:1）；新增主按钮专用渐变 `BTN_PRIMARY_*`（`#6F52E0→#3570E0`，hover `#7858E4→#3871E2`，pressed `#5F4BCE→#2A62D0`，白字 4.54–6.21:1），`#StartButton` / `#btn_adopt` 改用，全局 accent 不动；防回退门禁 `tests/test_theme_p0.py` §2b |
+| BL-010 | Inspector 对比表「文件路径」行：同名不同目录时回退显示父目录短路径 | P2 | S | 候选 | `UI_SHELL.md` §边界 | v3.1.0 已知边界：当前路径行只显文件名、全路径在 tooltip |
+| BL-011 | 原生 125% / 150% DPI 缩放真机复验（当前只有 offscreen `QT_SCALE_FACTOR` 自动复验） | P1 | S | 候选 | v3.1.0 验收缺口 | v3.1.0 已知边界 |
+| BL-012 | 万级以上真实音频 + 慢盘长压测 | P2 | M | 候选 | v3.1.0 验收缺口 | v3.1.0 已知边界；现有 2 万行基准是合成数据 + 本机（`dev/bench_table.py`） |
+| BL-013 | 屏幕阅读器 / 无障碍验收 | P2 | M | 候选 | v3.1.0 验收缺口 | v3.1.0 已知边界 |
+| BL-014 | 超长路径场景 | P2 | S | 候选 | v3.1.0 验收缺口 | v3.1.0 已知边界 |
+| BL-015 | 非管理员权限场景 | P2 | S | 候选 | v3.1.0 验收缺口 | v3.1.0 已知边界 |
+| BL-016 | 旧 UI 兼容入口清理：隐藏的 `btn_cockpit`、结果表旧按钮（`btn_export` / `btn_rename` / `btn_compare` / `btn_dedupe` / `btn_restore` / `btn_tag_rename` / `btn_playlist` / `btn_undo_batch` / `btn_change_report` / `btn_receipts`）、旧对话框（DetailDialog / CompareDialog / MarksDialog / ReceiptCenterDialog / SuggestionReviewDialog 等）、不加载的 `resources/style.qss` | P2 | M | 候选（需单独立任务书） | `UI_SHELL.md` §非目标 | v3.1.0：「旧兼容入口仍保留隐藏对象，未删除」。删之前先查测试与 `app_controllers.py` 兼容入口引用 |
+| BL-017 | `widgets/result_style.py::verdict_note()` 死代码清理（全仓无调用、无测试） | P2 | S | 候选 | `VERDICT_STATES.md` §边界 | 2026-12-27 代码核对；Inspector 实际用 `verdict_summary` |
+| BL-026 | 便携模式开关在 v3.1.0 单壳里没有可见入口：P2d 隐藏顶栏 `btn_cockpit` 后，唯一开关仍在 `CockpitDialog.chk_portable`；`WorkbenchWindow` / `HealthPanel` / `SettingsDialog` 均无此开关（设置页的「便携凭据保险箱」要求已是便携模式才能用） | P1 | S | 已闭环 @v3.1.1（代码已落，未发版） | 2026-12-27 代码核对；v3.1.0 P2d 入口收口 | **结论**：Q1 判定为漏了入口（非有意暂收），入口放在工作台健康卡（Q2）。`HealthPanel(show_portable=True)` 新增复选框 + `#PortableStatus` 说明，信号 `portable_toggled` → `WorkbenchWindow` → `_workbench_portable_toggled`：要求已选当前曲库、启用 / 关闭都二次确认（默认「否」），仍调 `MainWindow.apply_portable_mode`，取消 / 失败 / 未选曲库由 `_workbench_refresh()` 复位。**放弃**原设想的「绑定在别的曲库时置灰开关」（会挡住「绑定曲库不是当前曲库时关闭便携」这条合法路径），改为提示里追加改绑说明。默认 `show_portable=False`，驾驶舱仍用自带页脚开关。回归 `tests/test_portable_entry_v311.py`（21 项） |
+
+## D. 跨库 / 标注 / 其他模块
+
+| 编号 | 事项 | 优先级 | 规模 | 状态 | 关联 | 来源 / 备注 |
+|---|---|---|---|---|---|---|
+| BL-018 | 跨库查重 3×10k 性能：本机约 21.9s，高于设计参考目标 10s；优先优化 stale 校验批量方式减少 `stat` 次数 | P2 | M | 候选 | `docs/reviews/bench_cross_v3.0-5.md` | v3.0.0 已知边界：基准已如实记录，不设 CI 硬阈值 |
+| BL-019 | 跨库查重「按需核实所选候选」（实现 / 接入 `verify_pair_hashes` 预留接口） | P2 | M | 候选 | v2.5.x / v3.0 跨库查重 | v2.5.0 已知边界：不提供「按需核实所选候选」按钮；v3.0.0 仍为预留接口（D-09 后续小批） |
+| BL-020 | 标签写回支持更多格式：当前 `WRITABLE_EXTS = {'.flac', '.mp3', '.m4a', '.ogg', '.opus'}`；WAV / APE / WMA / 裸 AAC 仍只读 | P2 | M | 候选 | `core/tag_writer.py` | v2.2.0 已知问题；2026-12-27 代码核对仍一致 |
+| BL-021 | 新歌哨兵：文件被删除后不主动清出哨兵快照（且哨兵是应用内检查 + 5 分钟轮询，非常驻服务） | P2 | S | 待拍板 | `core/sentinel.py` | v2.2.0 已知问题；现状是否要补「清理已删除文件快照」需先定 |
+
+## E. 文档 / 工程流程
+
+| 编号 | 事项 | 优先级 | 规模 | 状态 | 关联 | 来源 / 备注 |
+|---|---|---|---|---|---|---|
+| BL-022 | internal 分支记忆回写 v3.1.0 闭环：`docs/INDEX.md`、`docs/project-memory/` 最后提交停在 2026-12-22（v3.0.0 批次 10），未记录 v3.1.0 发布闭环 | P2 | M | 待办 | git 核对 2026-12-27 | 需单独切 `internal` 分支处理并提交（main 工作区没有这些文件）；不要改 `project-memory/` 契约节名（`DOCS_CONVENTION.md` §五） |
+| BL-023 | `docs/reference/` 目录在 `DOCS_CONVENTION.md` 有定义，但 main 与 internal 分支都不存在（「判定口径与评分」专题没有落点） | P2 | S | 待拍板 | `docs/guide/DOCS_CONVENTION.md` §一 | 二选一：新建 `reference/` 并补专题（或把 `VERDICT_STATES.md` 的部分内容迁过去），或从约定里删掉该目录 |
+| BL-024 | `docs/reviews/` 缺 v3.1.0 阶段性开发总结（只有 v3.0.0 的 md/html 与三份 ModernDark 审查记录），也缺 reviews 索引 | P2 | M | 候选 | `docs/reviews/` | 2026-12-27 目录盘点 |
+| BL-025 | 未入库文档 / 物料待决定是否提交：`docs/tasks/TASK_ModernDark界面改版.md`、`TASK_AI_CLI接口.md`、`PRD_v3.2.0_AI接入CLI.md`、`docs/design/UI_SHELL.md`、`VERDICT_STATES.md`、`docs/tasks/BACKLOG.md`、`docs/reviews/*v3.1*`、`docs/release/livepage-v3.1.0/`、`docs/design/prototypes/` | P2 | S | 待办（已拍板：入库，随 v3.1.1 提交） | `git status` 2026-12-27 | Q6 拍板：项目文档入库；`docs/skill/` 是用户自放，不入库；`dev/_*.txt` 临时日志不入库，加 `.gitignore` |
+
+## F. 已接受边界 / 明确不做（不排期，不要当待办）
+
+**判定能力边界（DEC-001 口径冻结，改需另立 `ENGINE_VERSION` 里程碑）**
+
+- 高码率有损（≥256kbps）截止常在 20–20.5kHz、断崖弱，自动判定可能漏检（README 已知局限）。
+- 老录音 / 黑胶转制天然高频少，可能被误判为假无损（README 已知局限）。
+- 疑似升频提示、`insufficient`（静音/过短）都只是展示字段，不参与判定与评分（`VERDICT_STATES.md`）。
+- 二态契约在筛选/导出侧的存在本身是 v3.1.0 的已知取舍（迁移见 BL-008，不是 bug）。
+
+**功能 / 数据边界（已写在发布说明或设计里的行为，不算缺陷）**
+
+- 同名冲突的重复组只提示「需手工处理」，不自动猜保留项；弱同名仅参考、始终不可处置（v2.4.0 / v2.5.x）。
+- 跨库查重基于上次扫描缓存：缓存版本/大小/mtime 不符不产生证据，stale 成员禁止处置；只查在线已扫描曲库，离线/未扫描/读取失败不参与并单独计数（v2.5.x）。
+- 声纹全量比对受 `CROSS_FP_MAX`（默认 10000 条缓存）限制，超过时跳过并在结果说明；内容签名候选对与弱同名候选对有上限，极端同质曲库可能只返回部分候选并提示（v2.5.x）。
+- 重复组快照最多保留 32 级撤销（v2.4.0）。
+- 工作台只做只读聚合与入口复用，不在工作台内切库/扫描/移动文件（v3.0.0）。
+- 保险箱：忘记口令无法恢复；不防恶意软件、键盘记录、弱口令或内存抓取；口令只本次会话内存持有（v3.0.0 / `PORTABLE_VAULT.md`）。
+- 歌单导入对「歌手对不上 / 最高分并列」条目进 unmatched，需人工指定（v2.1.1 / v2.2.0）。
+- 自然语言查询只在当前扫描结果上过滤，且只包含 `STATUS_DONE` 曲目（v2.3.0）。
+- 多模态灰区裁决需要模型支持图片输入，不支持时记日志降级（v2.3.0 / v2.4.0）。
+- 新歌哨兵是应用内检查与 5 分钟轮询（非系统常驻服务）——是否补「删除文件清快照」见 BL-021。
+
+**明确不做（写进过发布说明 / PRD 非目标 / 拍板）**
+
+- 云同步、多用户、账号体系、跨平台、多步整理任务单 / 自动化流水线（v3.0.0 明确不做）。
+- 文件删除命令、跳过确认的写操作、遥测、强制依赖 LLM、GUI 点击自动化、把整个 GUI 工作台搬进 CLI（PRD §3.2）。
+- 多主题 / 主题切换、换 GUI 框架、引入第三方 UI 库（`UI_SHELL.md` §非目标 / `TASK_ModernDark界面改版.md`）。
+- Gitee 继续弃用（DEC-020）：不推送、不发布。
+- 不做「便携凭据加密方案」的重做（v3.0.0 已有便携凭据保险箱，见 `PORTABLE_VAULT.md`）。
+
+## 归档（已闭环）
+
+> 暂无。条目闭环时从上方表格移到这里，保留编号、结论与版本，方便回查。

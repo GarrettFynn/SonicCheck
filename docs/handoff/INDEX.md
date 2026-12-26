@@ -18,7 +18,8 @@
 | 3 | [项目开发指导.md](项目开发指导.md) | 本项目怎么开发：环境、分层、验证、排查 | ✅ |
 | 4 | [任务书_批6.md](任务书_批6.md) | 批 6 任务简报（已并入 v2.4.0 发布）；权威任务书已归档 `../tasks/archive/TASK_批7_v2.4闭环版.md`、`../tasks/archive/TASK_批8_v2.5跨库版.md`（批 8 已随 v2.5.1 补档版发布） | 参考 |
 | 5 | `../guide/ONBOARDING.md` | 项目全景与门禁（更完整版） | 推荐 |
-| 6 | `../design/*.md` | 改代码前按需查的设计书（新增 `MULTI_LIBRARY.md`、`TAG_ORGANIZE.md` / `SENTINEL.md` / `DRM_DETECT.md`） | 按需 |
+| 6 | `../design/*.md` | 改代码前按需查的设计书（`MULTI_LIBRARY.md`、`TAG_ORGANIZE.md` / `SENTINEL.md` / `DRM_DETECT.md`；v3.1 as-built：`UI_SHELL.md` 单壳/主题/动作注册表、`VERDICT_STATES.md` 六态展示 vs 二态筛选/导出口径） | 按需 |
+| 7 | [../tasks/BACKLOG.md](../tasks/BACKLOG.md) | 需求池 / 遗留总账（BL-001~BL-026，按 v3.2.0 前置/后置、v3.1.0 遗留、跨库标注、文档流程分组）；发版前对表 | 推荐 |
 
 ## 三、⚠️ 记忆文档不在 main 上（必须随交接单独提供）
 
@@ -37,8 +38,8 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 若只 clone main，新模型会**读不到这些文件**——启动指令里已写明「找不到就
 停下来问」，不要让它瞎猜。
 
-> 另注：`internal` 分支上的记忆文档**本地工作区已回写到 2026-12-22（含 v2.6.0 与 v3.0.0 两次发版后状态、v3.0-0 拍板 DEC-025、v3.0-1 ～ v3.0-6 全部完成状态）**；
-> 若两处不一致，以**本地工作区**版本为准。
+> 另注（2026-12-27 核对）：`internal` 分支上的记忆文档最新提交停在 2026-12-22（`297e4c2`，含 v2.6.0 与 v3.0.0 两次发版后状态、v3.0-0 拍板 DEC-025、v3.0-1 ～ v3.0-6 全部完成状态）；**v3.1.0 发版闭环尚未回写**（已登记 `../tasks/BACKLOG.md` BL-022）。
+> 仓库根 `AGENTS.md` 同样只在 `internal` / 本地，不在任何远端 main 上。交接时 main 设计书与 internal 记忆文档需一并提供，两处不做自动同步。
 
 ## 四、与主文档体系的关系
 
@@ -68,6 +69,17 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | GitHub Release（v3.1.0） | ✅ 已发布（id `494872861`，2026-12-23T16:20:07Z，Latest，Immutable；名称 `SonicCheck v3.1.0 —— Modern Dark 改版：全新单壳视觉与本地播放`；资产 `SonicCheck_v3.1.0_win64.zip` 185,892,439 bytes、SHA256 `F725DBE18AB50713F38AB046052FAE70401483E312786C11AECD7C2BAE5D327D`，asset id `929066694`，API 核验 state=uploaded、digest 一致，直链 HEAD HTTP 200、Content-Length 一致）；上一版 v3.0.0 id `492893033`；v3.0.0 及更早 Release 记录保留；本次通过临时 GitHub CLI OAuth 设备流上传附件并发布，发布后已撤销授权并验证旧令牌 401 |
 | 国内镜像（AtomGit） | ✅ 仓库 `https://atomgit.com/probe427/SonicCheck`（同 `gitcode.com/probe427/SonicCheck`；公开；GitHub → AtomGit Pull 镜像）；v3.1.0 已手动触发同步（2026-12-24 00:26:08 +08）：`git ls-remote` main `c24bdeb`、tag `v3.1.0` → 附注 tag `3e3c2e5`（commit `c24bdeb`）；OpenAPI 创建并发布 v3.1.0 Release（`release_status=latest`，target `c24bdeb`，正文同 GitHub 发布说明）；已上传 `SonicCheck_v3.1.0_win64.zip`（attach id `479530`，185,892,439 bytes，type=attach，digest `sha256:f725dbe1…327d`），直链 `https://atomgit.com/probe427/SonicCheck/releases/download/v3.1.0/SonicCheck_v3.1.0_win64.zip` 实测 HTTP 200、Content-Length 185892439、application/zip；OpenAPI 临时令牌 `soniccheck-v310-release-temp` 用完已删（API 返回 401）；单附件上限 2GB，今后 Release 附件仍需每次手工上传 |
 | Gitee 发行版 | **弃用，不再同步**（2026-12-21 DEC-020：国内镜像改为 AtomGit；gitee 远端与历史欠账保留不动） |
-| 下一个任务 | v3.1.0 已发布并完成国内镜像附件上架；当前无在办批次；下一版本建议 v3.2.0 AI 接入 CLI（`../tasks/TASK_AI_CLI接口.md` 规划草案待用户拍板） |
+| 下一个任务 | v3.1.0 已发布并完成国内镜像附件上架；**当前在办为 v3.1.1 小修复（见下方「四（续二）」）**；下一主线 v3.2.0 AI 接入 CLI（`../tasks/TASK_AI_CLI接口.md` 计划书 + `../tasks/PRD_v3.2.0_AI接入CLI.md` 评审稿，Q4 已拍板立项）；配套现状设计书 `../design/UI_SHELL.md`、`../design/VERDICT_STATES.md` 与需求池 `../tasks/BACKLOG.md` 已补齐 |
+
+## 四（续二）、v3.1.1 在办状态（2026-12-27，未提交、未发版）
+
+| 项 | 状态 |
+|---|---|
+| 在办批次 | v3.1.1 小修复：BL-026 便携模式入口（工作台健康卡）+ BL-009 主题对比度；计划与实施记录 `../tasks/ROADMAP_v3.1.1-v3.2.0.md`（v0.2，Q1~Q7 已按推荐拍板） |
+| 代码改动 | `widgets/health_panel.py`（`show_portable` 参数、`portable_toggled` 信号、`set_portable_state`、`#PortableStatus`）、`widgets/workbench_window.py`（转发 + 委托）、`app_controllers.py`（`_workbench_portable_toggled`：未选曲库提示 / 二次确认默认「否」 / 失败复位）、`widgets/theme/tokens.py`（`TEXT_MUTED #8A8FA1` + `BTN_PRIMARY_*` 六色）、`resources/theme/dark.qss.tpl`（`#StartButton` / `#btn_adopt` 改专用渐变、新增 `#PortableStatus`） |
+| 测试 | 新增 `tests/test_portable_entry_v311.py`（21/21）；`tests/test_theme_p0.py` 硬编码期望更新 + §2b 防回退（101/101）；全量 `python tests/run_all.py` 49/49；`python dev/audit_slots_dynamic.py` 60 入口无异常 |
+| 文档 | `../design/UI_SHELL.md`（§3 便携入口、§5 token 表、§边界与失败模式、§验证方式）、`../tasks/BACKLOG.md`（BL-009 / BL-026 标 `已闭环 @v3.1.1（代码已落，未发版）`、BL-025 已拍板入库）、`../guide/ONBOARDING.md`（便携入口现状、49 套件、在办批次）、本文件 |
+| 未做 | `APP_VERSION` 仍是 `3.1.0`；未打包、未发版、未推送；`../release/release_notes_v3.1.1.md` 仅草稿，发版前需定稿；发版动作需用户另行批准 |
+| 下一主线 | v3.2.0 AI 接入 CLI（Q4 已立项，按 PRD §0 默认建议）：Phase 0 协议骨架 + 冻结 console stdout 实测 → BL-001 / DEP-01 六态 Qt-free 抽取 → Phase 1–4 |
 
 代码事实以 `git log` 与源码为准。

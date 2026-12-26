@@ -1,0 +1,244 @@
+# SonicCheck v3.1.1–v3.2.0 开发计划（下一阶段）
+
+> **状态**：计划稿 v0.2（2026-12-27）——Q1~Q7 已按推荐拍板；**v3.1.1 两项（BL-026 + BL-009）代码、测试与文档已落地，门禁全绿（49/49 套件 + 动态巡检 60 入口），尚未提交、发版待批准**｜**基线**：v3.1.0 已发布（2026-12-24；`APP_VERSION=3.1.0`、`SCHEMA_VERSION=6`、`ENGINE_VERSION=1`；`tests/run_all.py` 48 个套件全绿）
+> **配套文档**：[BACKLOG.md](BACKLOG.md)（需求池 BL-001~026）、[PRD_v3.2.0_AI接入CLI.md](PRD_v3.2.0_AI接入CLI.md)（评审稿 v1.0）、[TASK_AI_CLI接口.md](TASK_AI_CLI接口.md)（计划书；命令面、JSON 协议、代码架构、打包细节以它为准，本文不重复）、[UI_SHELL.md](../design/UI_SHELL.md)、[VERDICT_STATES.md](../design/VERDICT_STATES.md)
+> **使用方式**：本文件只排顺序、范围、门禁与待拍板。每阶段开工前按 `docs/guide/DOCS_CONVENTION.md` 拆正式任务书（v3.1.1 → `TASK_v3.1.1_便携入口与对比度.md`；v3.2.0 → `TASK_AI_CLI_实施.md`）。所有代码与文档改动默认不提交、不推送；**发版动作需另行批准**。
+
+---
+
+## 0. 总纲
+
+### 0.1 排序与理由
+
+| 顺序 | 阶段 | 内容 | 规模 | 进入条件 | 不做 / 不先做的后果 |
+|---:|---|---|---|---|---|
+| 1 | v3.1.1 小修复 | BL-026 便携模式可见入口 + BL-009 主题对比度（**已完成，未发版**） | S（半天到 1 天） | 用户确认 BL-026 不是 P2d 有意暂收（§4 Q1，已拍板） | 已发布版本里便携模式与便携凭据保险箱在界面上不可达；发布说明挂着的对比度遗留继续挂 |
+| 2 | v3.2.0 Phase 0 | 协议骨架（`capabilities` / `version` / `doctor`）+ 冻结 console stdout 实测 | S–M（0.5–1 天） | PRD §0 四项拍板（§4 Q4） | 整个 v3.2.0 最大的技术不确定性（冻结版 stdout 被吞）没被证伪，Phase 1 会在错误假设上开工 |
+| 3 | Phase 1 前置 | BL-001 / DEP-01：六态口径抽到 `core/` 的 Qt-free 单一实现（与 BL-008 合并设计） | M | Phase 0 的 AC-P0-4 通过 | Phase 1 开不了工；若先做 BL-008 再抽，同一套口径要抽两遍 |
+| 4 | Phase 1–4 | 只读闭环 → 查重 / 回执 / 规则建议 → 受控写操作 → 冻结发布 | L（合计约 5–9 天） | 各阶段门禁（§2.5） | v3.2.0 主线空转 |
+
+排序依据：**先修已发布版本的可达性缺口，再证伪最不确定的技术假设，最后才写量大面广的功能代码。** 第 1 步与第 2 步互不依赖，可并行；但 v3.1.1 是否单独发版由 §4 Q3 决定。
+
+### 0.2 全程不变量（任何阶段不得违反）
+
+- `core/analyzer.py` 判定口径与评分公式不动（DEC-001 口径冻结）。若必须动：附 `dev/compare_new_vs_legacy.py` 全字段比对 diff=0，并递增 `ENGINE_VERSION`。
+- `SCHEMA_VERSION=6` 不变（v3.2.0 计划文件式存储，不升 schema）。
+- 每阶段收尾必跑：`python tests/run_all.py` 全绿（新增 `tests/test_*.py` 会被自动发现）；改动 GUI 接线或六态封装时加跑 `python dev/audit_slots_dynamic.py`。
+- 旧入口行为不回退：`SonicCheck.exe --scan / --export-manifest / --verify / --sentinel`（`main.py:446–483`）保持原样。
+- `cli/` 不得 import `PyQt6` / `widgets` / `main_window` / `app_controllers`（新增静态断言，见 PRD §9.1）。
+- 文档随代码走：`design/` 写 as-built，改代码顺手修文档；发版同步 README、release notes、handoff、BACKLOG。
+
+### 0.3 本计划不做
+
+- 不加新判定能力、不接 LLM 建议、不做 MCP（PRD B-05 / B-07）。
+- 不做 BL-016 旧入口清理（需单独立任务书）、BL-012 / BL-018 压测与跨库性能、BL-010 / BL-011 / BL-013~015 验收缺口。
+- 不做 BL-022 / BL-023 / BL-024 / BL-025 文档与入库流程（另议，见 §4 Q6 / Q7）。
+- 不推 Gitee（DEC-020 弃用）；不在本计划内执行任何发版动作。
+
+---
+
+## 1. v3.1.1 小修复：便携模式入口 + 主题对比度
+
+### 1.1 目标与非目标
+
+**目标**
+
+- 便携模式在 v3.1 单壳里有可见、可理解的入口，并保持既有安全语义：启用需已选当前曲库、失败不留半启用状态、关闭只删本机指针且 U 盘配置保留。
+- `TEXT_MUTED` 与主按钮白字对比度达到 WCAG AA 正文标准（4.5:1）。
+
+**非目标**
+
+- 不重做便携配置迁移逻辑（`enable_portable` / `disable_portable` 行为不变）。
+- 不删隐藏的 `btn_cockpit` 与 `CockpitDialog`（属 BL-016）。
+- 不改便携凭据保险箱加密方案；不做多主题 / 主题切换。
+
+### 1.2 现状与差距（代码事实，2026-12-27 核对）
+
+| 事实 | 证据 |
+|---|---|
+| 便携模式唯一开关是 `CockpitDialog.chk_portable` | `widgets/cockpit_dialog.py:60`（信号 `portable_toggled` 见 `:27` / `:86`） |
+| 开关链路：`on_cockpit` 内 `on_portable` → `MainWindow.apply_portable_mode` → `core.user_paths.enable_portable / disable_portable` | `app_controllers.py:1386–1401`、`main_window.py:1085–1114`、`core/user_paths.py:82–135` |
+| 该对话框唯一入口 `btn_cockpit` 在 v3.1.0 P2d 被隐藏，但对象与信号仍在 | `main_window.py:439`（创建）、`:445`（`.hide()`）、`:649`（仍连 `on_cockpit`） |
+| 21 个注册动作里没有驾驶舱 / 便携入口 | `main_window.py:666–778`（`_setup_actions` 的 ActionSpec 列表） |
+| 设置页「便携凭据保险箱」要求已是便携模式：非便携时 `chk_vault` 置灰并提示「保险箱仅便携模式可用（当前为本机配置）」 | `app_controllers.py:1235`（`vault_portable=bool(portable_root())`）、`widgets/settings_dialog.py:237–241` |
+| 便携状态存在本机指针文件 `~/.soniccheck/portable_root.txt`；指针失效（U 盘拔了）时 `portable_root()` 返回空串 | `core/user_paths.py:23–24`、`:54–71` |
+| 启用时把本机配置（`ai_config.json` / `libraries.json` / `settings.ini` / `credential_vault.json`）复制到 `<曲库>/.soniccheck/config/`，不覆盖 U 盘已有文件，最后写指针；关闭只删指针 | `core/user_paths.py:27`、`:82–124`、`:127–135` |
+| `TEXT_MUTED = #6B7080` 对卡片 3.76:1、内嵌 3.89:1、窗口底 3.96:1、选中行 3.08:1（均 < 4.5:1） | `widgets/theme/tokens.py:32`；对比度按 `tests/test_theme_p0.py:34–47` 的算法复算 |
+| 主按钮白字对强调渐变：白对 `#8B6CFF` 3.69:1、白对 `#4C8EFF` 3.17:1 | `resources/theme/dark.qss.tpl:81–88`（`#StartButton`）、`:839–844`（`#btn_adopt`）；`$text_on_accent` 全模板仅这两处使用 |
+| 改 token 会撞硬编码断言 | `tests/test_theme_p0.py:56–65` 写死 `text_muted` / `accent_start` / `accent_end` 等值 |
+| 置灰文字随 token 走，不需要改测试 | `tests/test_v22_ui.py:72–74`、`:145` 断言的是 `theme_color("text_muted")` |
+
+### 1.3 方案
+
+#### 1.3.1 便携模式入口（BL-026）——方案 A（Q1 / Q2 已拍板）
+
+**推荐：在工作台左侧 `HealthPanel` 增加「便携模式」开关，作用对象固定为「当前曲库」，立即生效 + 二次确认。**
+
+理由：便携是「配置随当前曲库走」的库级属性；多曲库上下文的常驻入口在 v3.1 只剩工作台健康卡（驾驶舱已隐藏）；`HealthPanel` 是纯视图、只发信号（`widgets/health_panel.py:19–100`），加开关不碰文件系统；控制器侧在 `on_workbench` 的接线处加一个处理函数即可（`app_controllers.py:1461–1487`），复用 `on_portable` 的既有三段逻辑。
+
+实施要点（**已按此落地**，两处与初稿不同，见下）：
+
+1. `widgets/health_panel.py`：新增 `chk_portable`（文案「便携模式（配置随当前曲库走）」；tooltip 说明 U 盘 / 换机场景）与 `portable_toggled = pyqtSignal(bool)`；新增 `set_portable_state(enabled, bound_root="")`：勾选态 = `bool(enabled)`，状态标签 `#PortableStatus` 显示「已开启：配置随「<root>」走」/「未开启：配置在本机」。**不置灰**：初稿设想「绑定在别的曲库时置灰开关」，落地时放弃——那会挡住「绑定曲库不是当前曲库时关闭便携」这条合法路径。
+2. `widgets/workbench_window.py`：按既有转发方式加 `hp.portable_toggled.connect(self.portable_toggled.emit)`（参照 `:196–222`），并加 `set_portable_state` 委托。
+3. `app_controllers.py`：`on_workbench` 接 `wb.portable_toggled.connect(self._workbench_portable_toggled)`；`_workbench_refresh` 里补 `wb.set_portable_state(bool(portable_root()), portable_root())`；处理函数：未选当前曲库 → warning 并复位；启用 / 关闭都弹二次确认（默认「否」），启用文案写明目标目录、不覆盖 U 盘已有配置、不改音频、U 盘拔出退回本机，绑定在别的曲库时追加「确认后改为当前曲库」；关闭文案写明当前绑定与「U 盘配置原样保留」；确认后调 `apply_portable_mode`（启用传 `cur`，关闭传 `portable_root() or cur`），失败 warning；**结尾统一 `_workbench_refresh()` 复位**。
+4. 不改 `CockpitDialog`（保留兼容，BL-016 统一清理时再删）。`HealthPanel` 新增构造参数 `show_portable: bool = False`，**默认不建控件**——`CockpitDialog` 内嵌健康卡且自带页脚 `chk_portable`（`widgets/cockpit_dialog.py:53–87`），默认创建会出现两个便携开关；工作台显式传 `show_portable=True`。
+5. 保险箱联动不用额外处理：便携状态变化后，`apply_portable_mode` 已调用 `_check_portable_ai_key()` / `_check_portable_vault_locked()`（`main_window.py:1110–1112`）；设置页的保险箱可用性每次打开都按 `portable_root()` 现算（`app_controllers.py:1235`）。
+6. 兼容性护栏：新标签用 `objectName="PortableStatus"`（不用 `MutedHint` / `SubHeading`，`tests/test_workbench_ui.py` 断言工作台内这两个 objectName 各 2 个），不使用 `setStyleSheet`（该测试断言无内联样式残留）；`set_portable_state` 内部 `blockSignals` 避免信号回环；`tests/test_readonly_panels.py`、`tests/test_theme_p1.py`、`tests/test_theme_review_fixes.py` 的无参构造行为不变。
+
+**备选 B（改动更小，但不推荐做首选）**：设置页「高级」组加开关，OK 时生效。缺点是模态框内改状态与「取消」语义冲突（取消后开关已改），且同一次会话里保险箱区块的可用性不会重算，要额外加刷新逻辑。
+
+**备选 C**：顶栏曲库切换器菜单项。缺点是菜单项承载状态开关不直观。
+
+#### 1.3.2 主题对比度（BL-009）——**已落地取值**
+
+- `TEXT_MUTED`：`#6B7080` → **`#8A8FA1`**（对卡片 5.77:1、内嵌 5.96:1、窗口底 6.08:1、选中行 4.73:1，四种表面全部 ≥ 4.5:1），仍明显低于 `TEXT_SECONDARY = #9CA0AB`（7.11:1），层级可分辨。
+- 主按钮白字：**不改全局 `$accent_start` / `$accent_end`**（它们同时用于边框、焦点环、进度条渐变：`dark.qss.tpl:63` / `:153` / `:186` / `:338` / `:956`），新增按钮专用 token `BTN_PRIMARY_*` 并注册进 `TOKENS`（`btn_primary_start` 等 6 个键，不注册会在渲染后残留 `$`），只用于 `#StartButton`（base / hover / pressed）与 `#btn_adopt`（base）的渐变。落地取值：
+
+| 状态 | 渐变 | 白字对比度 |
+|---|---|---|
+| base | `#6F52E0` → `#3570E0` | 5.30:1 / 4.62:1 |
+| hover | `#7858E4` → `#3871E2` | 4.87:1 / 4.54:1 |
+| pressed | `#5F4BCE` → `#2A62D0` | 6.21:1 / 5.59:1 |
+
+  与初稿的差别：初稿写「hover 不再比常态更亮（改用 `border-color: $accent_text` 表达悬停）」，落地保留了一档**略亮但仍 ≥ 4.5:1** 的 hover 填充（`#7858E4` / `#3871E2`），悬停反馈更明显；`border-color: $accent_text` 同时保留。
+- 同步更新 `tests/test_theme_p0.py` 的硬编码期望值（`text_muted` → `#8A8FA1`），并新增 §2b 防回退断言：`text_muted` 对四种表面 ≥ 4.5:1；六个按钮 token 对白字 ≥ 4.5:1；模板中含 `color: $text_on_accent` 的块必须引用 `$btn_primary_start`（恰好 2 块）；渲染 QSS 含新色值。
+- `TEXT_DISABLED`（`#555A69`）按 WCAG 豁免，不动。
+
+### 1.4 分步实施（每步可独立提交、可回退）
+
+| 步 | 内容 | 主要改动文件 | 验证 | 状态 |
+|---:|---|---|---|---|
+| 1 | 便携开关视图层 | `widgets/health_panel.py`、`widgets/workbench_window.py` | 新套件 `tests/test_portable_entry_v311.py`：信号发射、状态同步不发信号、两种构造 | 已完成 |
+| 2 | 控制器接线 + 确认弹窗 + 刷新 | `app_controllers.py` | 同上（取消 / 未选曲库 / 失败 / 真实启用与关闭）；另跑 `python dev/audit_slots_dynamic.py` | 已完成（巡检 60 入口无异常） |
+| 3 | 对比度 token + QSS + 测试 | `widgets/theme/tokens.py`、`resources/theme/dark.qss.tpl`、`tests/test_theme_p0.py` | `python tests/test_theme_p0.py`（101/101，含 §2b 防回退） | 已完成 |
+| 4 | 全量门禁 | — | `python tests/run_all.py` 全绿 | 已完成（49/49） |
+| 5 | 文档同步 | `docs/design/UI_SHELL.md`（便携入口与 token 值）、`docs/tasks/BACKLOG.md`（BL-026 / BL-009 状态）、`docs/release/release_notes_v3.1.1.md`（若发版） | 文档自查 + 断链检查 | 进行中（UI_SHELL / BACKLOG / 本计划已回写） |
+
+### 1.5 验收标准（给定 — 当 — 则）
+
+| 编号 | 给定 | 当 | 则 |
+|---|---|---|---|
+| AC-1 | 未开便携、已选当前曲库 | 在工作台勾选「便携模式」并确认 | `<曲库>/.soniccheck/config/` 出现 `portable.json` 与复制过来的配置；本机指针文件写入该曲库路径；日志提示配置目录；`portable_root()` 返回该曲库 |
+| AC-2 | 未选择曲库 | 勾选「便携模式」 | 提示「请先在主窗口选择曲库文件夹」；状态与文件均不变 |
+| AC-3 | 已开便携 | 取消勾选并确认 | 只删本机指针；U 盘配置原样保留；`portable_root()` 返回空串 |
+| AC-4 | 已开便携且保险箱已启用 | 重新打开设置 | 「便携凭据保险箱」可勾选（非置灰），状态文案为「已启用（口令保护）」 |
+| AC-5 | 曲库目录不存在或不可写 | 启用便携 | 弹 warning；无半启用状态（不写指针、不留 marker） |
+| AC-6 | 便携绑定在曲库 A、当前曲库是 B | 打开工作台 / 操作开关 | 开关**不置灰**（初稿的置灰已放弃，见 §1.3.1），状态标签显示「已开启：配置随「A」走」；勾选启用时确认文案追加「便携模式当前绑定在 A，确认后改为当前曲库」；取消勾选时按绑定根 A 关闭（不受当前曲库影响），确认文案写明当前绑定 |
+| AC-7 | 任意 | 跑门禁 | `python tests/run_all.py` 全绿（48 + 新增 = 49）；`python dev/audit_slots_dynamic.py` 通过 |
+| AC-8 | 任意 | 计算对比度 | `text_muted` 对四种表面、主按钮白字对按钮 token 均 ≥ 4.5:1（由测试断言） |
+
+### 1.6 风险与回退
+
+| 风险 | 影响 | 缓解 | 回退 |
+|---|---|---|---|
+| 用户以为关闭便携会丢配置 | 误操作焦虑 | 确认文案写明「U 盘里的配置保留，可随时重开」；关闭只删指针（现状即如此） | 文案回退 |
+| 开关与隐藏驾驶舱并存，出现两个入口 | 后续清理时遗漏 | 驾驶舱保持隐藏；BL-016 统一清理 | `git revert` |
+| token 变亮导致视觉层级变平 | 弱提示不再「弱」 | `#8A8FA1` / `#858A9C` 二选一，保留与 secondary 的差距；出图目视 | 只改回 `tokens.py` 与测试期望 |
+| 开关位置不符合预期 | 返工 | 先在 §4 Q2 拍板再动手 | 视图层与控制器层分步提交，可只回退其中一步 |
+
+### 1.7 发版清单（**需用户批准后才执行**）
+
+1. `main_window.py:72` `APP_VERSION` → `3.1.1`。
+2. `docs/release/release_notes_v3.1.1.md`：已知问题与边界逐条对齐 BACKLOG。
+3. README：下载链接与版本号、里程碑补一条小版本说明。
+4. `docs/handoff/INDEX.md` 状态表；`docs/tasks/BACKLOG.md`：BL-026 / BL-009 标 `已闭环 @v3.1.1` 并移入归档区。
+5. 打包 `dist/SonicCheck_v3.1.1_win64.zip` → GitHub Release + AtomGit 附件（单附件上限 2GB，需手工上传）；Gitee 不推。
+6. 推送 origin / GitHub，并手动触发 AtomGit 镜像同步。
+
+**当前进度（2026-12-27）**：1 未做（`APP_VERSION` 仍是 `3.1.0`）；2 已写草稿 `docs/release/release_notes_v3.1.1.md`（状态行标注「草稿，未发版」，并披露未做的真机走查 / 打包冒烟）；3 未做（README 版本号与下载链接属发版动作）；4 已做状态标注（`docs/handoff/INDEX.md` 新增「四（续二）」、`BACKLOG.md` 两条标 `已闭环 @v3.1.1（代码已落，未发版）`，暂未移入归档区）；5、6 未做。Q3 只批准了「单独发版」这一策略，打包、发布、推送仍需明确批准。
+
+---
+
+## 2. v3.2.0 AI 接入 CLI（按 PRD + 计划书执行）
+
+### 2.1 目标与非目标
+
+- 目标：给 SonicCheck 增加机器优先、默认只读、计划与执行分离、可撤销的 `SonicCheckCLI.exe`，让 AI 助手不依赖 GUI 自动化就能完成扫描、查询、报告、建议与受控写操作（PRD 一句话）。
+- 非目标：见 PRD §3.2（不做删除命令、不做跳过确认的写操作、不做遥测、不强制依赖 LLM、不把 GUI 工作台搬进 CLI）。
+
+### 2.2 开工前置
+
+**拍板（PRD §0）**：① 是否立项为 v3.2.0 独立里程碑；② 首发范围（只读 Phase 0–2 + 受控写操作 rename / organize + undo，Phase 3）；③ 产品红线（默认只读、plan → apply `--confirm`、全程可撤销、无删除命令）；④ 计划书 § 十三 的 7 项按 PRD §8 默认建议执行。PRD 写明「评审不反对即生效」，一句「按默认建议」即可放行 Phase 0。
+
+**依赖（PRD §2.2）**
+
+| 编号 | 依赖 | 状态 | 本计划对应 |
+|---|---|---|---|
+| DEP-01 | 六态 Qt-free 单一实现 | 未做 | §0.1 第 3 步（BL-001，与 BL-008 合并设计） |
+| DEP-02 | Qt-free 写操作服务层 | 未做 | Phase 3 进入条件（BL-002） |
+| DEP-03 | 曲库写锁 / 单实例锁 | 未做（现只有 SQLite `timeout=30` + WAL） | Phase 3 新实现项（BL-003） |
+| DEP-04 | 无 Qt 读取安全模式 / 便携设置 | 未做（现走 QSettings） | Phase 3（BL-004） |
+| DEP-05 | 冻结 console 程序 stdout 实测 | 未做 | **Phase 0 首要验收**（AC-P0-4） |
+| DEP-06 | 门禁基线 | 满足（49 套件全绿，含 v3.1.1 新增套件） | 每阶段收尾 |
+| DEP-07 | scanner 已排除 `.soniccheck` | 满足 | 验收时顺带断言 |
+
+### 2.3 Phase 0：协议骨架与 stdout 实测（下一批要写的代码）
+
+**范围**
+
+- `cli/` 包骨架：`__init__.py`、`__main__.py`、`app.py`、`args.py`、`protocol.py`、`errors.py`、`runtime.py`，以及 `commands/capabilities.py`、`commands/doctor.py`；`version` 命令同批实现（计划书 §9.1 的 `commands/` 清单里没有独立 `version.py`，落点在 `app.py` 或 `capabilities.py`，开工时定）。
+- `cli_main.py` 独立 console 入口。
+- `SonicCheckCLI.spec`：`console=True`、onedir、`excludes=['tests']`，资源仍带 `resources/ffmpeg/`（计划书 §9.3）。现 `SonicCheck.spec:29` 是 `console=False`，不要改它。
+- `tests/test_ai_cli_protocol.py`：envelope 结构、退出码、stdout 无日志污染、`cli/` 的 import 审计（不 import PyQt6 / widgets / main_window / app_controllers）。
+
+**明确不做**：`scan` / `query` / `report`（Phase 1）；任何写操作；LLM；MCP。
+
+**验收**（PRD §9.2）：AC-P0-1 `python -m cli capabilities` 输出合法 JSON 且 `ok:true`；AC-P0-2 `version` 返回四个版本号；AC-P0-3 `doctor --dir <lib>` 报告 ffmpeg / 状态库 / 权限且不写业务数据；AC-P0-4 冻结目录里 `subprocess.run([... "capabilities"], capture_output=True)` 能完整解析 JSON、exit 0。门禁：`python tests/run_all.py` 全绿。
+
+**风险与回退**：AC-P0-4 不过就停在这里——先试 `--out` 兜底或调整打包（console=True + onedir），不进入 Phase 1。Phase 0 的代码全在新目录，回退 = 删 `cli/`、`cli_main.py`、`SonicCheckCLI.spec` 与新测试，不影响现有 GUI 与旧 CLI。
+
+**工期**：0.5–1 天（计划书 §十）。
+
+### 2.4 Phase 1–4 概要
+
+| 阶段 | 范围 | 进入条件 | 退出条件 | 工期 | 关联 BL |
+|---|---|---|---|---|---|
+| Phase 1 | 只读 `scan` / `query` / `report`（JSON / JSONL / Markdown），旧 `--scan` 保持兼容 | AC-P0-4 通过 + BL-001 完成 | AC-P1-1 ~ AC-P1-5；与 core / GUI 六态一致 | 1–2 天 | BL-001、BL-008 |
+| Phase 2 | `duplicates` / `receipts` / `advise`（纯规则，带 `rule_id` / `evidence` / `source`）+ `--redact-paths` | Phase 1 退出 | AC-P2-1 ~ AC-P2-3；无写操作 | 1–2 天 | — |
+| Phase 3 | `plan` / `plans` / `show-plan` / `apply --confirm` / `undo` / `cancel-plan`；计划文件、TTL、指纹校验、曲库写锁、安全模式、journal 接入 | DEP-02 抽取方案确认 + Phase 2 退出 | AC-P3-1 ~ AC-P3-7（含并发 exit 14、安全模式） | 2–4 天 | BL-002、BL-003、BL-004 |
+| Phase 4 | 冻结 `SonicCheckCLI.exe` 冒烟、发布文档、安装包说明（MCP 本期不做） | Phase 3 退出 | AC-P4-1 ~ AC-P4-2 | 1–2 天 | BL-007（后置） |
+
+### 2.5 阶段门禁（每阶段收尾）
+
+1. `python tests/run_all.py` 全绿；改 GUI 接线加跑 `python dev/audit_slots_dynamic.py`。
+2. import 审计通过；`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 不变；未改 `core/analyzer.py` 则无需 `dev/compare_new_vs_legacy.py`。
+3. 文档同步：`docs/design/` 补 as-built（CLI 相关设计书）、`docs/tasks/BACKLOG.md` 状态更新、`docs/handoff/INDEX.md` 版本与状态表。
+4. 每阶段独立提交、可回退；发版需另行批准。
+
+---
+
+## 3. 暂不排期（保持 BACKLOG 现状）
+
+- BL-005 ~ BL-007：v3.2.0 后置（dedupe / tag-write 写命令、LLM 建议、MCP）。
+- BL-008：与 BL-001 合并设计，Phase 1 一并评估；单独迁移模型字段仍留后续版本。
+- BL-010 ~ BL-015：Inspector 路径行、DPI 真机复验、万级压测、无障碍、超长路径、非管理员权限。
+- BL-016 / BL-017：旧入口清理（需单独立任务书）、`verdict_note()` 死代码。
+- BL-018 ~ BL-021：跨库查重性能、按需核实候选、标签写回格式扩展、哨兵快照清理。
+- BL-022 ~ BL-025：internal 记忆回写、`docs/reference/` 目录、v3.1.0 阶段性总结、文档入库。
+
+---
+
+## 4. 待拍板事项（Q1~Q7 已于 2026-12-27 按推荐拍板）
+
+> 拍板结论：Q1 判定 BL-026 是漏了入口并补；Q2 入口放工作台健康卡；Q3 v3.1.1 单独发版（**打包 / 发布 / 推送仍需另行批准**）；Q4 v3.2.0 立项、PRD §0 四项按默认建议；Q5 BL-001 与 BL-008 合并设计、实施分开；Q6 本轮文档入库（排除 `docs/skill/` 与 `dev/_*.txt`，后者加 `.gitignore`）；Q7 internal 回写只本地提交、不推远端。
+
+| # | 问题 | 建议 | 不拍板的后果 |
+|---:|---|---|---|
+| Q1 | BL-026 是 P2d 有意暂收，还是漏了入口？ | **判定为漏了入口**，按 §1.3.1 补。依据：P2d 的措辞是「顶栏旧入口退役…旧控件与对话框保留隐藏兼容」（`release_notes_v3.1.0.md:32`、`:66`），只讲退役与兼容、没有给替代；该版「已知问题与边界」四条里没有便携开关（`:64–71`）；`ARCHITECTURE.md:175`、`MULTI_LIBRARY.md:107` 仍把便携开关写成驾驶舱的一部分；设置页保险箱仍要求便携模式（`settings_dialog.py:237–241`） | 便携模式与便携保险箱在 v3.1 界面不可达；若判定为有意暂收，v3.1.1 只做对比度并把 BL-026 记为已接受边界 |
+| Q2 | 便携入口放在哪 | 工作台健康卡（方案 A） | 开工位置不确定，返工成本 S 级 |
+| Q3 | v3.1.1 是否单独发版 | 单独发（两处都是用户可见变化，代码量小） | 修复一直挂在工作区，随 v3.2.0 一起发会拖到数周后 |
+| Q4 | v3.2.0 是否立项，§0 四项是否按默认建议 | 立项并按默认建议（都可逆） | Phase 0 不能开工，v3.2.0 主线空转 |
+| Q5 | BL-001 与 BL-008 是否合并为一次抽取 | **合并设计、实施分开**：同一份口径契约 + 同一批测试；BL-001 必做（Phase 1 前置），BL-008 的模型字段 / 筛选 / 导出迁移按 Phase 1 时间盒决定是否同期，超范围就留 v3.2.x | 分开做要么抽两遍，要么中间态两套口径并存 |
+| Q6 | 本轮文档（PRD、计划书、BACKLOG、两份设计书、本计划）是否入库 | 入库（BL-025），`docs/skill/` 与 `dev/_*.txt` 排除 | 交接与阶段性总结时读不到，工作区越积越乱 |
+| Q7 | internal 分支 v3.1.0 记忆回写（BL-022）是否本轮做 | 与 Q6 一起做（切分支提交，不推远端） | 记忆文档停在 v3.0.0，下一个接手的人拿到过期状态 |
+
+**推荐组合**：Q1~Q7 全部按上表建议执行；对应开工顺序就是 §0.1 的 1 → 2 → 3 → 4。若 Q3 选「不发版」，v3.1.1 的代码仍先提交到 main，只把发版动作并入 v3.2.0。
+
+---
+
+## 5. 变更记录
+
+| 日期 | 版本 | 说明 |
+|---|---|---|
+| 2026-12-27 | v0.1 | 首版：按 v3.1.0 代码核对排出 v3.1.1（BL-026 + BL-009）→ v3.2.0 Phase 0（DEP-05）→ BL-001 / DEP-01 → Phase 1–4；补便携入口方案与候选色值、可执行验收、发版清单与 7 项待拍板 |
+| 2026-12-27 | v0.2 | Q1~Q7 按推荐拍板；v3.1.1 两项落地：便携入口（放弃置灰锁定、`show_portable` 参数、兼容性护栏）+ 对比度（`TEXT_MUTED #8A8FA1`、新增 `BTN_PRIMARY_*` 六色、防回退门禁 §2b）；新套件 `tests/test_portable_entry_v311.py` 21/21，全量 49/49，动态巡检 60 入口通过；回写 §1.3.1 / §1.3.2 / §1.4 / §1.5（AC-6）与 §4 拍板结论。发版动作仍未执行 |

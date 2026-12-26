@@ -36,7 +36,7 @@ docs/
 |---|---|---|
 | `guide/` | `UPPER_SNAKE.md` | `ONBOARDING.md`、`DOCS_CONVENTION.md` |
 | `design/` | `UPPER_SNAKE.md` | `STATE_LIBRARY.md`、`AI_ASSIST.md` |
-| `tasks/` | `TASK_中文任务名.md` / `ROADMAP_vX.Y.md` | `TASK_批3_传输闭环.md` |
+| `tasks/` | `TASK_中文任务名.md` / `ROADMAP_vX.Y.md` / `PRD_vX.Y_主题.md` / 固定名 `BACKLOG.md`（需求池，单文件，不按版本另起） | `TASK_批3_传输闭环.md`、`PRD_v3.2.0_AI接入CLI.md`、`BACKLOG.md` |
 | `reference/` | 中文或英文专题名 | `判定口径与评分.md` |
 | `release/` | `release_notes_vX.Y.Z.md` | `release_notes_v2.0.2.md` |
 | `project-memory/` | 契约命名，**不可改** | `product/decisions.md` |
@@ -100,7 +100,7 @@ docs/
 | 拍板了一个方向 | `project-memory/product/decisions.md`（即时，DEC-xxx） |
 | 踩了一个坑 | `project-memory/dev/pitfalls.md`（即时，P-xxx，带证据） |
 | 完成一个批次 | 任务书移入 `tasks/archive/`；`project-memory/tasks/current.md` 刷新 |
-| 发版 | `release/release_notes_vX.Y.Z.md` |
+| 发版 | `release/release_notes_vX.Y.Z.md`；更新 `tasks/BACKLOG.md`（已完成条目移归档区、新遗留登记编号） |
 | 目录结构调整 | 本文件 + `INDEX.md` |
 
 ## 五、禁止事项

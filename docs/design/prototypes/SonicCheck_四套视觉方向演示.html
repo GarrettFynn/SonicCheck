@@ -1,0 +1,2409 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SonicCheck · 四套视觉方向演示</title>
+<style>
+/* ============================================================
+   Base / Gallery Chrome
+   ============================================================ */
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: #08090B;
+  color: #ECEEF2;
+  font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+button { font: inherit; cursor: pointer; }
+a { color: inherit; }
+svg.ic {
+  width: 1em; height: 1em; display: inline-block; flex: none;
+  fill: none; stroke: currentColor; stroke-width: 1.7;
+  stroke-linecap: round; stroke-linejoin: round;
+  vertical-align: -0.14em;
+}
+.mono { font-family: "Cascadia Mono", "JetBrains Mono", Consolas, monospace; }
+kbd {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 9px; line-height: 1; padding: 3px 5px;
+  border: 1px solid rgba(255,255,255,.12); border-radius: 4px;
+  background: rgba(255,255,255,.06); color: #A5AAB8;
+}
+
+/* Top gallery bar */
+.lab-bar {
+  position: sticky; top: 0; z-index: 100;
+  min-height: 62px; padding: 10px 28px;
+  display: flex; align-items: center; gap: 22px;
+  background: rgba(9, 10, 13, .88);
+  backdrop-filter: blur(18px) saturate(130%);
+  -webkit-backdrop-filter: blur(18px) saturate(130%);
+  border-bottom: 1px solid rgba(255,255,255,.07);
+}
+.lab-brand {
+  display: flex; align-items: center; gap: 10px;
+  text-decoration: none; flex: none;
+}
+.lab-logo {
+  width: 30px; height: 30px; border-radius: 9px;
+  display: grid; place-items: center;
+  color: #0A0B0D; font-size: 15px;
+  background: linear-gradient(135deg, #F3C278, #E59A42);
+  box-shadow: 0 6px 18px rgba(238, 164, 72, .24);
+}
+.lab-brand-text { display: flex; flex-direction: column; gap: 1px; line-height: 1.1; }
+.lab-brand-text strong { font-size: 13px; letter-spacing: -.01em; color: #F4F5F8; font-weight: 650; }
+.lab-brand-text small { font-size: 9px; letter-spacing: .06em; color: #767C8A; }
+.lab-nav { display: flex; align-items: center; gap: 4px; margin-left: 8px; min-width: 0; }
+.lab-tab {
+  display: inline-flex; align-items: center; gap: 7px;
+  height: 34px; padding: 0 12px; border-radius: 8px;
+  border: 1px solid transparent; background: transparent;
+  color: #9298A7; font-size: 11.5px; white-space: nowrap;
+  transition: color .16s, background .16s, border-color .16s;
+}
+.lab-tab i {
+  font-style: normal; font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 9px; color: #5D6372; letter-spacing: .02em;
+}
+.lab-tab:hover { color: #DADDE5; background: rgba(255,255,255,.04); }
+.lab-tab.is-active {
+  color: #F5F6F9; background: rgba(255,255,255,.085);
+  border-color: rgba(255,255,255,.1);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.06);
+}
+.lab-tab.is-active i { color: #B6A6FF; }
+.lab-tab[data-view="graphite"].is-active i { color: #F2B45F; }
+.lab-tab[data-view="swiss"].is-active i { color: #FF6A2B; }
+.lab-tab[data-view="editorial"].is-active i { color: #D8835D; }
+.lab-tab[data-view="compare"] { margin-left: 4px; border-left: 1px solid rgba(255,255,255,.09); border-radius: 0 8px 8px 0; padding-left: 14px; }
+.lab-hint {
+  margin-left: auto; display: flex; align-items: center; gap: 4px;
+  color: #606675; font-size: 9.5px; white-space: nowrap; flex: none;
+}
+.lab-hint span { margin-left: 4px; }
+
+/* Views */
+.lab-main { min-height: calc(100vh - 62px); }
+.view { display: none; }
+.view.is-active { display: block; animation: viewIn .34s cubic-bezier(.2,.7,.2,1) both; }
+@keyframes viewIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.mock-scroll { overflow-x: auto; padding-bottom: 8px; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.18) transparent; }
+.mock-scroll::-webkit-scrollbar { height: 8px; }
+.mock-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,.16); border-radius: 99px; }
+.mock-scroll::-webkit-scrollbar-track { background: transparent; }
+.mock-frame { min-width: 1140px; }
+
+/* ============================================================
+   01 · STUDIO GRAPHITE
+   ============================================================ */
+.view-graphite {
+  background:
+    radial-gradient(900px 460px at 16% -8%, rgba(50, 84, 110, .28), transparent 62%),
+    radial-gradient(700px 420px at 92% 12%, rgba(242, 180, 95, .07), transparent 64%),
+    linear-gradient(180deg, #080C11 0%, #090D12 100%);
+  color: #DBE5F0;
+  padding-bottom: 58px;
+}
+.gx-wrap { max-width: 1384px; margin: 0 auto; padding: 30px 32px 0; }
+.gx-intro {
+  display: grid; grid-template-columns: 104px minmax(0, 1fr) 430px; gap: 26px;
+  align-items: end; padding-bottom: 24px;
+  border-bottom: 1px solid rgba(125, 152, 180, .2);
+}
+.gx-no {
+  font-family: "Bahnschrift", "DIN Alternate", "Segoe UI", sans-serif;
+  font-size: 82px; line-height: .8; font-weight: 300; letter-spacing: -.04em;
+  color: transparent; -webkit-text-stroke: 1px rgba(242, 180, 95, .75);
+  padding-bottom: 4px;
+}
+.gx-kicker {
+  display: flex; align-items: center; gap: 10px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 9.5px; letter-spacing: .18em; color: #8FA7BF; margin-bottom: 12px;
+}
+.gx-kicker::before { content: ""; width: 26px; height: 1px; background: #F2B45F; }
+.gx-intro h1 {
+  margin: 0; font-size: 42px; line-height: 1.16; font-weight: 450;
+  letter-spacing: .01em; color: #EEF4FA;
+}
+.gx-intro h1 em { font-style: normal; color: #F2B45F; }
+.gx-intro-side p { margin: 0 0 16px; font-size: 12.5px; line-height: 1.75; color: #96ABC0; }
+.gx-specs { display: grid; gap: 7px; border-top: 1px solid rgba(125, 152, 180, .2); padding-top: 12px; }
+.gx-spec { display: flex; gap: 12px; align-items: center; font-size: 10.5px; color: #B9C9D9; }
+.gx-spec > span:first-child {
+  flex: none; width: 58px; font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 8.5px; letter-spacing: .12em; color: #687F95;
+}
+.gx-swatches { display: inline-flex; gap: 5px; align-items: center; }
+.gx-swatches i { width: 12px; height: 12px; border-radius: 2px; border: 1px solid rgba(255,255,255,.2); display: inline-block; }
+.gx-swatches em { font-style: normal; font-family: "Cascadia Mono", Consolas, monospace; font-size: 8.5px; color: #7E95AB; margin-left: 4px; }
+
+.gx-notes {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 26px;
+  margin-top: 22px; padding-top: 16px; border-top: 1px solid rgba(125, 152, 180, .18);
+}
+.gx-note small {
+  display: flex; align-items: center; gap: 8px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 8.5px; letter-spacing: .14em; color: #F2B45F; margin-bottom: 8px;
+}
+.gx-note small::after { content: ""; height: 1px; flex: 1; background: rgba(125, 152, 180, .2); }
+.gx-note h4 { margin: 0 0 6px; font-size: 13px; font-weight: 550; color: #E4EDF6; letter-spacing: .01em; }
+.gx-note p { margin: 0; font-size: 11px; line-height: 1.7; color: #8FA4B9; }
+
+/* Graphite mockup */
+.sg-window {
+  background: #0A0F15; border: 1px solid #273545; border-radius: 6px;
+  color: #DCE6F2; overflow: hidden;
+  box-shadow: 0 34px 90px rgba(0,0,0,.62), 0 0 0 1px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.045);
+}
+.sg-titlebar {
+  height: 42px; display: flex; align-items: center; gap: 16px; padding: 0 14px;
+  background: linear-gradient(180deg, #1A2430 0%, #111923 100%);
+  border-bottom: 1px solid #283747;
+  font-family: "Bahnschrift", "DIN Alternate", "Segoe UI", sans-serif;
+}
+.sg-brand { display: flex; align-items: center; gap: 9px; font-size: 11.5px; font-weight: 600; letter-spacing: .15em; color: #F2F6FA; }
+.sg-logo {
+  width: 22px; height: 22px; border: 1px solid rgba(242,180,95,.75); border-radius: 3px;
+  color: #F2B45F; display: grid; place-items: center; font-size: 13px;
+  background: rgba(242,180,95,.07);
+}
+.sg-brand small { font-family: "Microsoft YaHei UI", sans-serif; font-size: 9.5px; font-weight: 400; letter-spacing: .1em; color: #7E94AA; margin-left: 2px; }
+.sg-src { font-size: 10.5px; color: #8DA2B7; padding-left: 16px; border-left: 1px solid #2D3D4E; letter-spacing: .03em; white-space: nowrap; }
+.sg-src b { color: #CBD9E7; font-weight: 500; }
+.sg-win { margin-left: auto; display: flex; align-items: center; gap: 14px; font-family: "Cascadia Mono", Consolas, monospace; font-size: 8.5px; letter-spacing: .08em; color: #7D93A9; white-space: nowrap; }
+.sg-live { display: inline-flex; align-items: center; gap: 6px; color: #58D6C2; }
+.sg-live i { width: 6px; height: 6px; border-radius: 50%; background: #58D6C2; box-shadow: 0 0 10px rgba(88,214,194,.9); }
+.sg-win-dots { display: flex; gap: 5px; margin-left: 4px; }
+.sg-win-dots i { width: 9px; height: 9px; border: 1px solid #43576C; border-radius: 2px; }
+.sg-body { display: grid; grid-template-columns: 188px minmax(0, 1fr) 292px; min-height: 548px; }
+
+.sg-rail {
+  background: #0D141C; border-right: 1px solid #1F2C3A;
+  padding: 15px 9px 12px; display: flex; flex-direction: column; gap: 14px;
+}
+.sg-rail-label {
+  padding: 0 9px; font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 8px; letter-spacing: .17em; color: #5E7388;
+}
+.sg-nav { display: flex; flex-direction: column; gap: 2px; }
+.sg-nav a {
+  display: flex; align-items: center; gap: 9px; padding: 8px 9px;
+  color: #8FA4B9; font-size: 11.5px; text-decoration: none;
+  border-left: 2px solid transparent; border-radius: 2px 3px 3px 2px;
+}
+.sg-nav a .ic { font-size: 15px; }
+.sg-nav a.active {
+  color: #F8E9D0; border-left-color: #F2B45F;
+  background: linear-gradient(90deg, rgba(242,180,95,.16), rgba(242,180,95,.025));
+}
+.sg-nav a .tag {
+  margin-left: auto; font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 8.5px; color: #F2B45F; background: rgba(242,180,95,.1);
+  border: 1px solid rgba(242,180,95,.18); padding: 1px 4px; border-radius: 2px;
+}
+.sg-rail-spacer { flex: 1; }
+.sg-vol { border-top: 1px solid #1E2B39; padding: 12px 8px 0; }
+.sg-vol-title { font-family: "Cascadia Mono", Consolas, monospace; font-size: 8px; letter-spacing: .16em; color: #5F7489; margin-bottom: 9px; }
+.sg-vol-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 10px; color: #98ACC0; margin-bottom: 8px; }
+.sg-vol-row span:last-child { font-family: "Bahnschrift", "Segoe UI", sans-serif; font-size: 11px; color: #D4E0EC; letter-spacing: .02em; }
+.sg-vol-row.off { color: #596D81; }
+.sg-vol-row.off span:last-child { color: #657A8F; font-family: "Microsoft YaHei UI", sans-serif; font-size: 9.5px; }
+.sg-vol-bar { height: 3px; background: #1A2632; border-radius: 2px; overflow: hidden; margin: 0 0 10px; }
+.sg-vol-bar i { display: block; height: 100%; width: 72%; background: linear-gradient(90deg, #B97D31, #F2B45F); }
+.sg-rail-foot { border-top: 1px solid #1E2B39; padding: 10px 8px 0; display: flex; align-items: center; gap: 8px; font-size: 10px; color: #7E94AA; }
+.sg-rail-foot .ic { font-size: 14px; }
+
+.sg-main {
+  min-width: 0; padding: 17px 18px 15px;
+  background: radial-gradient(110% 55% at 55% 0%, rgba(44, 68, 92, .2), transparent 62%), #0B1016;
+}
+.sg-heading { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 13px; gap: 12px; }
+.sg-eyebrow { font-family: "Cascadia Mono", Consolas, monospace; font-size: 8.5px; letter-spacing: .15em; color: #6E849A; margin-bottom: 5px; }
+.sg-heading h3 { margin: 0; font-size: 21px; font-weight: 600; letter-spacing: .02em; color: #F0F5FA; }
+.sg-head-actions { display: flex; gap: 7px; align-items: center; }
+.sg-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 30px; padding: 0 11px; border-radius: 3px;
+  border: 1px solid #2C3C4E; color: #B7C8D9; background: #111A24;
+  font-size: 10.5px; white-space: nowrap; cursor: default;
+}
+.sg-btn .ic { font-size: 13px; }
+.sg-btn.amber {
+  background: linear-gradient(180deg, #F5C074, #DA9B40); color: #1C1610;
+  border-color: #F2B45F; font-weight: 600;
+  box-shadow: 0 6px 18px rgba(242,180,95,.16);
+}
+.sg-btn.amber:hover { filter: brightness(1.04); }
+.sg-btn.ghost:hover { border-color: #40566C; color: #DFE9F3; }
+
+.sg-meters { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+.sg-meter {
+  position: relative; overflow: hidden; padding: 10px 11px 9px;
+  background: linear-gradient(180deg, #141E29 0%, #0F1720 100%);
+  border: 1px solid #223141; border-radius: 3px;
+}
+.sg-meter::before {
+  content: ""; position: absolute; top: 0; left: 0; right: 0; height: 4px; opacity: .55;
+  background: repeating-linear-gradient(90deg, rgba(188, 214, 238, .32) 0 1px, transparent 1px 8px);
+}
+.sg-m-label { display: flex; justify-content: space-between; gap: 6px; font-family: "Cascadia Mono", Consolas, monospace; font-size: 8px; letter-spacing: .1em; color: #70869C; white-space: nowrap; }
+.sg-m-label b { font-weight: 400; color: #4F657A; }
+.sg-m-num {
+  font-family: "Bahnschrift", "DIN Alternate", "Segoe UI", sans-serif;
+  font-size: 29px; line-height: 1.04; letter-spacing: .015em; color: #F2F7FB;
+  margin: 6px 0 3px; font-variant-numeric: tabular-nums;
+}
+.sg-m-num.amber { color: #F2B45F; text-shadow: 0 0 22px rgba(242,180,95,.24); }
+.sg-m-num small { font-family: "Cascadia Mono", Consolas, monospace; font-size: 8px; color: #667C92; letter-spacing: .04em; margin-left: 3px; }
+.sg-m-sub { display: flex; align-items: center; gap: 5px; font-size: 9px; color: #7F95AA; white-space: nowrap; }
+.sg-m-sub b { color: #58D6C2; font-weight: 500; }
+.sg-m-sub em { color: #F2B45F; font-style: normal; }
+
+.sg-panel { background: #0D141C; border: 1px solid #223141; border-radius: 4px; overflow: hidden; }
+.sg-panel-head {
+  height: 34px; display: flex; justify-content: space-between; align-items: center;
+  gap: 10px; padding: 0 13px; background: #101923; border-bottom: 1px solid #1F2D3B;
+}
+.sg-panel-title { display: flex; align-items: center; gap: 7px; font-size: 10.5px; color: #D6E3EF; white-space: nowrap; }
+.sg-panel-title i { width: 5px; height: 5px; border-radius: 50%; background: #58D6C2; box-shadow: 0 0 8px rgba(88,214,194,.8); }
+.sg-panel-title span { font-family: "Cascadia Mono", Consolas, monospace; font-size: 8.5px; color: #6E849A; margin-left: 3px; }
+.sg-progress-wrap { display: flex; align-items: center; gap: 8px; font-family: "Cascadia Mono", Consolas, monospace; font-size: 8.5px; color: #7E94A9; white-space: nowrap; }
+.sg-progress { width: 88px; height: 4px; border-radius: 2px; background: #1C2936; overflow: hidden; }
+.sg-progress i { display: block; width: 100%; height: 100%; background: linear-gradient(90deg, #368E86, #58D6C2); }
+.sg-table-head, .sg-row {
+  display: grid; grid-template-columns: 24px minmax(0, 1.55fr) 102px 76px 84px 50px;
+  gap: 8px; align-items: center; padding: 0 13px;
+}
+.sg-table-head {
+  height: 27px; background: #0B1219; border-bottom: 1px solid #1C2936;
+  font-family: "Cascadia Mono", Consolas, monospace; font-size: 8px; letter-spacing: .11em; color: #5D7287;
+}
+.sg-row { height: 49px; border-bottom: 1px solid rgba(35, 50, 66, .65); font-size: 11px; position: relative; cursor: default; transition: background .15s; }
+.sg-row:last-child { border-bottom: 0; }
+.sg-row:hover { background: rgba(255,255,255,.022); }
+.sg-row.selected {
+  background: linear-gradient(90deg, rgba(242,180,95,.12), rgba(242,180,95,.018));
+  box-shadow: inset 2px 0 0 #F2B45F;
+}
+.sg-idx { font-family: "Cascadia Mono", Consolas, monospace; font-size: 8.5px; color: #5E7388; }
+.sg-track { min-width: 0; }
+.sg-track b { display: block; color: #E7F0F8; font-weight: 500; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sg-track span { display: block; margin-top: 2px; font-size: 9px; color: #758BA0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sg-fmt { font-family: "Cascadia Mono", Consolas, monospace; font-size: 8.5px; line-height: 1.5; color: #8499AE; white-space: nowrap; }
+.sg-spark { display: flex; align-items: flex-end; gap: 1.5px; height: 20px; }
+.sg-spark i { display: block; width: 3px; height: var(--h); background: #345E6B; border-radius: 1px 1px 0 0; }
+.sg-row.selected .sg-spark i { background: #58D6C2; }
+.sg-row.bad .sg-spark i { background: #7C4749; }
+.sg-row.warn .sg-spark i { background: #7A623C; }
+.sg-status {
+  display: inline-flex; align-items: center; gap: 4px; width: fit-content;
+  padding: 2px 6px; border-radius: 2px; border: 1px solid;
+  font-size: 8.5px; letter-spacing: .04em; white-space: nowrap;
+}
+.sg-status.ok { color: #64DCCB; border-color: rgba(88,214,194,.3); background: rgba(88,214,194,.08); }
+.sg-status.bad { color: #FF8383; border-color: rgba(255,123,123,.3); background: rgba(255,123,123,.08); }
+.sg-status.warn { color: #F2B45F; border-color: rgba(242,180,95,.3); background: rgba(242,180,95,.08); }
+.sg-score { text-align: right; font-family: "Bahnschrift", "Segoe UI", sans-serif; font-size: 18px; color: #E6EFF8; font-variant-numeric: tabular-nums; line-height: 1; }
+.sg-score small { font-family: "Cascadia Mono", Consolas, monospace; font-size: 7px; color: #63788D; margin-left: 1px; }
+.sg-row.selected .sg-score { color: #F2B45F; }
+
+.sg-inspector {
+  border-left: 1px solid #1F2C3A; padding: 15px 15px 13px;
+  background: linear-gradient(180deg, #101923 0%, #0C1219 100%);
+  display: flex; flex-direction: column; gap: 11px; min-width: 0;
+}
+.sg-insp-top { display: flex; justify-content: space-between; align-items: center; font-family: "Cascadia Mono", Consolas, monospace; font-size: 8px; letter-spacing: .13em; color: #6C8298; }
+.sg-insp-top b { font-weight: 400; color: #F2B45F; }
+.sg-insp-title h4 { margin: 0 0 3px; font-size: 15px; font-weight: 600; color: #F1F6FB; letter-spacing: .01em; }
+.sg-insp-title p { margin: 0; font-size: 9.5px; color: #8096AC; }
+.sg-verdict {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 9px 11px; border-radius: 3px;
+  border: 1px solid rgba(88,214,194,.26);
+  background: linear-gradient(90deg, rgba(88,214,194,.12), rgba(88,214,194,.02));
+}
+.sg-verdict span { font-size: 10.5px; color: #A7E8DD; letter-spacing: .02em; }
+.sg-verdict span small { display: block; margin-top: 2px; font-family: "Cascadia Mono", Consolas, monospace; font-size: 7.5px; color: #629C95; letter-spacing: .08em; }
+.sg-verdict b { font-family: "Bahnschrift", "Segoe UI", sans-serif; font-size: 27px; line-height: 1; font-weight: 500; color: #58D6C2; font-variant-numeric: tabular-nums; }
+.sg-verdict b small { font-family: "Cascadia Mono", Consolas, monospace; font-size: 7.5px; color: #648D89; margin-left: 2px; }
+.sg-chart { border: 1px solid #1E2C3A; border-radius: 3px; background: #091017; padding: 9px 9px 5px; }
+.sg-chart-head { display: flex; justify-content: space-between; gap: 8px; font-family: "Cascadia Mono", Consolas, monospace; font-size: 7.5px; letter-spacing: .1em; color: #667C92; margin-bottom: 3px; }
+.sg-chart-head b { font-weight: 400; color: #58D6C2; }
+.sg-chart svg { display: block; width: 100%; height: 86px; }
+.sg-axis { display: flex; justify-content: space-between; padding-top: 3px; font-family: "Cascadia Mono", Consolas, monospace; font-size: 7px; color: #506579; }
+.sg-evidence { border-top: 1px solid #1D2A38; }
+.sg-ev-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid #1A2632; font-size: 9.5px; }
+.sg-ev-row span { color: #8096AC; }
+.sg-ev-row b { font-family: "Cascadia Mono", Consolas, monospace; font-size: 8.5px; font-weight: 500; color: #D4E2EF; letter-spacing: .02em; white-space: nowrap; }
+.sg-actions { display: flex; gap: 7px; align-items: center; }
+.sg-actions .sg-btn.amber { flex: 1; }
+.sg-footnote { display: flex; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 3px; font-family: "Cascadia Mono", Consolas, monospace; font-size: 7.5px; color: #596E83; letter-spacing: .03em; }
+.sg-statusbar {
+  height: 25px; display: flex; align-items: center; gap: 16px; padding: 0 13px;
+  background: #080C11; border-top: 1px solid #1F2C3A;
+  font-family: "Cascadia Mono", Consolas, monospace; font-size: 7.5px; color: #5C7186; letter-spacing: .04em; white-space: nowrap;
+}
+.sg-statusbar b { font-weight: 400; color: #8EA4BA; }
+.sg-statusbar .right { margin-left: auto; color: #58D6C2; }
+
+/* ============================================================
+   02 · SWISS PRECISION
+   ============================================================ */
+.view-swiss {
+  background-color: #F3F1EC;
+  background-image: linear-gradient(90deg, rgba(17,17,17,.04) 1px, transparent 1px);
+  background-size: calc(100% / 12) 100%;
+  color: #111;
+  padding-bottom: 56px;
+  font-family: "Helvetica Neue", Helvetica, Arial, "Microsoft YaHei UI", "PingFang SC", sans-serif;
+}
+.sx-wrap { max-width: 1384px; margin: 0 auto; padding: 28px 32px 0; }
+.sx-intro {
+  display: grid; grid-template-columns: 122px minmax(0, 1fr) 348px; gap: 26px;
+  align-items: end; padding: 16px 0 22px;
+  border-top: 6px solid #111; border-bottom: 1.5px solid #111;
+}
+.sx-no { font-size: 86px; line-height: .8; font-weight: 700; letter-spacing: -.08em; color: #111; padding-bottom: 4px; }
+.sx-kicker {
+  display: flex; justify-content: space-between; gap: 16px;
+  margin-bottom: 13px; font-size: 8.5px; font-weight: 700;
+  letter-spacing: .15em; text-transform: uppercase; color: #111;
+}
+.sx-intro h1 { margin: 0; font-size: 48px; line-height: 1.08; font-weight: 700; letter-spacing: -.05em; color: #111; }
+.sx-intro h1 span { color: #FF4A00; }
+.sx-intro-side p { margin: 0 0 14px; max-width: 340px; font-size: 11.5px; line-height: 1.7; color: #3C3C3C; }
+.sx-specs { border-top: 1px solid #111; }
+.sx-specs div {
+  display: grid; grid-template-columns: 66px 1fr; gap: 10px;
+  padding: 5px 0; border-bottom: 1px solid rgba(17,17,17,.22);
+  font-size: 9.5px; line-height: 1.45; color: #222;
+}
+.sx-specs span {
+  font-size: 8px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #111;
+}
+.sx-sw { display: inline-block; width: 11px; height: 11px; border: 1px solid #111; margin-right: 3px; vertical-align: -2px; }
+
+.sx-notes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; margin-top: 24px; border-top: 1.5px solid #111; }
+.sx-note { padding: 13px 20px 0 0; border-right: 1px solid rgba(17,17,17,.25); }
+.sx-note + .sx-note { padding-left: 20px; }
+.sx-note:last-child { border-right: 0; padding-right: 0; }
+.sx-note small { display: block; margin-bottom: 6px; font-size: 8px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: #FF4A00; }
+.sx-note h4 { margin: 0 0 5px; font-size: 13px; font-weight: 700; letter-spacing: -.02em; }
+.sx-note p { margin: 0; font-size: 10.5px; line-height: 1.7; color: #3E3E3E; }
+
+/* Swiss mockup */
+.sp-canvas {
+  background: #FBF9F4; border: 1.5px solid #111;
+  box-shadow: 8px 8px 0 #111;
+  margin: 24px 8px 8px 0; color: #111;
+}
+.sp-header { display: grid; grid-template-columns: 1.25fr .95fr auto; align-items: center; gap: 18px; padding: 10px 16px; border-bottom: 1.5px solid #111; }
+.sp-brand { display: flex; align-items: baseline; gap: 10px; font-size: 13px; font-weight: 800; letter-spacing: .02em; }
+.sp-brand span { font-size: 8.5px; font-weight: 600; letter-spacing: .1em; color: #444; }
+.sp-meta { border-left: 1px solid #111; padding-left: 14px; font-size: 8px; line-height: 1.5; letter-spacing: .09em; text-transform: uppercase; color: #222; white-space: nowrap; }
+.sp-cmd { display: flex; justify-content: space-between; align-items: center; gap: 22px; min-width: 152px; padding: 4px 8px; border: 1px solid #111; font-size: 8.5px; font-weight: 600; letter-spacing: .02em; white-space: nowrap; }
+.sp-cmd b { font-size: 8px; color: #666; font-weight: 500; }
+.sp-body { display: grid; grid-template-columns: 168px minmax(0, 1fr); }
+
+.sp-side { border-right: 1.5px solid #111; padding: 14px 13px 12px; display: flex; flex-direction: column; min-width: 0; }
+.sp-side-head { display: flex; justify-content: space-between; font-size: 8px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 22px; }
+.sp-side-num { font-size: 76px; line-height: .8; font-weight: 700; letter-spacing: -.085em; margin-bottom: 9px; }
+.sp-side-title { font-size: 17px; line-height: 1.2; font-weight: 700; letter-spacing: -.03em; margin-bottom: 18px; }
+.sp-nav { list-style: none; margin: 0; padding: 0; border-top: 1px solid #111; }
+.sp-nav li { display: flex; gap: 9px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid rgba(17,17,17,.16); font-size: 10px; color: #555; }
+.sp-nav li b { width: 17px; flex: none; font-size: 8px; font-weight: 500; letter-spacing: .04em; color: #888; }
+.sp-nav li.active { color: #111; font-weight: 700; }
+.sp-nav li.active b { color: #FF4A00; }
+.sp-side-foot { margin-top: auto; padding-top: 14px; border-top: 1px solid #111; font-size: 8.5px; line-height: 1.75; color: #555; }
+.sp-side-foot b { display: block; margin-bottom: 3px; font-size: 8px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #111; }
+
+.sp-main { min-width: 0; }
+.sp-hero { display: grid; grid-template-columns: 1.2fr .8fr; border-bottom: 1.5px solid #111; }
+.sp-hero-copy { padding: 18px 18px 14px; border-right: 1.5px solid #111; display: flex; flex-direction: column; min-width: 0; }
+.sp-overline { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; font-size: 8px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; }
+.sp-overline::before { content: ""; width: 7px; height: 7px; background: #FF4A00; flex: none; }
+.sp-hero-copy h3 { margin: 0; font-size: 38px; line-height: 1.06; font-weight: 700; letter-spacing: -.055em; }
+.sp-hero-copy h3 span { color: #FF4A00; }
+.sp-hero-copy p { margin: 12px 0 0; max-width: 380px; font-size: 10.5px; line-height: 1.7; color: #444; }
+.sp-hero-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: auto; padding-top: 12px; font-size: 8px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; }
+.sp-figures { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+.sp-fig { min-height: 86px; padding: 10px 12px 9px; border-bottom: 1px solid rgba(17,17,17,.25); border-right: 1px solid rgba(17,17,17,.25); display: flex; flex-direction: column; justify-content: space-between; }
+.sp-fig:nth-child(2n) { border-right: 0; }
+.sp-fig:nth-last-child(-n+2) { border-bottom: 0; }
+.sp-fig small { font-size: 7.5px; font-weight: 700; letter-spacing: .11em; text-transform: uppercase; color: #555; }
+.sp-fig strong { font-size: 35px; line-height: .9; font-weight: 700; letter-spacing: -.065em; font-variant-numeric: tabular-nums; }
+.sp-fig strong.alert { color: #FF4A00; }
+.sp-fig span { font-size: 8px; color: #555; letter-spacing: .02em; }
+
+.sp-lower { display: grid; grid-template-columns: minmax(0, 1fr) 258px; }
+.sp-results { min-width: 0; border-right: 1.5px solid #111; }
+.sp-results-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid #111; }
+.sp-results-head > span { font-size: 8px; font-weight: 700; letter-spacing: .11em; text-transform: uppercase; white-space: nowrap; }
+.sp-filters { display: flex; gap: 10px; font-size: 8px; color: #666; white-space: nowrap; }
+.sp-filters b { color: #111; font-weight: 700; border-bottom: 2px solid #FF4A00; padding-bottom: 1px; }
+.sp-table { width: 100%; border-collapse: collapse; }
+.sp-table th { padding: 6px 8px; border-bottom: 1px solid #111; text-align: left; font-size: 7.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #555; white-space: nowrap; }
+.sp-table th:first-child, .sp-table td:first-child { padding-left: 12px; width: 26px; }
+.sp-table td { padding: 7px 8px; border-bottom: 1px solid rgba(17,17,17,.16); font-size: 10px; vertical-align: middle; }
+.sp-table tr:last-child td { border-bottom: 0; }
+.sp-table tr.selected td { background: #111; color: #F7F5EF; }
+.sp-table tr.selected td:first-child { color: #F7F5EF; }
+.sp-t-idx { font-size: 8px; font-weight: 700; letter-spacing: .04em; color: #777; }
+.sp-t-title { font-size: 10.5px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; }
+.sp-t-sub { display: block; margin-top: 1px; font-size: 8px; font-weight: 400; color: #666; white-space: nowrap; }
+.sp-table tr.selected .sp-t-sub { color: #B9B5AA; }
+.sp-tag { display: inline-block; padding: 2px 5px; border: 1px solid #111; font-size: 8px; font-weight: 700; letter-spacing: .03em; white-space: nowrap; }
+.sp-tag.bad { background: #FF4A00; border-color: #FF4A00; color: #FFF; }
+.sp-table tr.selected .sp-tag { border-color: #F7F5EF; color: #F7F5EF; }
+.sp-table tr.selected .sp-tag.bad { background: #FF4A00; border-color: #FF4A00; color: #FFF; }
+.sp-spark { display: flex; align-items: flex-end; gap: 1.5px; width: 54px; height: 17px; }
+.sp-spark i { display: block; width: 3px; height: var(--h); background: #111; }
+.sp-table tr.selected .sp-spark i { background: #F7F5EF; }
+.sp-num { width: 46px; text-align: right; font-size: 20px; font-weight: 700; letter-spacing: -.06em; font-variant-numeric: tabular-nums; line-height: 1; }
+.sp-table tr.selected .sp-num { color: #FF5A14; }
+.sp-results-foot { display: flex; justify-content: space-between; gap: 12px; padding: 9px 12px; border-top: 1px solid #111; font-size: 8px; color: #555; letter-spacing: .02em; }
+
+.sp-evidence { padding: 9px 12px 11px; display: flex; flex-direction: column; min-width: 0; }
+.sp-ev-head { display: flex; justify-content: space-between; gap: 8px; padding-bottom: 7px; border-bottom: 1px solid #111; font-size: 8px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.sp-ev-track { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 9px 0 7px; }
+.sp-ev-track h4 { margin: 0 0 3px; font-size: 14px; font-weight: 700; letter-spacing: -.03em; }
+.sp-ev-track p { margin: 0; font-size: 8px; line-height: 1.5; color: #666; }
+.sp-ev-score { font-size: 43px; line-height: .82; font-weight: 700; letter-spacing: -.075em; color: #FF4A00; font-variant-numeric: tabular-nums; }
+.sp-bars { display: flex; align-items: flex-end; gap: 2.5px; height: 58px; padding-top: 4px; border-bottom: 1px solid #111; }
+.sp-bars i { flex: 1; min-width: 2px; height: var(--h); background: #111; }
+.sp-bars i.hot { background: #FF4A00; }
+.sp-axis { display: flex; justify-content: space-between; margin: 3px 0 7px; font-size: 7px; letter-spacing: .04em; color: #666; }
+.sp-ev-list { border-top: 1px solid #111; }
+.sp-ev-list div { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid rgba(17,17,17,.18); font-size: 8.5px; }
+.sp-ev-list span { font-size: 7.5px; letter-spacing: .07em; text-transform: uppercase; color: #666; white-space: nowrap; }
+.sp-ev-list b { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+.sp-report-btn { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 9px; padding: 9px 10px; background: #111; color: #F7F5EF; font-size: 8.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; cursor: default; }
+.sp-report-btn span { color: #FF5A14; font-size: 12px; }
+
+/* ============================================================
+   03 · WARM EDITORIAL / VINYL ARCHIVE
+   ============================================================ */
+.view-editorial {
+  --ex-paper: #EFE5D3;
+  --ex-sheet: #F8F2E7;
+  --ex-ink: #2A221C;
+  --ex-rust: #A84824;
+  --ex-moss: #3F6652;
+  --ex-gold: #9C7428;
+  --ex-serif: "Iowan Old Style", "Palatino Linotype", Georgia, "Noto Serif SC", "Source Han Serif SC", "STZhongsong", "SimSun", serif;
+  --ex-display: "Didot", "Bodoni MT", "Palatino Linotype", Georgia, "Noto Serif SC", "STZhongsong", "SimSun", serif;
+  --ex-sans: "Avenir Next", "Gill Sans", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  background-color: var(--ex-paper);
+  background-image:
+    radial-gradient(rgba(66, 50, 34, .07) .65px, transparent .75px),
+    linear-gradient(180deg, rgba(255,255,255,.3), transparent 36%);
+  background-size: 4px 4px, 100% 100%;
+  color: var(--ex-ink);
+  font-family: var(--ex-sans);
+  padding-bottom: 56px;
+}
+.ex-wrap { max-width: 1384px; margin: 0 auto; padding: 18px 32px 0; }
+.ex-topline {
+  display: flex; justify-content: space-between; gap: 16px; align-items: center;
+  padding-bottom: 8px; border-bottom: 1px solid rgba(42,34,28,.55);
+  font-size: 8.5px; letter-spacing: .19em; text-transform: uppercase; color: #655343;
+}
+.ex-intro {
+  display: grid; grid-template-columns: 108px minmax(0, 1fr) 372px; gap: 26px;
+  align-items: start; padding: 16px 0 20px; border-bottom: 3px double var(--ex-ink);
+}
+.ex-no {
+  font-family: var(--ex-display); font-size: 94px; font-style: italic;
+  line-height: .76; font-weight: 500; letter-spacing: -.05em; color: var(--ex-rust);
+  padding-top: 8px;
+}
+.ex-kicker { margin-bottom: 10px; font-size: 8.5px; font-weight: 600; letter-spacing: .2em; text-transform: uppercase; color: #8F6044; }
+.ex-intro h1 {
+  margin: 0; font-family: var(--ex-display); font-weight: 600;
+  font-size: 46px; line-height: 1.16; letter-spacing: -.025em; color: #241C16;
+}
+.ex-intro h1 em { font-style: italic; font-weight: 500; color: var(--ex-rust); }
+.ex-intro-side { padding-top: 3px; }
+.ex-intro-side p {
+  margin: 0 0 14px; font-family: var(--ex-serif); font-size: 12.5px; line-height: 1.75; color: #44372C;
+}
+.ex-specs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 18px; padding-top: 10px; border-top: 1px solid rgba(42,34,28,.5); }
+.ex-specs > div:first-child { grid-column: 1 / -1; }
+.ex-specs span { display: block; margin-bottom: 2px; font-size: 7.5px; letter-spacing: .17em; text-transform: uppercase; color: #8B6A50; }
+.ex-specs p { margin: 0; font-size: 9.5px; line-height: 1.55; color: #3F3329; }
+.ex-sw { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; border: 1px solid rgba(42,34,28,.25); }
+
+.ex-notes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 26px; margin-top: 22px; padding-top: 14px; border-top: 1px solid rgba(42,34,28,.55); }
+.ex-note { position: relative; padding-left: 14px; border-left: 1px solid rgba(42,34,28,.25); }
+.ex-note:first-child { padding-left: 0; border-left: 0; }
+.ex-note small { display: block; margin-bottom: 6px; font-size: 7.5px; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; color: var(--ex-rust); }
+.ex-note h4 { margin: 0 0 5px; font-family: var(--ex-serif); font-size: 15px; font-weight: 600; letter-spacing: -.01em; color: #2B211A; }
+.ex-note p { margin: 0; font-family: var(--ex-serif); font-size: 11px; line-height: 1.75; color: #554538; }
+
+/* Editorial mockup */
+.we-sheet {
+  position: relative; margin-top: 22px; padding: 14px 18px 10px;
+  background: var(--ex-sheet);
+  background-image: radial-gradient(rgba(66, 50, 34, .055) .6px, transparent .72px);
+  background-size: 4px 4px;
+  border: 1px solid var(--ex-ink);
+  box-shadow: 0 28px 64px rgba(62, 42, 22, .2), inset 0 1px 0 rgba(255,255,255,.8);
+}
+.we-sheet::before { content: ""; position: absolute; inset: 6px; border: 1px solid rgba(42,34,28,.16); pointer-events: none; }
+.we-masthead {
+  position: relative; z-index: 1; display: grid; grid-template-columns: 1fr auto 1fr;
+  align-items: center; gap: 18px; padding: 2px 4px 10px; border-bottom: 1px solid var(--ex-ink);
+}
+.we-issue, .we-edition { font-size: 8px; letter-spacing: .19em; text-transform: uppercase; color: #675443; white-space: nowrap; }
+.we-edition { text-align: right; }
+.we-logo { font-family: var(--ex-display); font-size: 31px; line-height: .95; font-weight: 600; letter-spacing: -.025em; color: #241C16; text-align: center; }
+.we-logo span { display: block; margin-top: 5px; font-family: var(--ex-sans); font-size: 7.5px; font-weight: 500; letter-spacing: .26em; text-transform: uppercase; color: #806957; }
+
+.we-body { position: relative; z-index: 1; display: grid; grid-template-columns: 136px minmax(0, 1fr) 268px; }
+.we-contents { display: flex; flex-direction: column; padding: 13px 12px 10px 3px; border-right: 1px solid rgba(42,34,28,.42); min-width: 0; }
+.we-kicker { display: flex; align-items: center; gap: 6px; margin-bottom: 9px; font-size: 7.5px; font-weight: 600; letter-spacing: .19em; text-transform: uppercase; color: #985436; }
+.we-kicker::after { content: ""; flex: 1; height: 1px; background: rgba(42,34,28,.35); }
+.we-toc { list-style: none; margin: 0; padding: 0; }
+.we-toc li { display: flex; align-items: baseline; gap: 7px; padding: 7px 0; border-bottom: 1px solid rgba(42,34,28,.16); font-family: var(--ex-serif); font-size: 11.5px; color: #665342; }
+.we-toc li b { flex: none; width: 17px; font-family: var(--ex-sans); font-size: 7.5px; letter-spacing: .08em; color: var(--ex-rust); }
+.we-toc li.active { color: #241C16; font-weight: 600; }
+.we-toc li.active::after { content: "●"; margin-left: auto; align-self: center; font-size: 5px; color: var(--ex-rust); }
+.we-stamp {
+  width: 76px; height: 76px; margin-top: 20px; border: 1.5px solid rgba(168,72,36,.62); border-radius: 50%;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; transform: rotate(-8deg); opacity: .86;
+  font-family: var(--ex-serif); font-size: 8.5px; line-height: 1.4; letter-spacing: .1em; text-transform: uppercase; color: var(--ex-rust);
+  box-shadow: inset 0 0 0 3px var(--ex-sheet), inset 0 0 0 4px rgba(168,72,36,.35);
+}
+.we-stamp b { font-family: var(--ex-display); font-size: 18px; font-weight: 600; line-height: 1; margin-bottom: 2px; }
+.we-side-note { margin-top: auto; padding-top: 12px; border-top: 1px solid rgba(42,34,28,.35); font-size: 8.5px; line-height: 1.7; color: #705D4B; }
+.we-side-note b { display: block; margin-bottom: 2px; font-size: 8px; letter-spacing: .08em; color: #2A221C; }
+
+.we-feature { min-width: 0; padding: 13px 15px 8px; }
+.we-feature-top { display: grid; grid-template-columns: 226px minmax(0, 1fr); gap: 18px; padding-bottom: 12px; border-bottom: 1px solid rgba(42,34,28,.42); }
+.we-cover-stage { position: relative; width: 226px; height: 166px; }
+.we-disc {
+  position: absolute; top: 18px; right: -10px; width: 130px; height: 130px; border-radius: 50%;
+  background: repeating-radial-gradient(circle at center, #1D1916 0 1px, #302821 2px 3px, #1A1613 4px 5px);
+  box-shadow: 0 8px 16px rgba(0,0,0,.22);
+}
+.we-disc::before { content: ""; position: absolute; inset: 43px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #D08B58, #A84824 62%, #7E341A); border: 2px solid #E8D9C0; }
+.we-disc::after { content: ""; position: absolute; inset: 61px; border-radius: 50%; background: #F8F2E7; }
+.we-cover {
+  position: relative; z-index: 1; width: 186px; height: 166px; overflow: hidden;
+  border: 1px solid var(--ex-ink); box-shadow: 4px 4px 0 rgba(42,34,28,.2);
+  background: linear-gradient(155deg, #24322C 0%, #3E5443 44%, #B8683D 76%, #DFAA6C 100%);
+}
+.we-cover::before {
+  content: ""; position: absolute; width: 112px; height: 112px; border-radius: 50%;
+  right: -24px; top: 14px;
+  background: radial-gradient(circle at 42% 42%, #F0C47E 0%, #D9884E 46%, #A54A29 76%, #7D321B 100%);
+  box-shadow: 0 0 0 1px rgba(42,34,28,.4);
+}
+.we-cover::after { content: ""; position: absolute; inset: 6px; border: 1px solid rgba(248,242,231,.42); pointer-events: none; }
+.we-cover-copy { position: absolute; z-index: 1; left: 11px; bottom: 11px; color: #F8F2E7; }
+.we-cover-copy span { display: block; font-size: 6.5px; letter-spacing: .24em; margin-bottom: 4px; opacity: .84; }
+.we-cover-copy strong { display: block; font-family: var(--ex-display); font-size: 27px; font-weight: 600; line-height: 1; letter-spacing: .04em; text-shadow: 0 2px 10px rgba(0,0,0,.25); }
+.we-cover-copy small { display: block; margin-top: 5px; font-size: 7px; letter-spacing: .16em; opacity: .82; }
+.we-feature-copy { min-width: 0; padding-top: 1px; }
+.we-feature-copy h3 { margin: 0 0 7px; font-family: var(--ex-display); font-size: 27px; line-height: 1.22; font-weight: 600; letter-spacing: -.02em; color: #241C16; }
+.we-feature-copy p { margin: 0 0 9px; max-width: 410px; font-family: var(--ex-serif); font-size: 10.5px; line-height: 1.68; color: #4E3E31; }
+.we-feature-meta { display: flex; flex-wrap: wrap; font-size: 7.5px; letter-spacing: .08em; text-transform: uppercase; color: #705C49; }
+.we-feature-meta span { padding: 0 7px; border-right: 1px solid rgba(42,34,28,.35); }
+.we-feature-meta span:first-child { padding-left: 0; }
+.we-feature-meta span:last-child { border-right: 0; }
+.we-feature-actions { display: flex; align-items: center; gap: 13px; margin-top: 10px; }
+.we-btn {
+  padding: 0 0 2px; border: 0; border-bottom: 1px solid var(--ex-ink);
+  background: transparent; color: var(--ex-ink);
+  font-family: var(--ex-serif); font-size: 10.5px; font-style: italic; cursor: default;
+}
+.we-btn.primary { color: var(--ex-rust); border-color: var(--ex-rust); }
+.we-btn.primary::after { content: " →"; font-style: normal; }
+
+.we-curation { padding-top: 10px; }
+.we-curation-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding-bottom: 5px; border-bottom: 1px solid var(--ex-ink); }
+.we-curation-head span:first-child { font-family: var(--ex-serif); font-size: 12px; font-weight: 600; }
+.we-curation-head span:last-child { font-family: var(--ex-sans); font-size: 7.5px; font-weight: 500; letter-spacing: .17em; color: #7D6653; }
+.we-c-row { display: grid; grid-template-columns: 24px minmax(0, 1.2fr) 82px 34px 22px; gap: 7px; align-items: center; padding: 7px 3px; border-bottom: 1px solid rgba(42,34,28,.18); }
+.we-c-row.sel { background: rgba(168,72,36,.075); box-shadow: inset 2px 0 0 var(--ex-rust); padding-left: 7px; }
+.we-c-num { font-family: var(--ex-serif); font-size: 9.5px; font-style: italic; color: #985436; }
+.we-c-title { min-width: 0; font-family: var(--ex-serif); font-size: 11.5px; font-weight: 600; color: #241C16; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.we-c-title small { display: block; margin-top: 1px; font-family: var(--ex-sans); font-size: 8px; font-weight: 400; color: #7D6856; letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.we-c-verdict { font-family: var(--ex-serif); font-size: 9.5px; font-style: italic; white-space: nowrap; }
+.we-c-verdict.ok { color: var(--ex-moss); }
+.we-c-verdict.bad { color: var(--ex-rust); }
+.we-c-verdict.warn { color: var(--ex-gold); }
+.we-c-score { text-align: right; font-family: var(--ex-display); font-size: 17px; color: #241C16; line-height: 1; }
+.we-c-listen { justify-self: end; width: 21px; height: 21px; border: 1px solid rgba(42,34,28,.5); border-radius: 50%; display: grid; place-items: center; font-size: 6.5px; color: #241C16; }
+.we-c-row.sel .we-c-listen { background: var(--ex-ink); border-color: var(--ex-ink); color: var(--ex-sheet); }
+
+.we-notes-col { display: flex; flex-direction: column; min-width: 0; padding: 13px 3px 10px 15px; border-left: 1px solid rgba(42,34,28,.42); }
+.we-note-title { margin-bottom: 2px; font-family: var(--ex-display); font-size: 24px; line-height: 1.15; font-weight: 600; letter-spacing: -.02em; color: #241C16; }
+.we-note-artist { margin-bottom: 7px; font-family: var(--ex-serif); font-size: 9.5px; font-style: italic; color: #6C5846; }
+.we-note-score { display: flex; align-items: flex-end; gap: 9px; padding: 5px 0 8px; border-bottom: 1px solid var(--ex-ink); }
+.we-note-score strong { font-family: var(--ex-display); font-size: 55px; line-height: .78; font-weight: 500; letter-spacing: -.06em; color: var(--ex-rust); }
+.we-note-score span { padding-bottom: 3px; font-size: 7.5px; line-height: 1.5; letter-spacing: .13em; text-transform: uppercase; color: var(--ex-moss); }
+.we-note-score span b { display: block; font-family: var(--ex-serif); font-size: 10px; font-weight: 600; letter-spacing: .06em; }
+.we-freq { padding: 8px 0 1px; }
+.we-freq svg { display: block; width: 100%; height: 54px; }
+.we-freq-axis { display: flex; justify-content: space-between; padding-top: 2px; font-size: 7px; letter-spacing: .07em; color: #8A725D; }
+.we-ev { margin: 7px 0 0; border-top: 1px solid rgba(42,34,28,.35); }
+.we-ev div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 5px 0; border-bottom: 1px solid rgba(42,34,28,.16); }
+.we-ev dt { font-size: 7.5px; letter-spacing: .1em; text-transform: uppercase; color: #806B57; white-space: nowrap; }
+.we-ev dd { margin: 0; font-family: var(--ex-serif); font-size: 9.5px; color: #2A221C; text-align: right; }
+.we-quote { margin: 7px 0 9px; padding-left: 9px; border-left: 2px solid var(--ex-rust); font-family: var(--ex-serif); font-size: 10px; font-style: italic; line-height: 1.55; color: #4A3B2F; }
+.we-actions { display: flex; align-items: center; gap: 13px; margin-top: auto; }
+.we-sheet-foot { position: relative; z-index: 1; display: flex; justify-content: space-between; gap: 14px; margin-top: 7px; padding: 7px 4px 0; border-top: 1px solid var(--ex-ink); font-size: 7.5px; letter-spacing: .13em; text-transform: uppercase; color: #7C6652; }
+
+/* ============================================================
+   04 · MODERN DARK PRODUCT
+   ============================================================ */
+.view-modern {
+  background:
+    radial-gradient(900px 420px at 78% -10%, rgba(111, 92, 255, .18), transparent 62%),
+    radial-gradient(700px 360px at 12% 12%, rgba(66, 135, 245, .06), transparent 64%),
+    #07080A;
+  color: #EDEEF2;
+  padding-bottom: 56px;
+  font-family: "Inter", "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+}
+.mx-wrap { max-width: 1384px; margin: 0 auto; padding: 30px 32px 0; }
+.mx-intro { display: grid; grid-template-columns: minmax(0, 1fr) 408px; gap: 40px; align-items: end; margin-bottom: 22px; }
+.mx-pill {
+  display: inline-flex; align-items: center; gap: 8px; margin-bottom: 13px;
+  padding: 4px 10px 4px 5px; border-radius: 99px;
+  border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.04);
+  font-size: 9.5px; color: #B6BBC8; letter-spacing: .02em;
+}
+.mx-pill i { font-style: normal; padding: 2px 7px; border-radius: 99px; background: linear-gradient(135deg, #7C5CFF, #4D8DFF); color: #FFF; font-family: "Cascadia Mono", Consolas, monospace; font-size: 8.5px; }
+.mx-intro h1 { margin: 0; font-size: 42px; line-height: 1.13; font-weight: 650; letter-spacing: -.038em; color: #F4F5F8; }
+.mx-intro h1 em { font-style: normal; background: linear-gradient(100deg, #B9ACFF, #78A9FF 56%, #7CE5D4); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.mx-intro-side p { margin: 0 0 13px; font-size: 12px; line-height: 1.75; color: #969CAC; }
+.mx-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 11px; }
+.mx-chips span { padding: 4px 8px; border-radius: 7px; border: 1px solid rgba(255,255,255,.075); background: rgba(255,255,255,.035); font-size: 9.5px; color: #AEB4C3; white-space: nowrap; }
+.mx-spec { display: flex; gap: 10px; font-size: 10px; line-height: 1.5; color: #8B91A1; }
+.mx-spec b { flex: none; width: 56px; font-size: 8px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #636979; padding-top: 1px; }
+
+.mx-notes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 20px; }
+.mx-note { padding: 13px 14px; border-radius: 11px; border: 1px solid rgba(255,255,255,.065); background: rgba(255,255,255,.025); }
+.mx-note small { display: flex; align-items: center; gap: 7px; margin-bottom: 7px; font-size: 8px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #A99BFF; }
+.mx-note small i { width: 5px; height: 5px; border-radius: 50%; background: #8B6CFF; box-shadow: 0 0 8px rgba(139,108,255,.8); }
+.mx-note h4 { margin: 0 0 5px; font-size: 12.5px; font-weight: 600; color: #E9EBF2; letter-spacing: -.01em; }
+.mx-note p { margin: 0; font-size: 10.5px; line-height: 1.7; color: #858B9B; }
+
+/* Modern mockup */
+.md-app {
+  display: grid; grid-template-columns: 196px minmax(0, 1fr); min-height: 598px;
+  background: #0B0C0F; border: 1px solid rgba(255,255,255,.09); border-radius: 14px; overflow: hidden;
+  box-shadow: 0 34px 90px rgba(0,0,0,.6), 0 0 0 1px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.04);
+  color: #E9EBF1;
+}
+.md-side { display: flex; flex-direction: column; gap: 11px; padding: 13px 9px 11px; background: #0E0F13; border-right: 1px solid rgba(255,255,255,.06); }
+.md-brand { display: flex; align-items: center; gap: 8px; padding: 1px 5px 3px; font-size: 12.5px; font-weight: 650; letter-spacing: -.015em; color: #F4F5F8; white-space: nowrap; }
+.md-logo { width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; color: #FFF; background: linear-gradient(135deg, #8B6CFF, #4C8EFF); box-shadow: 0 4px 14px rgba(110,90,255,.42); }
+.md-logo .ic { font-size: 14px; }
+.md-brand > span { margin-left: 1px; font-size: 10px; font-weight: 450; color: #787E8E; }
+.md-brand kbd { margin-left: auto; }
+.md-new {
+  display: flex; align-items: center; gap: 7px; width: 100%; height: 31px; padding: 0 9px;
+  border: 1px solid rgba(255,255,255,.09); border-radius: 8px;
+  background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.022));
+  color: #DDE0E8; font-size: 10.5px; font-weight: 500; cursor: default;
+}
+.md-new kbd { margin-left: auto; }
+.md-group-label { padding: 2px 8px 0; font-size: 8px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #5B6070; }
+.md-nav { display: flex; flex-direction: column; gap: 2px; }
+.md-nav a { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 7px; color: #969CAC; font-size: 10.5px; text-decoration: none; }
+.md-nav a .ic { font-size: 14px; }
+.md-nav a.active { background: rgba(255,255,255,.075); color: #F2F3F7; }
+.md-nav a.active .ic { color: #A797FF; }
+.md-nav a .pill { margin-left: auto; padding: 1px 5px; border-radius: 99px; background: rgba(255,255,255,.075); color: #A6ABBA; font-family: "Cascadia Mono", Consolas, monospace; font-size: 8px; }
+.md-nav a .pill.ai { color: #C9C0FF; background: linear-gradient(135deg, rgba(139,108,255,.32), rgba(76,142,255,.26)); border: 1px solid rgba(160,140,255,.25); }
+.md-sources { display: flex; flex-direction: column; gap: 3px; margin-top: 1px; }
+.md-src-row { display: flex; align-items: center; gap: 7px; padding: 3px 8px; font-size: 9.5px; color: #8D93A3; white-space: nowrap; }
+.md-src-row i { width: 5px; height: 5px; border-radius: 50%; background: #34D399; box-shadow: 0 0 8px rgba(52,211,153,.55); flex: none; }
+.md-src-row.off { color: #666C7B; }
+.md-src-row.off i { background: #545968; box-shadow: none; }
+.md-src-row span:last-child { margin-left: auto; font-family: "Cascadia Mono", Consolas, monospace; font-size: 8px; color: #626776; }
+.md-user { display: flex; align-items: center; gap: 8px; margin-top: auto; padding: 10px 4px 0; border-top: 1px solid rgba(255,255,255,.06); font-size: 10px; color: #A1A7B6; }
+.md-avatar { width: 23px; height: 23px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(135deg, #2E3350, #5C4C9A); color: #D9D5FF; font-size: 8px; font-weight: 600; flex: none; }
+.md-user .ic { margin-left: auto; font-size: 13px; color: #6D7383; }
+
+.md-main { display: flex; flex-direction: column; min-width: 0; background: linear-gradient(180deg, rgba(255,255,255,.015), transparent 140px); }
+.md-topbar { display: flex; align-items: center; gap: 11px; height: 44px; padding: 0 16px; border-bottom: 1px solid rgba(255,255,255,.06); }
+.md-crumb { display: flex; align-items: center; gap: 7px; font-size: 10px; color: #666C7C; white-space: nowrap; }
+.md-crumb b { color: #E6E8EF; font-weight: 500; }
+.md-crumb i { width: 1px; height: 11px; background: rgba(255,255,255,.12); display: inline-block; }
+.md-search { display: flex; align-items: center; gap: 7px; width: 212px; height: 27px; margin-left: auto; padding: 0 7px 0 9px; border: 1px solid rgba(255,255,255,.07); border-radius: 8px; background: #111318; color: #666C7C; font-size: 9.5px; white-space: nowrap; }
+.md-search .ic { font-size: 13px; }
+.md-search kbd { margin-left: auto; }
+.md-iconbtn { width: 27px; height: 27px; border: 1px solid rgba(255,255,255,.07); border-radius: 7px; background: #111318; display: grid; place-items: center; color: #8B91A1; font-size: 13px; flex: none; }
+.md-content { display: flex; flex-direction: column; gap: 12px; flex: 1; padding: 16px 18px 17px; min-width: 0; }
+.md-title-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 14px; }
+.md-title-row h3 { margin: 0 0 3px; font-size: 20px; line-height: 1.2; font-weight: 650; letter-spacing: -.028em; color: #F2F3F7; }
+.md-title-row p { margin: 0; font-size: 9.5px; color: #7D8393; white-space: nowrap; }
+.md-actions { display: flex; gap: 7px; }
+.md-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  height: 29px; padding: 0 11px; border-radius: 8px;
+  border: 1px solid rgba(255,255,255,.09); background: #13151A; color: #C6CAD5;
+  font-size: 10px; font-weight: 500; white-space: nowrap; cursor: default;
+}
+.md-btn .ic { font-size: 12px; }
+.md-btn.primary { border-color: rgba(255,255,255,.16); color: #FFF; background: linear-gradient(135deg, #8065FF, #5688FF); box-shadow: 0 6px 18px rgba(104,102,255,.28); }
+
+.md-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; }
+.md-stat { position: relative; overflow: hidden; padding: 10px 11px; border: 1px solid rgba(255,255,255,.065); border-radius: 11px; background: #111318; }
+.md-stat.hot { border-color: rgba(146,126,255,.24); background: linear-gradient(145deg, rgba(128,101,255,.18), rgba(17,19,24,.55) 62%), #111318; }
+.md-stat-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 9px; color: #838999; white-space: nowrap; }
+.md-stat-ico { width: 21px; height: 21px; border-radius: 6px; display: grid; place-items: center; background: rgba(255,255,255,.05); color: #9AA0B0; font-size: 12px; flex: none; }
+.md-stat.hot .md-stat-ico { background: rgba(139,108,255,.22); color: #C3B8FF; }
+.md-stat-num { font-size: 24px; line-height: 1; font-weight: 650; letter-spacing: -.04em; color: #F3F4F8; font-variant-numeric: tabular-nums; }
+.md-stat.hot .md-stat-num { color: #CEC5FF; }
+.md-stat-sub { display: flex; align-items: center; gap: 4px; margin-top: 6px; font-size: 8.5px; color: #6C7282; white-space: nowrap; }
+.md-stat-sub b { color: #34D399; font-weight: 500; }
+.md-stat-sub em { color: #F2B45F; font-style: normal; }
+
+.md-grid { display: grid; grid-template-columns: minmax(0, 1fr) 278px; gap: 11px; flex: 1; align-items: stretch; min-width: 0; }
+.md-card { display: flex; flex-direction: column; overflow: hidden; border: 1px solid rgba(255,255,255,.065); border-radius: 12px; background: #111318; min-width: 0; }
+.md-list-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 11px 9px 13px; border-bottom: 1px solid rgba(255,255,255,.06); }
+.md-list-head h4 { margin: 0 0 2px; font-size: 11.5px; font-weight: 600; color: #EFF0F5; }
+.md-list-head p { margin: 0; font-size: 8.5px; color: #6E7484; }
+.md-seg { display: flex; gap: 2px; padding: 2px; border: 1px solid rgba(255,255,255,.06); border-radius: 7px; background: #0B0D11; }
+.md-seg span { padding: 3px 6px; border-radius: 5px; font-size: 8.5px; color: #7B8191; white-space: nowrap; }
+.md-seg span.on { background: #1D2028; color: #E9EAF0; box-shadow: 0 1px 2px rgba(0,0,0,.3); }
+.md-rows { padding: 4px 5px 2px; }
+.md-row { display: grid; grid-template-columns: 28px minmax(0, 1.35fr) 80px 72px 38px; gap: 7px; align-items: center; padding: 6px 7px; margin-bottom: 2px; border-radius: 8px; }
+.md-row.sel { background: rgba(255,255,255,.055); box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); }
+.md-row-cover { width: 27px; height: 27px; border-radius: 7px; display: grid; place-items: center; background: var(--cover); color: rgba(255,255,255,.9); font-size: 8px; font-weight: 600; letter-spacing: .02em; }
+.md-row-title { min-width: 0; }
+.md-row-title b { display: block; font-size: 10.5px; font-weight: 520; color: #ECEEF4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.md-row-title span { display: block; margin-top: 1px; font-size: 8.5px; color: #737989; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.md-row-kind { font-family: "Cascadia Mono", Consolas, monospace; font-size: 8px; color: #7E8494; white-space: nowrap; }
+.md-badge { display: inline-flex; align-items: center; gap: 4px; width: fit-content; padding: 2px 6px; border: 1px solid; border-radius: 99px; font-size: 8.5px; white-space: nowrap; }
+.md-badge.ok { color: #6EE7B7; border-color: rgba(52,211,153,.25); background: rgba(52,211,153,.08); }
+.md-badge.bad { color: #FCA5A5; border-color: rgba(248,113,113,.25); background: rgba(248,113,113,.08); }
+.md-badge.warn { color: #FCD34D; border-color: rgba(251,191,36,.25); background: rgba(251,191,36,.08); }
+.md-row-score { text-align: right; font-size: 13px; font-weight: 600; color: #D8DBE4; font-variant-numeric: tabular-nums; line-height: 1; }
+.md-row-score small { font-size: 7.5px; color: #646A7A; font-weight: 400; }
+.md-list-foot { display: flex; justify-content: space-between; gap: 10px; margin-top: auto; padding: 8px 13px; border-top: 1px solid rgba(255,255,255,.055); font-size: 8.5px; color: #666C7C; white-space: nowrap; }
+.md-list-foot span:last-child { color: #A99BFF; }
+
+.md-inspector { display: flex; flex-direction: column; gap: 8px; padding: 11px; min-width: 0; }
+.md-insp-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 8px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #6F7585; }
+.md-insp-head .ic { font-size: 13px; }
+.md-insp-track h4 { margin: 0 0 2px; font-size: 13.5px; font-weight: 600; letter-spacing: -.015em; color: #F2F3F8; }
+.md-insp-track p { margin: 0; font-size: 9px; color: #7C8292; }
+.md-score-card { display: flex; align-items: center; gap: 10px; padding: 8px 9px; border: 1px solid rgba(255,255,255,.06); border-radius: 10px; background: #0D0F13; }
+.md-ring { position: relative; width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; flex: none; background: conic-gradient(#7C6CFF 0 70%, #34D399 70% 92%, #252833 92% 100%); }
+.md-ring::before { content: ""; position: absolute; inset: 4px; border-radius: 50%; background: #0D0F13; }
+.md-ring b { position: relative; z-index: 1; font-size: 16px; font-weight: 650; letter-spacing: -.04em; color: #F2F3F8; line-height: 1; }
+.md-ring b small { display: block; margin-top: 2px; font-size: 6.5px; font-weight: 400; letter-spacing: .06em; color: #7C8292; text-align: center; }
+.md-score-copy strong { display: block; margin-bottom: 2px; font-size: 10.5px; font-weight: 600; color: #A7F3D0; }
+.md-score-copy span { display: block; font-size: 8.5px; line-height: 1.5; color: #7C8292; }
+.md-spec-card { padding: 8px 9px 6px; border: 1px solid rgba(255,255,255,.06); border-radius: 10px; background: #0D0F13; }
+.md-spec-head { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 2px; font-size: 7.5px; color: #6F7585; }
+.md-spec-head b { font-family: "Cascadia Mono", Consolas, monospace; font-weight: 400; color: #9B8CFF; }
+.md-spec-card svg { display: block; width: 100%; height: 48px; }
+.md-axis { display: flex; justify-content: space-between; padding-top: 1px; font-family: "Cascadia Mono", Consolas, monospace; font-size: 6.5px; color: #565C6C; }
+.md-ev-list { display: flex; flex-direction: column; gap: 4px; }
+.md-ev { display: flex; align-items: center; gap: 6px; padding: 5px 7px; border: 1px solid rgba(255,255,255,.04); border-radius: 7px; background: rgba(255,255,255,.025); font-size: 8.5px; white-space: nowrap; }
+.md-ev .ic { font-size: 12px; color: #34D399; }
+.md-ev span { color: #8B91A1; }
+.md-ev b { margin-left: auto; font-family: "Cascadia Mono", Consolas, monospace; font-size: 8px; font-weight: 500; color: #DADDE6; }
+.md-ai { display: flex; align-items: flex-start; gap: 7px; padding: 8px 9px; border: 1px solid rgba(145,125,255,.24); border-radius: 9px; background: linear-gradient(135deg, rgba(124,92,255,.16), rgba(77,141,255,.08)); }
+.md-ai-ico { width: 21px; height: 21px; border-radius: 6px; display: grid; place-items: center; flex: none; color: #FFF; font-size: 12px; background: linear-gradient(135deg, #8B6CFF, #4C8EFF); }
+.md-ai p { margin: 0; font-size: 8.5px; line-height: 1.55; color: #C4C8DC; }
+.md-ai p b { color: #F0F1F8; font-weight: 600; }
+.md-insp-actions { display: flex; gap: 6px; margin-top: auto; }
+.md-insp-actions .md-btn { flex: 1; height: 29px; padding: 0 8px; }
+.md-insp-actions .md-btn.primary { box-shadow: 0 5px 14px rgba(104,102,255,.22); }
+
+/* ============================================================
+   05 · COMPARISON
+   ============================================================ */
+.view-compare { background: linear-gradient(180deg, #0B0C10 0%, #08090B 100%); padding: 34px 0 56px; }
+.cx-wrap { max-width: 1384px; margin: 0 auto; padding: 0 32px; }
+.cx-head { max-width: 760px; margin-bottom: 24px; }
+.cx-kicker { margin-bottom: 11px; font-family: "Cascadia Mono", Consolas, monospace; font-size: 9.5px; letter-spacing: .16em; color: #A99BFF; }
+.cx-head h1 { margin: 0 0 12px; font-size: 40px; line-height: 1.15; font-weight: 650; letter-spacing: -.04em; color: #F4F5F8; }
+.cx-head p { margin: 0; font-size: 12.5px; line-height: 1.75; color: #9298A8; }
+.cx-table-wrap { overflow-x: auto; border: 1px solid rgba(255,255,255,.08); border-radius: 14px; background: #0E1015; }
+.cx-table { width: 100%; min-width: 980px; border-collapse: collapse; }
+.cx-table th, .cx-table td { padding: 12px 14px; text-align: left; vertical-align: top; border-bottom: 1px solid rgba(255,255,255,.06); font-size: 11px; line-height: 1.6; color: #B8BDCA; }
+.cx-table thead th { background: rgba(255,255,255,.03); color: #F1F2F6; font-size: 11.5px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; }
+.cx-table tbody th { width: 122px; color: #7F8595; font-size: 10px; font-weight: 500; white-space: nowrap; background: rgba(255,255,255,.018); }
+.cx-table tr:last-child th, .cx-table tr:last-child td { border-bottom: 0; }
+.cx-table td:last-child { color: #969CAC; }
+.cx-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--c); margin-right: 6px; vertical-align: 1px; }
+.cx-tag { display: inline-block; margin-top: 5px; padding: 2px 6px; border-radius: 5px; border: 1px solid rgba(255,255,255,.08); background: rgba(255,255,255,.035); font-size: 8.5px; color: #8E94A4; }
+.cx-table td strong { color: #E6E8EF; font-weight: 600; }
+
+.cx-rec { margin-top: 18px; padding: 22px 24px; border: 1px solid rgba(145,125,255,.22); border-radius: 14px; background: linear-gradient(135deg, rgba(124,92,255,.13), rgba(77,141,255,.05) 52%, rgba(17,19,24,.3)); }
+.cx-rec-label { margin-bottom: 8px; font-family: "Cascadia Mono", Consolas, monospace; font-size: 8.5px; letter-spacing: .16em; color: #B2A4FF; }
+.cx-rec h3 { margin: 0 0 8px; font-size: 23px; line-height: 1.25; font-weight: 650; letter-spacing: -.03em; color: #F5F6F9; }
+.cx-rec > p { margin: 0; max-width: 900px; font-size: 12px; line-height: 1.75; color: #A9AFBF; }
+.cx-path { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 18px; }
+.cx-path > div { padding: 12px; border: 1px solid rgba(255,255,255,.07); border-radius: 10px; background: rgba(8,9,12,.35); }
+.cx-path span { display: inline-block; margin-bottom: 7px; font-family: "Cascadia Mono", Consolas, monospace; font-size: 8px; letter-spacing: .06em; color: #A99BFF; padding: 2px 5px; border: 1px solid rgba(169,155,255,.3); border-radius: 4px; }
+.cx-path b { display: block; margin-bottom: 5px; font-size: 11px; font-weight: 600; color: #EDEFF5; }
+.cx-path p { margin: 0; font-size: 10px; line-height: 1.65; color: #8D93A3; }
+.cx-foot { display: flex; justify-content: space-between; gap: 16px; margin-top: 18px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.07); font-size: 9px; letter-spacing: .04em; color: #5F6574; }
+
+/* ============================================================
+   Interactive selection · verdict states · token sheet
+   ============================================================ */
+.sg-row, .sp-table tbody tr, .we-c-row, .md-row { cursor: pointer; }
+.sp-table tbody tr:hover td { background: rgba(17, 17, 17, .05); }
+.sp-table tbody tr.selected:hover td { background: #111; }
+.we-c-row:hover { background: rgba(42, 34, 28, .05); }
+.we-c-row.sel:hover { background: rgba(168, 72, 36, .1); }
+.md-row:hover { background: rgba(255, 255, 255, .035); }
+.md-row.sel:hover { background: rgba(255, 255, 255, .065); }
+.mock-hint { margin: 10px 0 0; font-size: 10px; letter-spacing: .04em; color: var(--hint); }
+
+.view-graphite { --tk-line: rgba(125, 152, 180, .2); --tk-line2: rgba(255, 255, 255, .18); --tk-label: #F2B45F; --tk-strong: #E4EDF6; --tk-text: #8FA4B9; --tk-radius: 2px; --hint: #6E849A; }
+.view-swiss { --tk-line: #111; --tk-line2: #111; --tk-label: #FF4A00; --tk-strong: #111; --tk-text: #3E3E3E; --tk-radius: 0; --hint: #555; }
+.view-editorial { --tk-line: rgba(42, 34, 28, .55); --tk-line2: rgba(42, 34, 28, .3); --tk-label: #A84824; --tk-strong: #2B211A; --tk-text: #554538; --tk-radius: 50%; --hint: #7C6652; }
+.view-modern { --tk-line: rgba(255, 255, 255, .08); --tk-line2: rgba(255, 255, 255, .14); --tk-label: #A99BFF; --tk-strong: #EDEFF5; --tk-text: #8D93A3; --tk-radius: 4px; --hint: #666C7C; }
+
+.tk { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--tk-line); }
+.tk-h { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; font-size: 8.5px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--tk-label); }
+.tk-h::after { content: ""; flex: 1; height: 1px; background: var(--tk-line); }
+.tk-cell h5 { margin: 0 0 7px; font-size: 11.5px; font-weight: 600; letter-spacing: -.01em; color: var(--tk-strong); }
+.tk-cell p { margin: 0; font-size: 10px; line-height: 1.75; color: var(--tk-text); }
+.tk-sw { display: flex; flex-wrap: wrap; gap: 7px 14px; margin: 0; padding: 0; list-style: none; }
+.tk-sw li { display: inline-flex; align-items: center; gap: 6px; font-size: 9.5px; color: var(--tk-text); white-space: nowrap; }
+.tk-sw i { width: 12px; height: 12px; border-radius: var(--tk-radius); border: 1px solid var(--tk-line2); flex: none; }
+.tk-sw b { font-weight: 500; color: var(--tk-strong); }
+.tk-sw code { font-family: "Cascadia Mono", Consolas, monospace; font-size: 8.5px; color: var(--tk-label); }
+
+.sg-inspector[data-verdict="bad"] .sg-verdict { border-color: rgba(255, 123, 123, .28); background: linear-gradient(90deg, rgba(255, 123, 123, .12), rgba(255, 123, 123, .02)); }
+.sg-inspector[data-verdict="bad"] .sg-verdict span { color: #FFB4B4; }
+.sg-inspector[data-verdict="bad"] .sg-verdict span small { color: #A9717A; }
+.sg-inspector[data-verdict="bad"] .sg-verdict b { color: #FF8383; }
+.sg-inspector[data-verdict="warn"] .sg-verdict { border-color: rgba(242, 180, 95, .28); background: linear-gradient(90deg, rgba(242, 180, 95, .12), rgba(242, 180, 95, .02)); }
+.sg-inspector[data-verdict="warn"] .sg-verdict span { color: #F5D6A8; }
+.sg-inspector[data-verdict="warn"] .sg-verdict span small { color: #A98B5F; }
+.sg-inspector[data-verdict="warn"] .sg-verdict b { color: #F2B45F; }
+.sg-inspector[data-verdict="bad"] .sg-chart-head b { color: #FF8383; }
+.sg-inspector[data-verdict="warn"] .sg-chart-head b { color: #F2B45F; }
+
+.sp-evidence[data-verdict="ok"] .sp-ev-score { color: #111; }
+.sp-evidence[data-verdict="bad"] .sp-ev-score,
+.sp-evidence[data-verdict="warn"] .sp-ev-score { color: #FF4A00; }
+
+.we-notes-col[data-verdict="ok"] .we-note-score strong,
+.we-notes-col[data-verdict="ok"] .we-note-score span { color: var(--ex-moss); }
+.we-notes-col[data-verdict="warn"] .we-note-score strong,
+.we-notes-col[data-verdict="warn"] .we-note-score span { color: var(--ex-gold); }
+.we-notes-col[data-verdict="bad"] .we-note-score strong { color: var(--ex-rust); }
+
+.md-inspector[data-verdict="ok"] .md-score-copy strong { color: #6EE7B7; }
+.md-inspector[data-verdict="bad"] .md-score-copy strong { color: #FCA5A5; }
+.md-inspector[data-verdict="warn"] .md-score-copy strong { color: #FCD34D; }
+.md-inspector[data-verdict="bad"] .md-ev .ic { color: #F87171; }
+.md-inspector[data-verdict="warn"] .md-ev .ic { color: #FBBF24; }
+
+@media (max-width: 980px) { .tk { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 640px) { .tk { grid-template-columns: 1fr; } }
+
+/* Responsive */
+@media (max-width: 1180px) {
+  .lab-hint { display: none; }
+  .gx-intro, .ex-intro { grid-template-columns: 84px minmax(0, 1fr) 330px; gap: 20px; }
+  .gx-no, .ex-no { font-size: 66px; }
+  .gx-intro h1, .ex-intro h1, .sx-intro h1 { font-size: 38px; }
+  .sx-intro { grid-template-columns: 96px minmax(0, 1fr) 310px; gap: 20px; }
+  .sx-no { font-size: 68px; }
+  .mx-intro { grid-template-columns: minmax(0, 1fr) 340px; gap: 26px; }
+  .cx-path { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 980px) {
+  .lab-bar { flex-wrap: wrap; padding: 10px 16px; gap: 8px 14px; }
+  .lab-nav { order: 3; width: 100%; margin-left: 0; overflow-x: auto; padding-bottom: 2px; }
+  .lab-tab[data-view="compare"] { border-left: 0; margin-left: 0; padding-left: 12px; border-radius: 8px; }
+  .gx-wrap, .sx-wrap, .ex-wrap, .mx-wrap, .cx-wrap { padding-left: 18px; padding-right: 18px; }
+  .gx-intro, .sx-intro, .ex-intro, .mx-intro { grid-template-columns: 58px minmax(0, 1fr); gap: 14px; }
+  .gx-no, .sx-no, .ex-no { font-size: 52px; }
+  .gx-intro-side, .sx-intro-side, .ex-intro-side, .mx-intro-side { grid-column: 1 / -1; padding-left: 72px; }
+  .gx-intro h1, .ex-intro h1, .sx-intro h1, .mx-intro h1 { font-size: 32px; }
+  .gx-notes, .sx-notes, .ex-notes, .mx-notes { grid-template-columns: 1fr; gap: 14px; }
+  .sx-note, .sx-note + .sx-note { padding: 10px 0 0; border-right: 0; border-top: 1px solid rgba(17,17,17,.2); }
+  .sx-note:first-child { border-top: 0; }
+  .ex-note, .ex-note:first-child { padding-left: 12px; border-left: 1px solid rgba(42,34,28,.25); }
+  .ex-note:first-child { padding-left: 0; border-left: 0; }
+  .cx-foot { flex-direction: column; gap: 4px; }
+}
+@media (max-width: 640px) {
+  .gx-intro-side, .sx-intro-side, .ex-intro-side, .mx-intro-side { padding-left: 0; }
+  .cx-head h1 { font-size: 30px; }
+  .cx-rec { padding: 18px 16px; }
+  .cx-path { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .view.is-active { animation: none; }
+  html { scroll-behavior: auto; }
+}
+</style>
+</head>
+<body data-view="graphite">
+
+<!-- ===== Inline icon sprite ===== -->
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-wave" viewBox="0 0 24 24"><path d="M2 12h3l2.2-6 4 12 3.4-14 2.6 8H22"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-stack" viewBox="0 0 24 24"><rect x="8" y="3" width="12" height="14" rx="2"/><path d="M16 21H6a2 2 0 0 1-2-2V7"/><path d="M11 8h6M11 12h4"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.9 5.4L19 10.5l-5.1 2.1L12 18l-1.9-5.4L5 10.5l5.1-2.1L12 3z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M18 7h2M4 17h2M11 17h9"/><circle cx="15.5" cy="7" r="2.2"/><circle cx="8.5" cy="17" r="2.2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-2.8 8-7 10-4.2-2-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l9 16H3L12 4z"/><path d="M12 10v4M12 17.2v.2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16.5 9"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></symbol>
+  <symbol id="i-drive" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 13h18M7 16.5h.2M11 16.5h.2"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.5-8 5.5 5.5 0 0 1 10.6 1.2A3.5 3.5 0 0 1 17.5 18H7z"/><path d="M4 4l16 16"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M4 20h16"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r=".8"/><circle cx="12" cy="12" r=".8"/><circle cx="19" cy="12" r=".8"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15L6 16z"/><path d="M10 20a2 2 0 0 0 4 0"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.1"/><path d="M20 5v6h-6"/></symbol>
+</svg>
+
+<!-- ===== Gallery top bar ===== -->
+<header class="lab-bar">
+  <a class="lab-brand" href="#graphite" aria-label="SonicCheck 视觉方向演示">
+    <span class="lab-logo"><svg class="ic"><use href="#i-wave"/></svg></span>
+    <span class="lab-brand-text"><strong>SonicCheck</strong><small>VISUAL DIRECTION LAB · 视觉方向演示</small></span>
+  </a>
+  <nav class="lab-nav" role="tablist" aria-label="切换视觉方向">
+    <button class="lab-tab is-active" type="button" role="tab" aria-selected="true" data-view="graphite"><i>01</i><span>Studio Graphite</span></button>
+    <button class="lab-tab" type="button" role="tab" aria-selected="false" data-view="swiss"><i>02</i><span>Swiss Precision</span></button>
+    <button class="lab-tab" type="button" role="tab" aria-selected="false" data-view="editorial"><i>03</i><span>Warm Editorial</span></button>
+    <button class="lab-tab" type="button" role="tab" aria-selected="false" data-view="modern"><i>04</i><span>Modern Dark</span></button>
+    <button class="lab-tab lab-tab-compare" type="button" role="tab" aria-selected="false" data-view="compare"><i>05</i><span>横向对比</span></button>
+  </nav>
+  <div class="lab-hint"><kbd>←</kbd><kbd>→</kbd><span>切换方向</span><kbd>↑</kbd><kbd>↓</kbd><span>切换样本</span></div>
+</header>
+
+<main class="lab-main">
+
+<!-- ============================================================
+     VIEW 01 · STUDIO GRAPHITE
+     ============================================================ -->
+<section class="view view-graphite is-active" id="graphite" data-view="graphite" role="tabpanel" aria-label="Studio Graphite 录音棚仪器感">
+  <div class="gx-wrap">
+    <header class="gx-intro">
+      <div class="gx-no">01</div>
+      <div>
+        <div class="gx-kicker">STUDIO GRAPHITE · 录音棚仪器感</div>
+        <h1>把曲库，放进一台<br><em>安静的测量仪器。</em></h1>
+      </div>
+      <div class="gx-intro-side">
+        <p>深石墨分层、细线刻度、等宽数字与克制的信号色。界面像一台专业音频仪器：不喧哗，但每一个数字都像刚刚校准过。</p>
+        <div class="gx-specs">
+          <div class="gx-spec"><span>关键词</span><span>精密 / 克制 / 信号感 / 深石墨</span></div>
+          <div class="gx-spec"><span>参考坐标</span><span>Roon · iZotope RX · Teenage Engineering OP-1</span></div>
+          <div class="gx-spec"><span>配色</span><span class="gx-swatches"><i style="background:#0B1016"></i><i style="background:#16212D"></i><i style="background:#F2B45F"></i><i style="background:#58D6C2"></i><em>#0B1016 / #F2B45F / #58D6C2</em></span></div>
+        </div>
+      </div>
+    </header>
+
+    <div class="mock-scroll">
+      <div class="mock-frame sg-window">
+        <div class="sg-titlebar">
+          <div class="sg-brand"><span class="sg-logo"><svg class="ic"><use href="#i-wave"/></svg></span>SONICCHECK<small>声鉴工作台</small></div>
+          <div class="sg-src">主曲库 <b>D:\Music</b> · 24,860 首</div>
+          <div class="sg-win">
+            <span class="sg-live"><i></i>本地模式 · 离线可用</span>
+            <span>SCAN 02 / 14:32</span>
+            <span class="sg-win-dots"><i></i><i></i><i></i></span>
+          </div>
+        </div>
+
+        <div class="sg-body">
+          <aside class="sg-rail">
+            <div class="sg-rail-label">WORKSPACE</div>
+            <nav class="sg-nav" aria-label="Graphite 演示导航">
+              <a href="#graphite" onclick="return false"><svg class="ic"><use href="#i-grid"/></svg>总览</a>
+              <a href="#graphite" class="active" onclick="return false"><svg class="ic"><use href="#i-wave"/></svg>扫描鉴定</a>
+              <a href="#graphite" onclick="return false"><svg class="ic"><use href="#i-stack"/></svg>跨库查重<span class="tag">37</span></a>
+              <a href="#graphite" onclick="return false"><svg class="ic"><use href="#i-archive"/></svg>整理记录</a>
+              <a href="#graphite" onclick="return false"><svg class="ic"><use href="#i-spark"/></svg>AI 助手</a>
+            </nav>
+            <div class="sg-rail-spacer"></div>
+            <div class="sg-vol">
+              <div class="sg-vol-title">LIBRARY / 曲库</div>
+              <div class="sg-vol-row"><span>主曲库 D:\Music</span><span>24,860</span></div>
+              <div class="sg-vol-bar"><i></i></div>
+              <div class="sg-vol-row"><span>移动硬盘 E:\HiFi</span><span>18,420</span></div>
+              <div class="sg-vol-row off"><span>NAS 备份</span><span>离线</span></div>
+            </div>
+            <div class="sg-rail-foot"><svg class="ic"><use href="#i-sliders"/></svg>设置与便携保险箱</div>
+          </aside>
+
+          <section class="sg-main">
+            <div class="sg-heading">
+              <div>
+                <div class="sg-eyebrow">SCAN / 02 · 频谱与一致性鉴定</div>
+                <h3>扫描鉴定</h3>
+              </div>
+              <div class="sg-head-actions">
+                <span class="sg-btn"><svg class="ic"><use href="#i-download"/></svg>导出报告</span>
+                <span class="sg-btn amber"><svg class="ic"><use href="#i-wave"/></svg>新建扫描</span>
+              </div>
+            </div>
+
+            <div class="sg-meters">
+              <div class="sg-meter">
+                <div class="sg-m-label"><span>总曲目</span><b>TRACKS</b></div>
+                <div class="sg-m-num">43,280</div>
+                <div class="sg-m-sub"><b>2 个</b>曲库在线 · 1 离线</div>
+              </div>
+              <div class="sg-meter">
+                <div class="sg-m-label"><span>疑似假无损</span><b>FLAGGED</b></div>
+                <div class="sg-m-num amber">780<small>首</small></div>
+                <div class="sg-m-sub"><em>1.8%</em> 需人工复核</div>
+              </div>
+              <div class="sg-meter">
+                <div class="sg-m-label"><span>待处理队列</span><b>PENDING</b></div>
+                <div class="sg-m-num">12<small>项</small></div>
+                <div class="sg-m-sub"><b>3 项</b>为批量操作</div>
+              </div>
+              <div class="sg-meter">
+                <div class="sg-m-label"><span>重复候选</span><b>DUPES</b></div>
+                <div class="sg-m-num">37<small>组</small></div>
+                <div class="sg-m-sub">跨库线索 <b>11 组</b></div>
+              </div>
+            </div>
+
+            <div class="sg-panel">
+              <div class="sg-panel-head">
+                <div class="sg-panel-title"><i></i>当前扫描 · 主曲库 24,860 首<span>样本 08 / 24,860</span></div>
+                <div class="sg-progress-wrap"><span>完成度 100%</span><span class="sg-progress"><i></i></span></div>
+              </div>
+              <div class="sg-table-head">
+                <span>#</span><span>曲目 / 艺人</span><span>格式 / 时长</span><span>频谱</span><span>判定</span><span style="text-align:right">置信</span>
+              </div>
+
+              <div class="sg-row selected" data-track="0">
+                <span class="sg-idx">001</span>
+                <div class="sg-track"><b>03 晴天.flac</b><span>周杰伦 · 叶惠美</span></div>
+                <div class="sg-fmt">FLAC 24/44.1<br>04:29</div>
+                <div class="sg-spark" aria-hidden="true"></div>
+                <span class="sg-status ok">● 真无损</span>
+                <div class="sg-score">92<small>/100</small></div>
+              </div>
+
+              <div class="sg-row bad" data-track="1">
+                <span class="sg-idx">002</span>
+                <div class="sg-track"><b>01 夜曲 (Live).flac</b><span>周杰伦 · 十一月的萧邦</span></div>
+                <div class="sg-fmt">FLAC 16/44.1<br>04:12</div>
+                <div class="sg-spark" aria-hidden="true"></div>
+                <span class="sg-status bad">▲ 假无损</span>
+                <div class="sg-score">42<small>/100</small></div>
+              </div>
+
+              <div class="sg-row bad" data-track="2">
+                <span class="sg-idx">003</span>
+                <div class="sg-track"><b>04 七里香.flac</b><span>周杰伦 · 七里香</span></div>
+                <div class="sg-fmt">FLAC 16/44.1<br>04:58</div>
+                <div class="sg-spark" aria-hidden="true"></div>
+                <span class="sg-status bad">▲ 假无损</span>
+                <div class="sg-score">48<small>/100</small></div>
+              </div>
+
+              <div class="sg-row warn" data-track="3">
+                <span class="sg-idx">004</span>
+                <div class="sg-track"><b>09 珊瑚海.flac</b><span>周杰伦 · 十一月的萧邦</span></div>
+                <div class="sg-fmt">FLAC 24/48<br>04:17</div>
+                <div class="sg-spark" aria-hidden="true"></div>
+                <span class="sg-status warn">◆ 疑似升频</span>
+                <div class="sg-score">55<small>/100</small></div>
+              </div>
+
+              <div class="sg-row" data-track="4">
+                <span class="sg-idx">005</span>
+                <div class="sg-track"><b>02 稻香 (Demo).flac</b><span>周杰伦 · 魔杰座</span></div>
+                <div class="sg-fmt">FLAC 16/44.1<br>03:42</div>
+                <div class="sg-spark" aria-hidden="true"></div>
+                <span class="sg-status ok">● 真无损</span>
+                <div class="sg-score">88<small>/100</small></div>
+              </div>
+
+              <div class="sg-row" data-track="5">
+                <span class="sg-idx">006</span>
+                <div class="sg-track"><b>12 兰亭序.flac</b><span>周杰伦 · 魔杰座</span></div>
+                <div class="sg-fmt">FLAC 16/44.1<br>04:13</div>
+                <div class="sg-spark" aria-hidden="true"></div>
+                <span class="sg-status ok">● 真无损</span>
+                <div class="sg-score">90<small>/100</small></div>
+              </div>
+
+              <div class="sg-row warn" data-track="6">
+                <span class="sg-idx">007</span>
+                <div class="sg-track"><b>03 告白气球.flac</b><span>周杰伦 · 周杰伦的床边故事</span></div>
+                <div class="sg-fmt">FLAC 24/44.1<br>03:35</div>
+                <div class="sg-spark" aria-hidden="true"></div>
+                <span class="sg-status warn">◆ 疑似升频</span>
+                <div class="sg-score">61<small>/100</small></div>
+              </div>
+
+              <div class="sg-row bad" data-track="7">
+                <span class="sg-idx">008</span>
+                <div class="sg-track"><b>download_01.m4p</b><span>未知艺人 · 下载目录</span></div>
+                <div class="sg-fmt">AAC 256k<br>03:58</div>
+                <div class="sg-spark" aria-hidden="true"></div>
+                <span class="sg-status bad">▲ 有损转码</span>
+                <div class="sg-score">36<small>/100</small></div>
+              </div>
+            </div>
+          </section>
+
+          <aside class="sg-inspector" data-verdict="ok">
+            <div class="sg-insp-top"><span>INSPECTOR / 证据面板</span><b>SELECTED 001</b></div>
+            <div class="sg-insp-title">
+              <h4>03 晴天.flac</h4>
+              <p>周杰伦 · 叶惠美 · 2003 · 04:29</p>
+            </div>
+            <div class="sg-verdict">
+              <span>判定结果 · 真无损<small>CONFIDENCE HIGH</small></span>
+              <b>92<small>/100</small></b>
+            </div>
+            <div class="sg-chart">
+              <div class="sg-chart-head"><span>SPECTRUM / 频谱能量</span><b>22.0 kHz</b></div>
+              <svg viewBox="0 0 260 92" preserveAspectRatio="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id="sgFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stop-color="#58D6C2" stop-opacity=".42"/>
+                    <stop offset="1" stop-color="#58D6C2" stop-opacity="0"/>
+                  </linearGradient>
+                </defs>
+                <g stroke="#1D2C3A" stroke-width="1">
+                  <line x1="0" y1="22" x2="260" y2="22"/><line x1="0" y1="48" x2="260" y2="48"/><line x1="0" y1="74" x2="260" y2="74"/>
+                  <line x1="65" y1="0" x2="65" y2="92"/><line x1="130" y1="0" x2="130" y2="92"/><line x1="195" y1="0" x2="195" y2="92"/>
+                </g>
+                <path data-chart="area" d="M0,70 C20,60 30,48 48,44 C68,40 82,52 100,42 C120,31 134,38 154,30 C174,22 190,32 208,27 C224,23 238,34 260,40 L260,92 L0,92 Z" fill="url(#sgFill)"/>
+                <path data-chart="line" d="M0,70 C20,60 30,48 48,44 C68,40 82,52 100,42 C120,31 134,38 154,30 C174,22 190,32 208,27 C224,23 238,34 260,40" fill="none" stroke="#58D6C2" stroke-width="1.8"/>
+                <line data-chart="cut" x1="236" y1="0" x2="236" y2="92" stroke="#F2B45F" stroke-dasharray="2 3" stroke-width="1" opacity=".8"/>
+                <circle data-chart="dot" cx="208" cy="27" r="2.5" fill="#0B1016" stroke="#58D6C2" stroke-width="1.5"/>
+              </svg>
+              <div class="sg-axis"><span>20 Hz</span><span>1 kHz</span><span>10 kHz</span><span>22 kHz</span></div>
+            </div>
+            <div class="sg-evidence">
+              <div class="sg-ev-row"><span>高频延伸</span><b>自然 · 22.0 kHz</b></div>
+              <div class="sg-ev-row"><span>动态范围</span><b>DR 9 · 充足</b></div>
+              <div class="sg-ev-row"><span>编码信息</span><b>FLAC 24bit / 44.1kHz</b></div>
+              <div class="sg-ev-row"><span>元数据完整性</span><b>专辑 / 封面 / 音轨号</b></div>
+            </div>
+            <div class="sg-actions">
+              <span class="sg-btn amber">加入整理队列</span>
+              <span class="sg-btn ghost">忽略</span>
+            </div>
+            <div class="sg-footnote"><span>ENGINE v1 · 口径已冻结</span><span>SCHEMA v6</span></div>
+          </aside>
+        </div>
+
+        <div class="sg-statusbar">
+          <span>ENGINE <b>v1</b></span>
+          <span>SCHEMA <b>v6</b></span>
+          <span>扫描耗时 <b>00:04:18</b></span>
+          <span>本地计算 · 无上传</span>
+          <span class="right">● 所有结果可复核、可回执</span>
+        </div>
+      </div>
+      <p class="mock-hint">点击任意一行切换证据面板 · 键盘 ↑ ↓ 切换样本 · 四套演示共用同一批样本</p>
+    </div>
+
+    <section class="tk" aria-label="Studio Graphite 设计 Token 速查">
+      <div class="tk-cell">
+        <div class="tk-h">表面 / SURFACES</div>
+        <ul class="tk-sw">
+          <li><i style="background:#0A0F15"></i><b>窗口</b><code>#0A0F15</code></li>
+          <li><i style="background:#0D141C"></i><b>面板</b><code>#0D141C</code></li>
+          <li><i style="background:#101923"></i><b>抬升</b><code>#101923</code></li>
+          <li><i style="background:#1A2430"></i><b>标题栏</b><code>#1A2430</code></li>
+        </ul>
+      </div>
+      <div class="tk-cell">
+        <div class="tk-h">线条与文字 / LINES &amp; TEXT</div>
+        <ul class="tk-sw">
+          <li><i style="background:#223141"></i><b>边框</b><code>#223141</code></li>
+          <li><i style="background:#1F2C3A"></i><b>细线</b><code>#1F2C3A</code></li>
+          <li><i style="background:#DCE6F2"></i><b>正文</b><code>#DCE6F2</code></li>
+          <li><i style="background:#8096AC"></i><b>弱文字</b><code>#8096AC</code></li>
+          <li><i style="background:#5E7388"></i><b>刻度</b><code>#5E7388</code></li>
+        </ul>
+      </div>
+      <div class="tk-cell">
+        <div class="tk-h">信号色 / SIGNALS</div>
+        <ul class="tk-sw">
+          <li><i style="background:#F2B45F"></i><b>琥珀 · 主操作与提醒</b><code>#F2B45F</code></li>
+          <li><i style="background:#58D6C2"></i><b>青绿 · 已确认</b><code>#58D6C2</code></li>
+          <li><i style="background:#FF7B7B"></i><b>红 · 异常</b><code>#FF7B7B</code></li>
+        </ul>
+      </div>
+      <div class="tk-cell">
+        <div class="tk-h">字体与节奏 / TYPE &amp; RHYTHM</div>
+        <h5>仪器感来自数字与刻度</h5>
+        <p>数字 Bahnschrift + tabular-nums；标签 Cascadia Mono 8–9px 大写；正文 11–13px；圆角 2–4px；间距基数 4px；阴影只给窗口级浮层。</p>
+      </div>
+    </section>
+
+    <footer class="gx-notes">
+      <div class="gx-note">
+        <small>视觉语言 / VISUAL LANGUAGE</small>
+        <h4>仪器面板，而不是“黑皮工具”</h4>
+        <p>深石墨不是纯黑，而是 3–4 层偏蓝的暗面；细刻度、等宽标签和 Bahnschrift 数字把“测量感”做出来。琥珀只负责提醒与主操作，青绿只负责“已确认”，颜色有严格语义。</p>
+      </div>
+      <div class="gx-note">
+        <small>适配 SonicCheck / FIT</small>
+        <h4>最贴合“音频质量鉴定”的品类直觉</h4>
+        <p>扫描鉴定、频谱证据、置信度分数与整理队列天然适合仪表盘式排布；右侧 Inspector 把“对象—证据—动作—回执”压进一屏，用户不需要在多个窗口之间跳。</p>
+      </div>
+      <div class="gx-note">
+        <small>落地注意 / WATCH OUTS</small>
+        <h4>控制暗面层次，别滑向“黑乎乎”</h4>
+        <p>需要严格定义 9–10 个表面/边框 Token，避免每加一个控件就随手调灰；中文正文要留足 12–13px 与行高，否则密集数据会显得疲惫。适合作为主壳层，而不是每页都堆满刻度。</p>
+      </div>
+    </footer>
+  </div>
+</section>
+
+<!-- ============================================================
+     VIEW 02 · SWISS PRECISION
+     ============================================================ -->
+<section class="view view-swiss" id="swiss" data-view="swiss" role="tabpanel" aria-label="Swiss Precision 瑞士数据排版">
+  <div class="sx-wrap">
+    <header class="sx-intro">
+      <div class="sx-no">02</div>
+      <div>
+        <div class="sx-kicker"><span>SWISS PRECISION</span><span>国际主义排版 · 网格 · 数据优先</span></div>
+        <h1>先让数字说清楚，<br><span>再让按钮出现。</span></h1>
+      </div>
+      <div class="sx-intro-side">
+        <p>严格网格、黑白灰与单一信号橙、超大字号数字、强对齐和大量留白。像一张实验报告，也像一张瑞士数据海报：结论先于装饰，证据紧贴数字。</p>
+        <div class="sx-specs">
+          <div><span>关键词</span>网格 / 巨型数字 / 单信号色 / 报告感</div>
+          <div><span>参考坐标</span>Josef Müller-Brockmann · Braun · IBM Carbon</div>
+          <div><span>配色</span><span><i class="sx-sw" style="background:#F4F2ED"></i><i class="sx-sw" style="background:#111111"></i><i class="sx-sw" style="background:#FF4A00"></i> 暖白 / 墨黑 / 信号橙</span></div>
+        </div>
+      </div>
+    </header>
+
+    <div class="mock-scroll">
+      <div class="mock-frame sp-canvas">
+        <div class="sp-header">
+          <div class="sp-brand">SONICCHECK<span>声鉴 / 曲库质量分析</span></div>
+          <div class="sp-meta">ARCHIVE DIAGNOSTIC<br>2026.12.22 / 14:32 / LOCAL</div>
+          <div class="sp-cmd"><span>搜索曲目或证据</span><b>Ctrl K</b></div>
+        </div>
+
+        <div class="sp-body">
+          <aside class="sp-side">
+            <div class="sp-side-head"><span>SECTION</span><span>02 / 05</span></div>
+            <div class="sp-side-num">02</div>
+            <div class="sp-side-title">扫描鉴定<br>SCAN REPORT</div>
+            <ul class="sp-nav">
+              <li><b>01</b>总览</li>
+              <li class="active"><b>02</b>扫描鉴定</li>
+              <li><b>03</b>跨库查重</li>
+              <li><b>04</b>整理记录</li>
+              <li><b>05</b>AI 助手</li>
+            </ul>
+            <div class="sp-side-foot">
+              <b>当前曲库 / SOURCE</b>
+              主曲库 D:\Music<br>24,860 首 · 已完成<br>引擎口径 Engine v1
+            </div>
+          </aside>
+
+          <main class="sp-main">
+            <div class="sp-hero">
+              <div class="sp-hero-copy">
+                <div class="sp-overline">LIBRARY DIAGNOSTIC / 主曲库扫描</div>
+                <h3>24,860 首里，<br><span>780 首值得复核。</span></h3>
+                <p>本轮扫描已完成。所有判定基于冻结的 Engine v1 口径：频谱、动态范围、编码与元数据分开取证，结果可复核、可回执。</p>
+                <div class="sp-hero-foot"><span>REPORT NO. 2026-1222-02</span><span>8 SAMPLES SHOWN</span></div>
+              </div>
+              <div class="sp-figures">
+                <div class="sp-fig"><small>TOTAL TRACKS / 总曲目</small><strong>43,280</strong><span>2 在线 + 1 离线曲库</span></div>
+                <div class="sp-fig"><small>FLAGGED / 疑似假无损</small><strong class="alert">780</strong><span>占比 1.8%</span></div>
+                <div class="sp-fig"><small>PENDING / 待处理</small><strong>12</strong><span>3 项为批量操作</span></div>
+                <div class="sp-fig"><small>DUPLICATE SETS / 重复组</small><strong>37</strong><span>跨库线索 11 组</span></div>
+              </div>
+            </div>
+
+            <div class="sp-lower">
+              <div class="sp-results">
+                <div class="sp-results-head">
+                  <span>鉴定结果 / FINDINGS</span>
+                  <div class="sp-filters"><b>全部 24,860</b><span>假无损 780</span><span>疑似 412</span><span>真无损 23,668</span></div>
+                </div>
+                <table class="sp-table" aria-label="Swiss 演示鉴定结果">
+                  <thead>
+                    <tr><th>#</th><th>曲目 / 艺人</th><th>格式</th><th>频谱形态</th><th>判定</th><th style="text-align:right">置信</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr class="selected" data-track="0">
+                      <td class="sp-t-idx">01</td>
+                      <td><span class="sp-t-title">03 晴天.flac</span><span class="sp-t-sub">周杰伦 · 叶惠美</span></td>
+                      <td class="sp-t-idx">24/44.1<br>FLAC</td>
+                      <td><div class="sp-spark" aria-hidden="true"></div></td>
+                      <td><span class="sp-tag">真无损</span></td>
+                      <td class="sp-num">92</td>
+                    </tr>
+                    <tr data-track="1">
+                      <td class="sp-t-idx">02</td>
+                      <td><span class="sp-t-title">01 夜曲 (Live).flac</span><span class="sp-t-sub">周杰伦 · 十一月的萧邦</span></td>
+                      <td class="sp-t-idx">16/44.1<br>FLAC</td>
+                      <td><div class="sp-spark" aria-hidden="true"></div></td>
+                      <td><span class="sp-tag bad">假无损</span></td>
+                      <td class="sp-num">42</td>
+                    </tr>
+                    <tr data-track="2">
+                      <td class="sp-t-idx">03</td>
+                      <td><span class="sp-t-title">04 七里香.flac</span><span class="sp-t-sub">周杰伦 · 七里香</span></td>
+                      <td class="sp-t-idx">16/44.1<br>FLAC</td>
+                      <td><div class="sp-spark" aria-hidden="true"></div></td>
+                      <td><span class="sp-tag bad">假无损</span></td>
+                      <td class="sp-num">48</td>
+                    </tr>
+                    <tr data-track="3">
+                      <td class="sp-t-idx">04</td>
+                      <td><span class="sp-t-title">09 珊瑚海.flac</span><span class="sp-t-sub">周杰伦 · 十一月的萧邦</span></td>
+                      <td class="sp-t-idx">24/48<br>FLAC</td>
+                      <td><div class="sp-spark" aria-hidden="true"></div></td>
+                      <td><span class="sp-tag">疑似升频</span></td>
+                      <td class="sp-num">55</td>
+                    </tr>
+                    <tr data-track="4">
+                      <td class="sp-t-idx">05</td>
+                      <td><span class="sp-t-title">02 稻香 (Demo).flac</span><span class="sp-t-sub">周杰伦 · 魔杰座</span></td>
+                      <td class="sp-t-idx">16/44.1<br>FLAC</td>
+                      <td><div class="sp-spark" aria-hidden="true"></div></td>
+                      <td><span class="sp-tag">真无损</span></td>
+                      <td class="sp-num">88</td>
+                    </tr>
+                    <tr data-track="5">
+                      <td class="sp-t-idx">06</td>
+                      <td><span class="sp-t-title">12 兰亭序.flac</span><span class="sp-t-sub">周杰伦 · 魔杰座</span></td>
+                      <td class="sp-t-idx">16/44.1<br>FLAC</td>
+                      <td><div class="sp-spark" aria-hidden="true"></div></td>
+                      <td><span class="sp-tag">真无损</span></td>
+                      <td class="sp-num">90</td>
+                    </tr>
+                    <tr data-track="6">
+                      <td class="sp-t-idx">07</td>
+                      <td><span class="sp-t-title">03 告白气球.flac</span><span class="sp-t-sub">周杰伦 · 周杰伦的床边故事</span></td>
+                      <td class="sp-t-idx">24/44.1<br>FLAC</td>
+                      <td><div class="sp-spark" aria-hidden="true"></div></td>
+                      <td><span class="sp-tag">疑似升频</span></td>
+                      <td class="sp-num">61</td>
+                    </tr>
+                    <tr data-track="7">
+                      <td class="sp-t-idx">08</td>
+                      <td><span class="sp-t-title">download_01.m4p</span><span class="sp-t-sub">未知艺人 · 下载目录</span></td>
+                      <td class="sp-t-idx">256k<br>AAC</td>
+                      <td><div class="sp-spark" aria-hidden="true"></div></td>
+                      <td><span class="sp-tag bad">有损转码</span></td>
+                      <td class="sp-num">36</td>
+                    </tr>
+                  </tbody>
+                </table>
+                <div class="sp-results-foot"><span>↑ ↓ 切换样本 · 点击任意一行查看证据</span><span>数据截止 2026.12.22 14:32</span></div>
+              </div>
+
+              <aside class="sp-evidence" data-verdict="ok">
+                <div class="sp-ev-head"><span>EVIDENCE / 判定依据</span><span>01 / 08</span></div>
+                <div class="sp-ev-track">
+                  <div><h4>03 晴天.flac</h4><p>周杰伦 · 叶惠美 · 2003<br>FLAC 24bit / 44.1kHz · 04:29</p></div>
+                  <div class="sp-ev-score">92</div>
+                </div>
+                <div class="sp-bars" aria-hidden="true">
+                  <i style="--h:34%"></i><i style="--h:46%"></i><i style="--h:58%"></i><i style="--h:70%"></i><i style="--h:66%"></i><i style="--h:82%"></i><i style="--h:74%"></i><i style="--h:92%"></i><i style="--h:86%"></i><i style="--h:78%"></i><i style="--h:72%"></i><i style="--h:64%"></i><i style="--h:58%"></i><i style="--h:52%"></i><i style="--h:44%"></i><i style="--h:50%"></i><i style="--h:56%"></i><i style="--h:48%"></i><i style="--h:42%"></i><i class="hot" style="--h:46%"></i><i style="--h:38%"></i><i style="--h:30%"></i>
+                </div>
+                <div class="sp-axis"><span>20 Hz</span><span>200</span><span>2k</span><span>10k</span><span>22k</span></div>
+                <div class="sp-ev-list">
+                  <div><span>高频延伸</span><b>22.0 kHz · 自然</b></div>
+                  <div><span>动态范围</span><b>DR 9</b></div>
+                  <div><span>编码信息</span><b>FLAC 24bit / 44.1kHz</b></div>
+                  <div><span>元数据</span><b>完整</b></div>
+                  <div><span>判定口径</span><b>Engine v1 · 已冻结</b></div>
+                </div>
+                <div class="sp-report-btn"><span style="color:#F7F5EF;font-size:8.5px;letter-spacing:.08em">生成诊断报告</span><span>→</span></div>
+              </aside>
+            </div>
+          </main>
+        </div>
+      </div>
+      <p class="mock-hint">点击任意一行切换判定依据 · 键盘 ↑ ↓ 切换样本 · 信号橙只留给异常</p>
+    </div>
+
+    <section class="tk" aria-label="Swiss Precision 设计 Token 速查">
+      <div class="tk-cell">
+        <div class="tk-h">表面 / SURFACES</div>
+        <ul class="tk-sw">
+          <li><i style="background:#FBF9F4"></i><b>纸</b><code>#FBF9F4</code></li>
+          <li><i style="background:#F3F1EC"></i><b>底</b><code>#F3F1EC</code></li>
+          <li><i style="background:#111111"></i><b>墨</b><code>#111111</code></li>
+        </ul>
+      </div>
+      <div class="tk-cell">
+        <div class="tk-h">线条 / LINES</div>
+        <ul class="tk-sw">
+          <li><i style="background:#111111"></i><b>主线 1.5px</b><code>#111</code></li>
+          <li><i style="background:#C9C7C2"></i><b>次线 1px</b><code>rgba(17,17,17,.2)</code></li>
+          <li><i style="background:#111111"></i><b>选中 = 反白</b><code>#111</code></li>
+        </ul>
+      </div>
+      <div class="tk-cell">
+        <div class="tk-h">信号色 / SIGNAL</div>
+        <ul class="tk-sw">
+          <li><i style="background:#FF4A00"></i><b>信号橙 · 仅异常与唯一主动作</b><code>#FF4A00</code></li>
+        </ul>
+        <p style="margin-top:8px">正常态一律用墨黑，橙色出现即代表“这里需要你看一眼”。</p>
+      </div>
+      <div class="tk-cell">
+        <div class="tk-h">字体与节奏 / TYPE &amp; RHYTHM</div>
+        <h5>字号即层级</h5>
+        <p>Helvetica 系无衬线；数字 20–86px 紧字距；标签 7.5–8.5px 大写；圆角 0；阴影 8px 8px 0 #111；间距按 12 栏网格。</p>
+      </div>
+    </section>
+
+    <footer class="sx-notes">
+      <div class="sx-note">
+        <small>视觉语言 / VISUAL LANGUAGE</small>
+        <h4>网格即秩序，字号即层级</h4>
+        <p>零圆角、零阴影、粗细两级黑线；信息靠 12 栏网格、严格的对齐线与超大数字拉开层级。信号橙只留给“异常”和“唯一主动作”，不会被装饰稀释。</p>
+      </div>
+      <div class="sx-note">
+        <small>适配 SonicCheck / FIT</small>
+        <h4>最适合诊断报告与“可验证感”</h4>
+        <p>把“24,860 首里 780 首值得复核”直接做成版面标题，比卡片式仪表盘更有结论感。报告页、导出 PDF、数据总览和跨库对比表都能沿用这套排版骨架。</p>
+      </div>
+      <div class="sx-note">
+        <small>落地注意 / WATCH OUTS</small>
+        <h4>中文长标题与密集表格需要克制</h4>
+        <p>中文不适合过紧的字距与过大的负字距；表格列一多就会变成“海报挤满字”。它更适合作为排版系统与报告层，而不是要求每一个弹窗、每一条表单都保持海报式张力。</p>
+      </div>
+    </footer>
+  </div>
+</section>
+
+<!-- ============================================================
+     VIEW 03 · WARM EDITORIAL / VINYL ARCHIVE
+     ============================================================ -->
+<section class="view view-editorial" id="editorial" data-view="editorial" role="tabpanel" aria-label="Warm Editorial 唱片档案与杂志编辑风">
+  <div class="ex-wrap">
+    <div class="ex-topline"><span>SONICCHECK VISUAL DIRECTION LAB</span><span>ISSUE 03 / 2026.12.22</span><span>THE ARCHIVE ISSUE</span></div>
+
+    <header class="ex-intro">
+      <div class="ex-no">03</div>
+      <div>
+        <div class="ex-kicker">WARM EDITORIAL / VINYL ARCHIVE · 唱片档案与杂志编辑风</div>
+        <h1>把每一首歌，<br>当成一期<em>值得收藏的档案。</em></h1>
+      </div>
+      <div class="ex-intro-side">
+        <p>暖纸色、墨黑衬线、赭石与墨绿、目录编号与双细线。它不像传统软件，更像一本关于你曲库的唱片杂志：先让你愿意读，再让你愿意整理。</p>
+        <div class="ex-specs">
+          <div><span>关键词</span><p>纸感 / 衬线标题 / 唱片目录 / 杂志编辑排版 / 收藏感</p></div>
+          <div><span>参考坐标</span><p>Kinfolk · Monocle · Blue Note Records · Qobuz</p></div>
+          <div><span>配色</span><p><i class="ex-sw" style="background:#EFE5D3"></i><i class="ex-sw" style="background:#2A221C"></i><i class="ex-sw" style="background:#A84824"></i><i class="ex-sw" style="background:#3F6652"></i> 纸 / 墨 / 赭石 / 墨绿</p></div>
+        </div>
+      </div>
+    </header>
+
+    <div class="mock-scroll">
+      <div class="mock-frame we-sheet">
+        <div class="we-masthead">
+          <div class="we-issue">VOL. 04 — 2026.12.22</div>
+          <div class="we-logo">SonicCheck<span>声鉴 · 唱片档案与品质鉴定</span></div>
+          <div class="we-edition">曲库特辑 / THE LIBRARY ISSUE</div>
+        </div>
+
+        <div class="we-body">
+          <aside class="we-contents">
+            <div class="we-kicker">CONTENTS</div>
+            <ol class="we-toc">
+              <li><b>01</b>本期曲库</li>
+              <li class="active"><b>02</b>鉴定手记</li>
+              <li><b>03</b>跨库查重</li>
+              <li><b>04</b>整理册</li>
+              <li><b>05</b>AI 助手</li>
+            </ol>
+            <div class="we-stamp"><b>LOCAL</b>已校验<br>2026</div>
+            <div class="we-side-note">
+              <b>主曲库 · D:\Music</b>
+              24,860 首已扫描<br>43,280 首总藏<br>离线可用 · 无上传
+            </div>
+          </aside>
+
+          <main class="we-feature">
+            <div class="we-feature-top">
+              <div class="we-cover-stage" aria-hidden="true">
+                <div class="we-disc"></div>
+                <div class="we-cover">
+                  <div class="we-cover-copy"><span>THE FANTASY ISSUE</span><strong>叶惠美</strong><small>2003 · JAY</small></div>
+                </div>
+              </div>
+              <div class="we-feature-copy">
+                <div class="we-kicker">FEATURED RECORD / 本期重点</div>
+                <h3>叶惠美，以及一张<br>被重新听清的唱片。</h3>
+                <p>24-bit / 44.1 kHz · 真无损 · 置信度 92。频谱自然延伸至 22 kHz，没有转码截断的痕迹，动态范围 DR 9，是那种“不需要怀疑”的录音。</p>
+                <div class="we-feature-meta"><span>周杰伦</span><span>2003</span><span>FLAC 24bit</span><span>DR 9</span></div>
+                <div class="we-feature-actions">
+                  <button class="we-btn primary" type="button">翻开鉴定手记</button>
+                  <span style="font-size:8.5px;letter-spacing:.12em;color:#806957">ARCHIVE NO. 001</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="we-curation">
+              <div class="we-curation-head"><span>本期鉴定目录</span><span>8 SELECTED TRACKS</span></div>
+              <div class="we-c-row sel" data-track="0">
+                <span class="we-c-num">i.</span>
+                <div class="we-c-title">03 晴天<small>周杰伦 · 叶惠美</small></div>
+                <span class="we-c-verdict ok">真无损</span>
+                <span class="we-c-score">92</span>
+                <span class="we-c-listen">▶</span>
+              </div>
+              <div class="we-c-row" data-track="1">
+                <span class="we-c-num">ii.</span>
+                <div class="we-c-title">01 夜曲 (Live)<small>周杰伦 · 十一月的萧邦</small></div>
+                <span class="we-c-verdict bad">假无损</span>
+                <span class="we-c-score">42</span>
+                <span class="we-c-listen">▶</span>
+              </div>
+              <div class="we-c-row" data-track="2">
+                <span class="we-c-num">iii.</span>
+                <div class="we-c-title">04 七里香<small>周杰伦 · 七里香</small></div>
+                <span class="we-c-verdict bad">假无损</span>
+                <span class="we-c-score">48</span>
+                <span class="we-c-listen">▶</span>
+              </div>
+              <div class="we-c-row" data-track="3">
+                <span class="we-c-num">iv.</span>
+                <div class="we-c-title">09 珊瑚海<small>周杰伦 · 十一月的萧邦</small></div>
+                <span class="we-c-verdict warn">疑似升频</span>
+                <span class="we-c-score">55</span>
+                <span class="we-c-listen">▶</span>
+              </div>
+              <div class="we-c-row" data-track="4">
+                <span class="we-c-num">v.</span>
+                <div class="we-c-title">02 稻香 (Demo)<small>周杰伦 · 魔杰座</small></div>
+                <span class="we-c-verdict ok">真无损</span>
+                <span class="we-c-score">88</span>
+                <span class="we-c-listen">▶</span>
+              </div>
+              <div class="we-c-row" data-track="5">
+                <span class="we-c-num">vi.</span>
+                <div class="we-c-title">12 兰亭序<small>周杰伦 · 魔杰座</small></div>
+                <span class="we-c-verdict ok">真无损</span>
+                <span class="we-c-score">90</span>
+                <span class="we-c-listen">▶</span>
+              </div>
+              <div class="we-c-row" data-track="6">
+                <span class="we-c-num">vii.</span>
+                <div class="we-c-title">03 告白气球<small>周杰伦 · 周杰伦的床边故事</small></div>
+                <span class="we-c-verdict warn">疑似升频</span>
+                <span class="we-c-score">61</span>
+                <span class="we-c-listen">▶</span>
+              </div>
+              <div class="we-c-row" data-track="7">
+                <span class="we-c-num">viii.</span>
+                <div class="we-c-title">download_01<small>未知艺人 · 下载目录</small></div>
+                <span class="we-c-verdict bad">有损转码</span>
+                <span class="we-c-score">36</span>
+                <span class="we-c-listen">▶</span>
+              </div>
+            </div>
+          </main>
+
+          <aside class="we-notes-col" data-verdict="ok">
+            <div class="we-kicker">LISTENING NOTES / 鉴定手记</div>
+            <div class="we-note-title">03 晴天</div>
+            <div class="we-note-artist">周杰伦 · 叶惠美 · 2003</div>
+            <div class="we-note-score"><strong>92</strong><span>CONFIDENCE<b>真无损 · 已校验</b></span></div>
+            <div class="we-freq">
+              <svg viewBox="0 0 240 54" preserveAspectRatio="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id="exFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stop-color="#A84824" stop-opacity=".3"/>
+                    <stop offset="1" stop-color="#A84824" stop-opacity=".02"/>
+                  </linearGradient>
+                </defs>
+                <g stroke="rgba(42,34,28,.18)" stroke-width="1">
+                  <line x1="0" y1="18" x2="240" y2="18"/><line x1="0" y1="36" x2="240" y2="36"/>
+                  <line x1="60" y1="0" x2="60" y2="54"/><line x1="120" y1="0" x2="120" y2="54"/><line x1="180" y1="0" x2="180" y2="54"/>
+                </g>
+                <path data-chart="area" d="M0,42 C18,36 28,26 44,24 C60,22 74,32 90,24 C108,16 120,23 138,17 C156,11 170,19 188,15 C206,12 222,21 240,24 L240,54 L0,54 Z" fill="url(#exFill)"/>
+                <path data-chart="line" d="M0,42 C18,36 28,26 44,24 C60,22 74,32 90,24 C108,16 120,23 138,17 C156,11 170,19 188,15 C206,12 222,21 240,24" fill="none" stroke="#A84824" stroke-width="1.6"/>
+                <path d="M0,42 C18,36 28,26 44,24 C60,22 74,32 90,24 C108,16 120,23 138,17 C156,11 170,19 188,15 C206,12 222,21 240,24 L240,54 L0,54 Z" fill="none" stroke="#3F6652" stroke-width="1" stroke-dasharray="2 3" opacity=".65" transform="translate(0,6)"/>
+              </svg>
+              <div class="we-freq-axis"><span>20 Hz</span><span>200</span><span>2k</span><span>10k</span><span>22k</span></div>
+            </div>
+            <dl class="we-ev">
+              <div><dt>高频延伸</dt><dd>22.0 kHz · 自然</dd></div>
+              <div><dt>动态范围</dt><dd>DR 9</dd></div>
+              <div><dt>编码信息</dt><dd>FLAC 24bit / 44.1kHz</dd></div>
+              <div><dt>元数据</dt><dd>专辑 / 封面 / 音轨号</dd></div>
+            </dl>
+            <blockquote class="we-quote">“高频自然，没有刀切一样的断崖。它经得起再听一遍。”</blockquote>
+            <div class="we-actions">
+              <button class="we-btn primary" type="button">收入整理册</button>
+              <button class="we-btn" type="button">搁置</button>
+            </div>
+          </aside>
+        </div>
+
+        <div class="we-sheet-foot">
+          <span>SonicCheck · 概念演示 / 样本数据为虚构</span>
+          <span>THE LIBRARY ISSUE — PAGE 02</span>
+        </div>
+      </div>
+      <p class="mock-hint">点击目录中的任意一首切换鉴定手记 · 键盘 ↑ ↓ 切换样本</p>
+    </div>
+
+    <section class="tk" aria-label="Warm Editorial 设计 Token 速查">
+      <div class="tk-cell">
+        <div class="tk-h">表面 / SURFACES</div>
+        <ul class="tk-sw">
+          <li><i style="background:#EFE5D3"></i><b>纸</b><code>#EFE5D3</code></li>
+          <li><i style="background:#F8F2E7"></i><b>页</b><code>#F8F2E7</code></li>
+          <li><i style="background:#2A221C"></i><b>墨</b><code>#2A221C</code></li>
+        </ul>
+      </div>
+      <div class="tk-cell">
+        <div class="tk-h">线条 / LINES</div>
+        <ul class="tk-sw">
+          <li><i style="background:rgba(42,34,28,.42)"></i><b>细线 1px</b><code>rgba(42,34,28,.42)</code></li>
+          <li><i style="background:#2A221C"></i><b>报头双线</b><code>3px double</code></li>
+          <li><i style="background:#F8F2E7"></i><b>页内 6px 衬框</b><code>inset</code></li>
+        </ul>
+      </div>
+      <div class="tk-cell">
+        <div class="tk-h">语义色 / SEMANTICS</div>
+        <ul class="tk-sw">
+          <li><i style="background:#A84824"></i><b>赭石 · 重点与异常</b><code>#A84824</code></li>
+          <li><i style="background:#3F6652"></i><b>墨绿 · 已确认</b><code>#3F6652</code></li>
+          <li><i style="background:#9C7428"></i><b>金 · 存疑</b><code>#9C7428</code></li>
+        </ul>
+      </div>
+      <div class="tk-cell">
+        <div class="tk-h">字体与节奏 / TYPE &amp; RHYTHM</div>
+        <h5>先像杂志，再像软件</h5>
+        <p>标题 Didot / Palatino 衬线；正文 Iowan / Georgia 衬线；功能字 Avenir 无衬线；圆角 0（唱片与印章除外）；纸纹极轻，只做质感不做装饰。</p>
+      </div>
+    </section>
+
+    <footer class="ex-notes">
+      <div class="ex-note">
+        <small>视觉语言 / VISUAL LANGUAGE</small>
+        <h4>杂志的呼吸感，唱片的收藏感</h4>
+        <p>用暖纸色代替纯白，用衬线标题与小型大写标签建立编辑层级；双细线、页码、卷期号和印章把界面变成“一期内容”。赭石负责情绪与重点，墨绿负责已确认，颜色温和但不含糊。</p>
+      </div>
+      <div class="ex-note">
+        <small>适配 SonicCheck / FIT</small>
+        <h4>让“整理记录”和“档案”有独特记忆点</h4>
+        <p>SonicCheck 不只是扫描工具，也在帮用户整理长期收藏。整理记录、曲库周报、分享页、便携保险箱封面，都可以用这套“唱片档案”语言，品牌辨识度是四套里最高的。</p>
+      </div>
+      <div class="ex-note">
+        <small>落地注意 / WATCH OUTS</small>
+        <h4>密数据页要防止“杂志排表格”</h4>
+        <p>衬线体在 10px 以下的可读性不如无衬线，长表格与批量操作区应切回清晰的无衬线体系；纸纹和阴影也要极轻，否则会从“编辑感”滑向“复古皮肤”。适合做浅色主题或重点页面。</p>
+      </div>
+    </footer>
+  </div>
+</section>
+
+<!-- ============================================================
+     VIEW 04 · MODERN DARK PRODUCT
+     ============================================================ -->
+<section class="view view-modern" id="modern" data-view="modern" role="tabpanel" aria-label="Modern Dark Product 现代深色产品">
+  <div class="mx-wrap">
+    <header class="mx-intro">
+      <div>
+        <div class="mx-pill"><i>04</i>MODERN DARK PRODUCT · SaaS 产品感</div>
+        <h1>像使用 Linear 一样，<br><em>整理你的曲库。</em></h1>
+      </div>
+      <div class="mx-intro-side">
+        <p>近黑底、柔和分层表面、统一圆角、克制边框与清晰排版。它不靠拟物取胜，而是靠顺手：命令面板、快捷键、抽屉式 Inspector 和恰到好处的渐变高光。</p>
+        <div class="mx-chips"><span>Linear 式层级</span><span>Raycast 命令面板</span><span>柔和分层</span><span>快捷键导向</span></div>
+        <div class="mx-spec"><b>参考坐标</b><span>Linear · Raycast · Arc 侧栏 · Notion Calendar</span></div>
+        <div class="mx-spec"><b>配色</b><span><i class="gx-swatches" style="vertical-align:middle"><i style="background:#0B0C0F;border:1px solid #333"></i><i style="background:#15171D"></i><i style="background:#8B6CFF"></i><i style="background:#4C8EFF"></i></i> 近黑 / 靛紫 → 亮蓝</span></div>
+      </div>
+    </header>
+
+    <div class="mock-scroll">
+      <div class="mock-frame md-app">
+        <aside class="md-side">
+          <div class="md-brand">
+            <span class="md-logo"><svg class="ic"><use href="#i-wave"/></svg></span>
+            SonicCheck <span>声鉴</span>
+          </div>
+          <button class="md-new" type="button"><svg class="ic"><use href="#i-plus"/></svg>新建扫描<kbd>Ctrl N</kbd></button>
+
+          <div class="md-group-label">工作区</div>
+          <nav class="md-nav" aria-label="Modern 演示导航">
+            <a href="#modern" onclick="return false"><svg class="ic"><use href="#i-grid"/></svg>总览</a>
+            <a href="#modern" class="active" onclick="return false"><svg class="ic"><use href="#i-wave"/></svg>扫描鉴定</a>
+            <a href="#modern" onclick="return false"><svg class="ic"><use href="#i-stack"/></svg>跨库查重<span class="pill">37</span></a>
+            <a href="#modern" onclick="return false"><svg class="ic"><use href="#i-archive"/></svg>整理记录</a>
+            <a href="#modern" onclick="return false"><svg class="ic"><use href="#i-spark"/></svg>AI 助手<span class="pill ai">AI</span></a>
+          </nav>
+
+          <div class="md-group-label">曲库</div>
+          <div class="md-sources">
+            <div class="md-src-row"><i></i><span>主曲库</span><span>24,860</span></div>
+            <div class="md-src-row"><i></i><span>移动硬盘</span><span>18,420</span></div>
+            <div class="md-src-row off"><i></i><span>NAS 备份</span><span>离线</span></div>
+          </div>
+
+          <div class="md-user">
+            <span class="md-avatar">FN</span>
+            <span>本地工作区</span>
+            <svg class="ic"><use href="#i-sliders"/></svg>
+          </div>
+        </aside>
+
+        <main class="md-main">
+          <div class="md-topbar">
+            <div class="md-crumb">主曲库<i></i><b>扫描鉴定</b></div>
+            <div class="md-search"><svg class="ic"><use href="#i-search"/></svg><span>搜索曲目、证据、操作…</span><kbd>Ctrl K</kbd></div>
+            <span class="md-iconbtn"><svg class="ic"><use href="#i-bell"/></svg></span>
+            <span class="md-iconbtn"><svg class="ic"><use href="#i-more"/></svg></span>
+          </div>
+
+          <div class="md-content">
+            <div class="md-title-row">
+              <div>
+                <h3>扫描鉴定</h3>
+                <p>主曲库 · 24,860 首 · 最近扫描于 2 分钟前</p>
+              </div>
+              <div class="md-actions">
+                <span class="md-btn"><svg class="ic"><use href="#i-download"/></svg>导出</span>
+                <span class="md-btn primary"><svg class="ic"><use href="#i-refresh"/></svg>重新扫描</span>
+              </div>
+            </div>
+
+            <div class="md-stats">
+              <div class="md-stat">
+                <div class="md-stat-top"><span>总曲目</span><span class="md-stat-ico"><svg class="ic"><use href="#i-note"/></svg></span></div>
+                <div class="md-stat-num">43,280</div>
+                <div class="md-stat-sub"><b>+24</b> 本周新增</div>
+              </div>
+              <div class="md-stat hot">
+                <div class="md-stat-top"><span>疑似假无损</span><span class="md-stat-ico"><svg class="ic"><use href="#i-alert"/></svg></span></div>
+                <div class="md-stat-num">780</div>
+                <div class="md-stat-sub"><em>1.8%</em> 占已扫描曲目</div>
+              </div>
+              <div class="md-stat">
+                <div class="md-stat-top"><span>待处理队列</span><span class="md-stat-ico"><svg class="ic"><use href="#i-clock"/></svg></span></div>
+                <div class="md-stat-num">12</div>
+                <div class="md-stat-sub"><b>3 项</b>可批量处理</div>
+              </div>
+              <div class="md-stat">
+                <div class="md-stat-top"><span>重复候选</span><span class="md-stat-ico"><svg class="ic"><use href="#i-stack"/></svg></span></div>
+                <div class="md-stat-num">37</div>
+                <div class="md-stat-sub"><b>11 组</b>跨库线索</div>
+              </div>
+            </div>
+
+            <div class="md-grid">
+              <section class="md-card">
+                <div class="md-list-head">
+                  <div><h4>鉴定结果</h4><p>按置信度风险排序</p></div>
+                  <div class="md-seg"><span class="on">全部</span><span>需复核 780</span><span>已通过 23,668</span></div>
+                </div>
+                <div class="md-rows">
+                  <div class="md-row sel" data-track="0">
+                    <span class="md-row-cover" style="--cover:linear-gradient(135deg,#C57C4C,#5B3B61)">晴</span>
+                    <div class="md-row-title"><b>03 晴天.flac</b><span>周杰伦 · 叶惠美</span></div>
+                    <span class="md-row-kind">FLAC 24/44.1</span>
+                    <span class="md-badge ok"><svg class="ic" style="font-size:10px"><use href="#i-check"/></svg>真无损</span>
+                    <span class="md-row-score">92<small>/100</small></span>
+                  </div>
+                  <div class="md-row" data-track="1">
+                    <span class="md-row-cover" style="--cover:linear-gradient(135deg,#51617C,#2E3447)">夜</span>
+                    <div class="md-row-title"><b>01 夜曲 (Live).flac</b><span>周杰伦 · 十一月的萧邦</span></div>
+                    <span class="md-row-kind">FLAC 16/44.1</span>
+                    <span class="md-badge bad">假无损</span>
+                    <span class="md-row-score">42<small>/100</small></span>
+                  </div>
+                  <div class="md-row" data-track="2">
+                    <span class="md-row-cover" style="--cover:linear-gradient(135deg,#8C6749,#4C3D37)">七</span>
+                    <div class="md-row-title"><b>04 七里香.flac</b><span>周杰伦 · 七里香</span></div>
+                    <span class="md-row-kind">FLAC 16/44.1</span>
+                    <span class="md-badge bad">假无损</span>
+                    <span class="md-row-score">48<small>/100</small></span>
+                  </div>
+                  <div class="md-row" data-track="3">
+                    <span class="md-row-cover" style="--cover:linear-gradient(135deg,#3D6C7A,#28384D)">珊</span>
+                    <div class="md-row-title"><b>09 珊瑚海.flac</b><span>周杰伦 · 十一月的萧邦</span></div>
+                    <span class="md-row-kind">FLAC 24/48</span>
+                    <span class="md-badge warn">疑似升频</span>
+                    <span class="md-row-score">55<small>/100</small></span>
+                  </div>
+                  <div class="md-row" data-track="4">
+                    <span class="md-row-cover" style="--cover:linear-gradient(135deg,#7C6A4B,#3F4F42)">稻</span>
+                    <div class="md-row-title"><b>02 稻香 (Demo).flac</b><span>周杰伦 · 魔杰座</span></div>
+                    <span class="md-row-kind">FLAC 16/44.1</span>
+                    <span class="md-badge ok">真无损</span>
+                    <span class="md-row-score">88<small>/100</small></span>
+                  </div>
+                  <div class="md-row" data-track="5">
+                    <span class="md-row-cover" style="--cover:linear-gradient(135deg,#3F6B58,#2B3F47)">兰</span>
+                    <div class="md-row-title"><b>12 兰亭序.flac</b><span>周杰伦 · 魔杰座</span></div>
+                    <span class="md-row-kind">FLAC 16/44.1</span>
+                    <span class="md-badge ok">真无损</span>
+                    <span class="md-row-score">90<small>/100</small></span>
+                  </div>
+                  <div class="md-row" data-track="6">
+                    <span class="md-row-cover" style="--cover:linear-gradient(135deg,#B65C6A,#5C3759)">告</span>
+                    <div class="md-row-title"><b>03 告白气球.flac</b><span>周杰伦 · 周杰伦的床边故事</span></div>
+                    <span class="md-row-kind">FLAC 24/44.1</span>
+                    <span class="md-badge warn">疑似升频</span>
+                    <span class="md-row-score">61<small>/100</small></span>
+                  </div>
+                  <div class="md-row" data-track="7">
+                    <span class="md-row-cover" style="--cover:linear-gradient(135deg,#6B6B75,#3C3E4A)">下</span>
+                    <div class="md-row-title"><b>download_01.m4p</b><span>未知艺人 · 下载目录</span></div>
+                    <span class="md-row-kind">AAC 256k</span>
+                    <span class="md-badge bad">有损转码</span>
+                    <span class="md-row-score">36<small>/100</small></span>
+                  </div>
+                </div>
+                <div class="md-list-foot"><span>已显示 8 / 24,860</span><span>查看全部结果 →</span></div>
+              </section>
+
+              <aside class="md-card md-inspector" data-verdict="ok">
+                <div class="md-insp-head"><span>证据详情</span><svg class="ic"><use href="#i-more"/></svg></div>
+                <div class="md-insp-track">
+                  <h4>03 晴天.flac</h4>
+                  <p>周杰伦 · 叶惠美 · 2003 · 04:29</p>
+                </div>
+                <div class="md-score-card">
+                  <div class="md-ring"><b>92<small>/100</small></b></div>
+                  <div class="md-score-copy">
+                    <strong>真无损 · 可放心保留</strong>
+                    <span>频谱自然延伸至 22 kHz，未见有损转码截断；动态范围 DR 9。</span>
+                  </div>
+                </div>
+                <div class="md-spec-card">
+                  <div class="md-spec-head"><span>频谱能量 / SPECTRUM</span><b>22.0 kHz</b></div>
+                  <svg viewBox="0 0 240 56" preserveAspectRatio="none" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="mdFill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0" stop-color="#8B7BFF" stop-opacity=".46"/>
+                        <stop offset="1" stop-color="#8B7BFF" stop-opacity="0"/>
+                      </linearGradient>
+                      <linearGradient id="mdLine" x1="0" x2="1">
+                        <stop offset="0" stop-color="#8B7BFF"/><stop offset="1" stop-color="#56B8FF"/>
+                      </linearGradient>
+                    </defs>
+                    <g stroke="rgba(255,255,255,.06)" stroke-width="1"><line x1="0" y1="18" x2="240" y2="18"/><line x1="0" y1="36" x2="240" y2="36"/><line x1="60" y1="0" x2="60" y2="56"/><line x1="120" y1="0" x2="120" y2="56"/><line x1="180" y1="0" x2="180" y2="56"/></g>
+                    <path data-chart="area" d="M0,42 C18,38 28,30 42,28 C58,26 70,34 86,26 C104,18 118,24 132,19 C148,13 162,20 178,16 C196,12 210,23 240,25 L240,56 L0,56 Z" fill="url(#mdFill)"/>
+                    <path data-chart="line" d="M0,42 C18,38 28,30 42,28 C58,26 70,34 86,26 C104,18 118,24 132,19 C148,13 162,20 178,16 C196,12 210,23 240,25" fill="none" stroke="url(#mdLine)" stroke-width="2"/>
+                  </svg>
+                  <div class="md-axis"><span>20 Hz</span><span>1k</span><span>10k</span><span>22k</span></div>
+                </div>
+                <div class="md-ev-list">
+                  <div class="md-ev"><svg class="ic"><use href="#i-check"/></svg><span>频谱延伸</span><b>22.0 kHz</b></div>
+                  <div class="md-ev"><svg class="ic"><use href="#i-check"/></svg><span>动态范围</span><b>DR 9</b></div>
+                  <div class="md-ev"><svg class="ic"><use href="#i-check"/></svg><span>编码信息</span><b>FLAC 24/44.1</b></div>
+                </div>
+                <div class="md-ai">
+                  <span class="md-ai-ico"><svg class="ic"><use href="#i-spark"/></svg></span>
+                  <p><b>AI 助手：</b>这条无需处理。你的待复核队列里，另有 2 首疑似升频可以合并处理。</p>
+                </div>
+                <div class="md-insp-actions">
+                  <span class="md-btn">忽略</span>
+                  <span class="md-btn primary">加入整理队列</span>
+                </div>
+              </aside>
+            </div>
+          </div>
+        </main>
+      </div>
+      <p class="mock-hint">点击任意一行切换证据详情与 AI 建议 · 键盘 ↑ ↓ 切换样本</p>
+    </div>
+
+    <section class="tk" aria-label="Modern Dark Product 设计 Token 速查">
+      <div class="tk-cell">
+        <div class="tk-h">表面 / SURFACES</div>
+        <ul class="tk-sw">
+          <li><i style="background:#0B0C0F"></i><b>底</b><code>#0B0C0F</code></li>
+          <li><i style="background:#0E0F13"></i><b>侧栏</b><code>#0E0F13</code></li>
+          <li><i style="background:#111318"></i><b>卡片</b><code>#111318</code></li>
+          <li><i style="background:#0D0F13"></i><b>内嵌</b><code>#0D0F13</code></li>
+        </ul>
+      </div>
+      <div class="tk-cell">
+        <div class="tk-h">线条 / LINES</div>
+        <ul class="tk-sw">
+          <li><i style="background:#262932"></i><b>边框</b><code>rgba(255,255,255,.065–.09)</code></li>
+          <li><i style="background:#1D2028"></i><b>分隔</b><code>rgba(255,255,255,.055)</code></li>
+          <li><i style="background:#1D2028"></i><b>选中</b><code>rgba(255,255,255,.075)</code></li>
+        </ul>
+      </div>
+      <div class="tk-cell">
+        <div class="tk-h">强调与语义 / ACCENT</div>
+        <ul class="tk-sw">
+          <li><i style="background:linear-gradient(135deg,#8B6CFF,#4C8EFF)"></i><b>靛紫 → 亮蓝</b><code>#8B6CFF</code></li>
+          <li><i style="background:#34D399"></i><b>通过</b><code>#34D399</code></li>
+          <li><i style="background:#F87171"></i><b>异常</b><code>#F87171</code></li>
+          <li><i style="background:#FBBF24"></i><b>存疑</b><code>#FBBF24</code></li>
+        </ul>
+      </div>
+      <div class="tk-cell">
+        <div class="tk-h">字体与节奏 / TYPE &amp; RHYTHM</div>
+        <h5>少而准，而不是堆渐变</h5>
+        <p>Inter / Segoe UI Variable；圆角统一 8–14px；间距基数 4px；阴影只给浮层；渐变只出现在主按钮、AI 与选中态。</p>
+      </div>
+    </section>
+
+    <footer class="mx-notes">
+      <div class="mx-note">
+        <small><i></i>视觉语言 / VISUAL LANGUAGE</small>
+        <h4>高级感来自“少而准”，不是渐变堆叠</h4>
+        <p>近黑底上用 3 层表面区分侧栏 / 卡片 / 内嵌区块；圆角统一在 8–14px，边框只有 6%–9% 白；靛紫到亮蓝只出现在主按钮、AI 与选中态，保持克制。</p>
+      </div>
+      <div class="mx-note">
+        <small><i></i>适配 SonicCheck / FIT</small>
+        <h4>最容易“看起来像个成熟产品”</h4>
+        <p>侧栏 + 顶栏 + 卡片 + Inspector 是现代 SaaS 的通用骨架，用户上手成本最低。命令面板和快捷键体系尤其适合 SonicCheck 这种功能多、需要批量操作的桌面工具。</p>
+      </div>
+      <div class="mx-note">
+        <small><i></i>落地注意 / WATCH OUTS</small>
+        <h4>稳，但容易像“另一个 Linear 仿品”</h4>
+        <p>这套风格在 2025–2026 已被大量产品使用，辨识度不如前两套。建议把它当作交互与组件参考（命令面板、分段控件、圆角卡片、空状态），而不是整套照搬成 SonicCheck 的最终视觉。</p>
+      </div>
+    </footer>
+  </div>
+</section>
+
+<!-- ============================================================
+     VIEW 05 · COMPARISON
+     ============================================================ -->
+<section class="view view-compare" id="compare" data-view="compare" role="tabpanel" aria-label="四种视觉方向横向对比">
+  <div class="cx-wrap">
+    <header class="cx-head">
+      <div class="cx-kicker">05 — DECISION SHEET / 横向对比</div>
+      <h1>四种气质，同一套功能。<br>怎么选？</h1>
+      <p>同一组曲库数据与扫描结果，在四种视觉语法下的样子。功能不变，变的是 SonicCheck 给人的第一印象、信息节奏与落地成本。</p>
+    </header>
+
+    <div class="cx-table-wrap">
+      <table class="cx-table" aria-label="四种风格横向对比">
+        <thead>
+          <tr>
+            <th>维度</th>
+            <th><i class="cx-dot" style="--c:#F2B45F"></i>Studio Graphite</th>
+            <th><i class="cx-dot" style="--c:#FF4A00"></i>Swiss Precision</th>
+            <th><i class="cx-dot" style="--c:#A84824"></i>Warm Editorial</th>
+            <th><i class="cx-dot" style="--c:#8B6CFF"></i>Modern Dark Product</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th>第一眼气质</th>
+            <td><strong>专业音频仪器</strong><br>安静、精密、有测量感</td>
+            <td><strong>瑞士数据海报</strong><br>理性、直接、像实验报告</td>
+            <td><strong>唱片内页与杂志</strong><br>温润、有收藏感与叙事感</td>
+            <td><strong>现代深色 SaaS</strong><br>顺滑、轻快、产品化</td>
+          </tr>
+          <tr>
+            <th>主色与材质</th>
+            <td>深石墨 + 琥珀 + 青绿<br>细刻度、微渐变、等宽标签</td>
+            <td>暖白 + 墨黑 + 信号橙<br>零圆角、粗细黑线、无阴影</td>
+            <td>纸色 + 墨 + 赭石 + 墨绿<br>细线、纸纹、衬线标题</td>
+            <td>近黑 + 靛紫 → 亮蓝<br>柔和分层、大圆角、弱边框</td>
+          </tr>
+          <tr>
+            <th>字体气质</th>
+            <td>Bahnschrift 数字 + 等宽标签 + 无衬线正文</td>
+            <td>Helvetica 系 + 超大数字 + 紧字距</td>
+            <td>衬线大标题 + 小型大写标签 + 无衬线功能字</td>
+            <td>Inter / Segoe UI Variable + 紧凑 UI 字阶</td>
+          </tr>
+          <tr>
+            <th>最适合的页面</th>
+            <td>扫描鉴定、频谱证据、Inspector、整理队列</td>
+            <td>诊断报告、数据总览、跨库对比表、导出 PDF</td>
+            <td>整理记录、曲库周报、分享页、便携保险箱封面</td>
+            <td>全局壳层、命令面板、AI 助手、表单与设置</td>
+          </tr>
+          <tr>
+            <th>品牌辨识度</th>
+            <td>高<span class="cx-tag">品类直觉最强</span></td>
+            <td>高<span class="cx-tag">报告感最强</span></td>
+            <td>很高<span class="cx-tag">最容易记住</span></td>
+            <td>中<span class="cx-tag">容易像别的产品</span></td>
+          </tr>
+          <tr>
+            <th>实现难度</th>
+            <td>中<span class="cx-tag">Tokens + 自绘频谱/刻度</span></td>
+            <td>低–中<span class="cx-tag">布局与字阶要求高</span></td>
+            <td>中–高<span class="cx-tag">中文字体与纸感要细调</span></td>
+            <td>中<span class="cx-tag">组件体系较标准</span></td>
+          </tr>
+          <tr>
+            <th>主要风险</th>
+            <td>层次失控会变成“黑乎乎的工具”</td>
+            <td>中文长标题与密集表格容易生硬</td>
+            <td>小字号衬线可读性差，易滑向复古皮肤</td>
+            <td>缺少 SonicCheck 独有的记忆点</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="cx-rec">
+      <div class="cx-rec-label">RECOMMENDATION / 我的建议</div>
+      <h3>主壳层选 Studio Graphite，排版骨架学 Swiss Precision；Warm Editorial 留作浅色档案主题。</h3>
+      <p>如果只选一套直接迭代，选 <strong style="color:#E8EBF4">Studio Graphite</strong>：它和“音频质量鉴定”的品类直觉最一致，也最容易做出专业感。但它不该只是“更黑更亮”，而要把 Swiss Precision 的网格、字阶与报告排版吸收进来；整理记录与分享页再用 Warm Editorial 形成品牌差异。Modern Dark 只作为交互与组件参考。</p>
+      <div class="cx-path">
+        <div><span>01</span><b>主界面 / 扫描鉴定</b><p>Studio Graphite：深石墨分层 + 琥珀信号色 + 右侧证据 Inspector，先把“对象—证据—动作—回执”做顺。</p></div>
+        <div><span>02</span><b>诊断报告 / 数据总览</b><p>Swiss Precision：强网格、巨型数字、单一信号色，把结论前置，让报告像一张可验证的诊断单。</p></div>
+        <div><span>03</span><b>整理记录 / 分享页</b><p>Warm Editorial：唱片档案主题适合做浅色分支、周报或可分享的整理册，形成 SonicCheck 独有记忆点。</p></div>
+        <div><span>04</span><b>交互参考</b><p>Modern Dark Product：借用命令面板、快捷键、分段控件与 Inspector 的组织方式，而不是整套照搬视觉。</p></div>
+      </div>
+    </div>
+
+    <footer class="cx-foot">
+      <span>SonicCheck · 四套视觉方向演示 · 未修改任何生产代码</span>
+      <span>演示数据为虚构样本，仅用于视觉方向对比，不代表当前版本已全部实现</span>
+    </footer>
+  </div>
+</section>
+
+</main>
+
+<script>
+(function () {
+  var order = ['graphite', 'swiss', 'editorial', 'modern', 'compare'];
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.lab-tab'));
+  var views = Array.prototype.slice.call(document.querySelectorAll('.view'));
+
+  /* ---------- 共享演示样本：四套皮肤共用同一批数据，便于横向比较 ---------- */
+  var TRACKS = [
+    { id: '001', file: '03 晴天.flac', name: '03 晴天', artist: '周杰伦', album: '叶惠美', year: 2003, dur: '04:29',
+      fmt: 'FLAC 24/44.1', bit: 'FLAC 24bit / 44.1kHz', verdict: 'ok', vlabel: '真无损', conf: 'HIGH', score: 92, cut: 0.92,
+      spec: [34, 46, 58, 70, 66, 82, 74, 92, 86, 78, 72, 64, 58, 52, 44, 50, 56, 48, 42, 46, 38, 30],
+      khz: '22.0 kHz', khzNote: '自然', dr: 'DR 9', drNote: '充足',
+      meta: '专辑 / 封面 / 音轨号', metaS: '完整', head: '真无损 · 可放心保留',
+      note: '“高频自然，没有刀切一样的断崖。它经得起再听一遍。”',
+      ai: '这条无需处理。你的待复核队列里，另有 2 首疑似升频可以合并处理。' },
+    { id: '002', file: '01 夜曲 (Live).flac', name: '01 夜曲 (Live)', artist: '周杰伦', album: '十一月的萧邦', year: 2005, dur: '04:12',
+      fmt: 'FLAC 16/44.1', bit: 'FLAC 16bit / 44.1kHz', verdict: 'bad', vlabel: '假无损', conf: 'HIGH', score: 42, cut: 0.71,
+      spec: [38, 52, 64, 74, 82, 88, 92, 90, 86, 80, 74, 68, 62, 56, 48, 22, 6, 2, 1, 1, 1, 1],
+      khz: '15.8 kHz', khzNote: '截断', dr: 'DR 7', drNote: '尚可',
+      meta: '专辑 / 封面', metaS: '缺音轨号', head: '假无损 · 建议复核来源',
+      note: '“16 kHz 之后像被剪刀裁过，这不是现场录音该有的样子。”',
+      ai: '和「04 七里香」来自同一批转码，建议合并成一个复核批次。' },
+    { id: '003', file: '04 七里香.flac', name: '04 七里香', artist: '周杰伦', album: '七里香', year: 2004, dur: '04:58',
+      fmt: 'FLAC 16/44.1', bit: 'FLAC 16bit / 44.1kHz', verdict: 'bad', vlabel: '假无损', conf: 'MEDIUM', score: 48, cut: 0.81,
+      spec: [38, 56, 72, 84, 88, 82, 76, 70, 64, 58, 52, 48, 44, 40, 36, 32, 24, 8, 2, 1, 1, 1],
+      khz: '17.9 kHz', khzNote: '截断', dr: 'DR 6', drNote: '偏窄',
+      meta: '专辑 / 封面 / 音轨号', metaS: '完整', head: '假无损 · 建议复核来源',
+      note: '“能量在 18 kHz 处突然消失，多半是从有损源转回来的。”',
+      ai: '与「01 夜曲 (Live)」特征一致，可一起回溯来源。' },
+    { id: '004', file: '09 珊瑚海.flac', name: '09 珊瑚海', artist: '周杰伦', album: '十一月的萧邦', year: 2005, dur: '04:17',
+      fmt: 'FLAC 24/48', bit: 'FLAC 24bit / 48kHz', verdict: 'warn', vlabel: '疑似升频', conf: 'MEDIUM', score: 55, cut: 0.9,
+      spec: [32, 50, 64, 78, 72, 86, 70, 60, 52, 46, 40, 36, 32, 28, 24, 20, 16, 12, 8, 4, 2, 1],
+      khz: '20.1 kHz', khzNote: '可疑', dr: 'DR 8', drNote: '尚可',
+      meta: '专辑 / 封面', metaS: '缺音轨号', head: '疑似升频 · 需人工确认',
+      note: '“延伸够长，但 20 kHz 附近的台阶太整齐，像是补出来的。”',
+      ai: '疑似升频，建议先确认原盘是否只有 16bit 版本。' },
+    { id: '005', file: '02 稻香 (Demo).flac', name: '02 稻香 (Demo)', artist: '周杰伦', album: '魔杰座', year: 2008, dur: '03:42',
+      fmt: 'FLAC 16/44.1', bit: 'FLAC 16bit / 44.1kHz', verdict: 'ok', vlabel: '真无损', conf: 'HIGH', score: 88, cut: 0.9,
+      spec: [28, 40, 52, 62, 70, 74, 72, 68, 78, 74, 66, 58, 50, 44, 38, 34, 30, 26, 22, 18, 14, 10],
+      khz: '21.4 kHz', khzNote: '自然', dr: 'DR 8', drNote: '充足',
+      meta: '专辑 / 封面 / 音轨号', metaS: '完整', head: '真无损 · 可放心保留',
+      note: '“Demo 版本底噪略多，但频谱诚实，没有转码痕迹。”',
+      ai: '这条无需处理。' },
+    { id: '006', file: '12 兰亭序.flac', name: '12 兰亭序', artist: '周杰伦', album: '魔杰座', year: 2008, dur: '04:13',
+      fmt: 'FLAC 16/44.1', bit: 'FLAC 16bit / 44.1kHz', verdict: 'ok', vlabel: '真无损', conf: 'HIGH', score: 90, cut: 0.93,
+      spec: [30, 44, 58, 70, 76, 80, 74, 82, 78, 70, 62, 56, 50, 46, 42, 38, 34, 30, 26, 22, 18, 12],
+      khz: '21.8 kHz', khzNote: '自然', dr: 'DR 9', drNote: '充足',
+      meta: '专辑 / 封面 / 音轨号', metaS: '完整', head: '真无损 · 可放心保留',
+      note: '“古筝的泛音一直铺到 21 kHz，细节完整。”',
+      ai: '这条无需处理。' },
+    { id: '007', file: '03 告白气球.flac', name: '03 告白气球', artist: '周杰伦', album: '周杰伦的床边故事', year: 2016, dur: '03:35',
+      fmt: 'FLAC 24/44.1', bit: 'FLAC 24bit / 44.1kHz', verdict: 'warn', vlabel: '疑似升频', conf: 'MEDIUM', score: 61, cut: 0.88,
+      spec: [34, 48, 60, 72, 78, 74, 68, 64, 58, 52, 48, 44, 40, 34, 28, 22, 16, 10, 6, 3, 2, 1],
+      khz: '19.6 kHz', khzNote: '可疑', dr: 'DR 7', drNote: '尚可',
+      meta: '专辑 / 封面', metaS: '缺音轨号', head: '疑似升频 · 需人工确认',
+      note: '“整体干净，唯独高频像被统一抬过一层。”',
+      ai: '和「09 珊瑚海」是同一类问题，可一起提交复核。' },
+    { id: '008', file: 'download_01.m4p', name: 'download_01', artist: '未知艺人', album: '下载目录', year: '—', dur: '03:58',
+      fmt: 'AAC 256k', bit: 'AAC 256kbps / 44.1kHz', verdict: 'bad', vlabel: '有损转码', conf: 'HIGH', score: 36, cut: 0.71,
+      spec: [46, 64, 82, 94, 90, 84, 76, 66, 56, 46, 38, 30, 24, 18, 12, 6, 2, 1, 1, 1, 1, 1],
+      khz: '15.7 kHz', khzNote: '截断', dr: 'DR 5', drNote: '偏窄',
+      meta: '缺失封面与音轨号', metaS: '严重缺失', head: '有损转码 · 不建议保留',
+      note: '“来源不明，压缩痕迹明显，建议直接移出曲库。”',
+      ai: '来源不明且压缩严重，建议移出曲库并留下回执。' }
+  ];
+
+  var PALETTE = {
+    graphite: { ok: '#58D6C2', bad: '#FF7B7B', warn: '#F2B45F' },
+    editorial: { ok: '#3F6652', bad: '#A84824', warn: '#9C7428' },
+    ring: { ok: '#34D399', bad: '#F87171', warn: '#FBBF24' }
+  };
+
+  var sel = 0;
+
+  function $(root, q) { return q === undefined ? document.querySelector(root) : root.querySelector(q); }
+  function $$(root, q) { return Array.prototype.slice.call(q === undefined ? document.querySelectorAll(root) : root.querySelectorAll(q)); }
+
+  function sparkHTML(spec, n) {
+    var out = '';
+    for (var i = 0; i < n; i++) {
+      var idx = Math.round(i * (spec.length - 1) / (n - 1));
+      out += '<i style="--h:' + Math.max(2, spec[idx]) + '%"></i>';
+    }
+    return out;
+  }
+
+  function pts(spec, w, h, padTop) {
+    var out = [], n = spec.length;
+    for (var i = 0; i < n; i++) out.push([i / (n - 1) * w, h - (spec[i] / 100) * (h - padTop)]);
+    return out;
+  }
+
+  function smooth(p) {
+    var d = 'M' + p[0][0].toFixed(1) + ',' + p[0][1].toFixed(1);
+    for (var i = 0; i < p.length - 1; i++) {
+      var p0 = p[i - 1] || p[i], p1 = p[i], p2 = p[i + 1], p3 = p[i + 2] || p[i + 1];
+      d += ' C' + (p1[0] + (p2[0] - p0[0]) / 6).toFixed(1) + ',' + (p1[1] + (p2[1] - p0[1]) / 6).toFixed(1) +
+           ' ' + (p2[0] - (p3[0] - p1[0]) / 6).toFixed(1) + ',' + (p2[1] - (p3[1] - p1[1]) / 6).toFixed(1) +
+           ' ' + p2[0].toFixed(1) + ',' + p2[1].toFixed(1);
+    }
+    return d;
+  }
+
+  function pointAt(p, f) {
+    var x = f * p[p.length - 1][0], i = 0;
+    while (i < p.length - 2 && p[i + 1][0] < x) i++;
+    var a = p[i], b = p[i + 1], t = (x - a[0]) / ((b[0] - a[0]) || 1);
+    return [x, a[1] + (b[1] - a[1]) * t];
+  }
+
+  function paintSolid(svg, color) {
+    if (!svg) return;
+    var stops = svg.querySelectorAll('stop');
+    for (var i = 0; i < stops.length; i++) stops[i].setAttribute('stop-color', color);
+    var line = $(svg, '[data-chart="line"]');
+    if (line) line.setAttribute('stroke', color);
+  }
+
+  /* ---------- 01 Studio Graphite ---------- */
+  function renderGraphite() {
+    var root = $('.view-graphite'); if (!root) return;
+    var t = TRACKS[sel];
+    $(root, '.sg-inspector').setAttribute('data-verdict', t.verdict);
+    $(root, '.sg-insp-top b').textContent = 'SELECTED ' + t.id;
+    $(root, '.sg-insp-title h4').textContent = t.file;
+    $(root, '.sg-insp-title p').textContent = t.artist + ' · ' + t.album + ' · ' + t.year + ' · ' + t.dur;
+    var v = $(root, '.sg-verdict');
+    $(v, 'span').innerHTML = '判定结果 · ' + t.vlabel + '<small>CONFIDENCE ' + t.conf + '</small>';
+    $(v, 'b').innerHTML = t.score + '<small>/100</small>';
+    $(root, '.sg-chart-head b').textContent = t.khz;
+    var svg = $(root, '.sg-chart svg');
+    var p = pts(t.spec, 260, 92, 12), d = smooth(p);
+    $(svg, '[data-chart="area"]').setAttribute('d', d + ' L260,92 L0,92 Z');
+    $(svg, '[data-chart="line"]').setAttribute('d', d);
+    var cutX = t.cut * 260, cp = pointAt(p, t.cut);
+    var cut = $(svg, '[data-chart="cut"]');
+    cut.setAttribute('x1', cutX); cut.setAttribute('x2', cutX);
+    var dot = $(svg, '[data-chart="dot"]');
+    dot.setAttribute('cx', cp[0].toFixed(1)); dot.setAttribute('cy', cp[1].toFixed(1));
+    paintSolid(svg, PALETTE.graphite[t.verdict]);
+    var rows = $$(root, '.sg-ev-row b');
+    rows[0].textContent = t.khzNote + ' · ' + t.khz;
+    rows[1].textContent = t.dr + ' · ' + t.drNote;
+    rows[2].textContent = t.bit;
+    rows[3].textContent = t.meta;
+  }
+
+  /* ---------- 02 Swiss Precision ---------- */
+  function renderSwiss() {
+    var root = $('.view-swiss'); if (!root) return;
+    var t = TRACKS[sel];
+    $(root, '.sp-evidence').setAttribute('data-verdict', t.verdict);
+    var head = $$(root, '.sp-ev-head span');
+    head[1].textContent = '0' + (sel + 1) + ' / 0' + TRACKS.length;
+    $(root, '.sp-ev-track h4').textContent = t.file;
+    $(root, '.sp-ev-track p').innerHTML = t.artist + ' · ' + t.album + ' · ' + t.year + '<br>' + t.bit + ' · ' + t.dur;
+    $(root, '.sp-ev-score').textContent = t.score;
+    var cutIdx = Math.round(t.cut * (t.spec.length - 1)), html = '';
+    for (var i = 0; i < t.spec.length; i++) {
+      html += '<i' + (i === cutIdx ? ' class="hot"' : '') + ' style="--h:' + Math.max(2, t.spec[i]) + '%"></i>';
+    }
+    $(root, '.sp-bars').innerHTML = html;
+    var list = $$(root, '.sp-ev-list b');
+    list[0].textContent = t.khz + ' · ' + t.khzNote;
+    list[1].textContent = t.dr;
+    list[2].textContent = t.bit;
+    list[3].textContent = t.metaS;
+  }
+
+  /* ---------- 03 Warm Editorial ---------- */
+  function renderEditorial() {
+    var root = $('.view-editorial'); if (!root) return;
+    var t = TRACKS[sel];
+    $(root, '.we-notes-col').setAttribute('data-verdict', t.verdict);
+    $(root, '.we-note-title').textContent = t.name;
+    $(root, '.we-note-artist').textContent = t.artist + ' · ' + t.album + ' · ' + t.year;
+    var sc = $(root, '.we-note-score');
+    $(sc, 'strong').textContent = t.score;
+    $(sc, 'span').innerHTML = 'CONFIDENCE<b>' + t.vlabel + ' · ' + (t.verdict === 'ok' ? '已校验' : '待复核') + '</b>';
+    var svg = $(root, '.we-freq svg');
+    var p = pts(t.spec, 240, 54, 8), d = smooth(p);
+    $(svg, '[data-chart="area"]').setAttribute('d', d + ' L240,54 L0,54 Z');
+    $(svg, '[data-chart="line"]').setAttribute('d', d);
+    paintSolid(svg, PALETTE.editorial[t.verdict]);
+    var dd = $$(root, '.we-ev dd');
+    dd[0].textContent = t.khz + ' · ' + t.khzNote;
+    dd[1].textContent = t.dr;
+    dd[2].textContent = t.bit;
+    dd[3].textContent = t.meta;
+    $(root, '.we-quote').textContent = t.note;
+  }
+
+  /* ---------- 04 Modern Dark Product ---------- */
+  function renderModern() {
+    var root = $('.view-modern'); if (!root) return;
+    var t = TRACKS[sel];
+    $(root, '.md-inspector').setAttribute('data-verdict', t.verdict);
+    $(root, '.md-insp-track h4').textContent = t.file;
+    $(root, '.md-insp-track p').textContent = t.artist + ' · ' + t.album + ' · ' + t.year + ' · ' + t.dur;
+    var ring = $(root, '.md-ring');
+    ring.style.background = 'conic-gradient(' + PALETTE.ring[t.verdict] + ' 0 ' + t.score + '%, #252833 ' + t.score + '% 100%)';
+    $(ring, 'b').innerHTML = t.score + '<small>/100</small>';
+    var copy = $(root, '.md-score-copy');
+    $(copy, 'strong').textContent = t.head;
+    $(copy, 'span').textContent = (t.verdict === 'ok'
+      ? '频谱自然延伸至 ' + t.khz + '，未见有损转码截断'
+      : '频谱在 ' + t.khz + ' 处出现' + t.khzNote + '痕迹') + '；动态范围 ' + t.dr + '。';
+    $(root, '.md-spec-head b').textContent = t.khz;
+    var svg = $(root, '.md-spec-card svg');
+    var p = pts(t.spec, 240, 56, 8), d = smooth(p);
+    $(svg, '[data-chart="area"]').setAttribute('d', d + ' L240,56 L0,56 Z');
+    $(svg, '[data-chart="line"]').setAttribute('d', d);
+    var ev = $$(root, '.md-ev b');
+    ev[0].textContent = t.khz;
+    ev[1].textContent = t.dr;
+    ev[2].textContent = t.fmt;
+    var icons = $$(root, '.md-ev .ic use');
+    for (var k = 0; k < icons.length; k++) icons[k].setAttribute('href', t.verdict === 'ok' ? '#i-check' : '#i-alert');
+    $(root, '.md-ai p').innerHTML = '<b>AI 助手：</b>' + t.ai;
+  }
+
+  function markRows() {
+    $$(document, '[data-track]').forEach(function (row) {
+      var on = +row.getAttribute('data-track') === sel;
+      row.classList.toggle('selected', on);
+      row.classList.toggle('sel', on);
+      row.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+  }
+
+  function renderAll() {
+    markRows();
+    renderGraphite();
+    renderSwiss();
+    renderEditorial();
+    renderModern();
+  }
+
+  function setSel(i) {
+    var n = TRACKS.length;
+    sel = ((i % n) + n) % n;
+    renderAll();
+  }
+
+  function fillSparks() {
+    $$(document, '.sg-row[data-track]').forEach(function (row) {
+      var sp = $(row, '.sg-spark');
+      if (sp) sp.innerHTML = sparkHTML(TRACKS[+row.getAttribute('data-track')].spec, 12);
+    });
+    $$(document, '.sp-table tbody tr[data-track]').forEach(function (row) {
+      var sp = $(row, '.sp-spark');
+      if (sp) sp.innerHTML = sparkHTML(TRACKS[+row.getAttribute('data-track')].spec, 12);
+    });
+  }
+
+  function show(name, updateHash) {
+    if (order.indexOf(name) === -1) name = 'graphite';
+    tabs.forEach(function (tab) {
+      var on = tab.getAttribute('data-view') === name;
+      tab.classList.toggle('is-active', on);
+      tab.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    views.forEach(function (view) {
+      view.classList.toggle('is-active', view.getAttribute('data-view') === name);
+    });
+    document.body.setAttribute('data-view', name);
+    if (updateHash && window.location.hash !== '#' + name) {
+      if (window.history && history.replaceState) history.replaceState(null, '', '#' + name);
+      else window.location.hash = name;
+    }
+    window.scrollTo(0, 0);
+  }
+
+  tabs.forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      show(tab.getAttribute('data-view'), true);
+    });
+  });
+
+  document.addEventListener('click', function (e) {
+    var row = e.target && e.target.closest ? e.target.closest('[data-track]') : null;
+    if (!row) return;
+    setSel(+row.getAttribute('data-track'));
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    var tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    var current = document.body.getAttribute('data-view') || 'graphite';
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      var idx = order.indexOf(current);
+      if (idx === -1) idx = 0;
+      show(order[(idx + (e.key === 'ArrowRight' ? 1 : order.length - 1)) % order.length], true);
+      return;
+    }
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && current !== 'compare') {
+      e.preventDefault();
+      setSel(sel + (e.key === 'ArrowDown' ? 1 : -1));
+    }
+  });
+
+  window.addEventListener('hashchange', function () {
+    show(window.location.hash.replace('#', ''), false);
+  });
+
+  fillSparks();
+  renderAll();
+  show(window.location.hash.replace('#', '') || 'graphite', false);
+})();
+</script>
+</body>
+</html>

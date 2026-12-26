@@ -1,0 +1,21 @@
+{
+  "title": "SonicCheck v3.1.0 · Modern Dark 界面改版",
+  "entry": "index.html",
+  "kind": "html",
+  "scene": "report",
+  "theme": "system",
+  "theme_switch": true,
+  "images": "keep",
+  "sections": [
+    { "id": "overview", "title": "一眼看", "anchor": "overview" },
+    { "id": "shots", "title": "新版界面", "anchor": "shots" },
+    { "id": "whats-new", "title": "改了什么", "anchor": "whats-new" },
+    { "id": "verify", "title": "验收数据", "anchor": "verify" },
+    { "id": "known", "title": "已知边界", "anchor": "known" },
+    { "id": "docs", "title": "相关文档", "anchor": "docs" }
+  ],
+  "share": {
+    "title": "SonicCheck v3.1.0 · Modern Dark 界面改版",
+    "desc": "P0–P3 界面改版与三轮交叉审查修复已完成：单壳导航、只读 Inspector、Ctrl+K 命令面板、可撤销 Toast，47 个测试套件全绿。"
+  }
+}

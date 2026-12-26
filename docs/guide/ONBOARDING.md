@@ -2,6 +2,8 @@
 
 > 读者：接手本项目开发的人或 AI。读完这份，你能独立跑起来、知道门禁在哪、
 > 知道改哪里不会踩雷。**不需要通读全部文档**，需要时按 [INDEX.md](../INDEX.md) 查。
+>
+> ⚠️ **分支提示（2026-12-27 核对）**：`docs/INDEX.md`、`docs/project-memory/`（含 `dev/pitfalls.md`、`product/decisions.md`）与仓库根 `AGENTS.md` 只在本地 **`internal` 分支**（被 `.git/info/exclude` 排除，不在任何远端 main 上）；**main 工作区没有这些文件**，本文里指向它们的链接在 main 上打不开——可 `git switch internal` 或 `git show internal:<路径>` 查看（详见 [handoff/INDEX.md 第三节](../handoff/INDEX.md)）。遗留与候选事项见 [tasks/BACKLOG.md](../tasks/BACKLOG.md)。
 
 ## 一、项目是什么
 
@@ -18,7 +20,7 @@
 | 声纹去重 | chromaprint 指纹（落库复用）+ 后台比对 + 分片降内存 |
 | 曲库管理 | 改名、标签改名、**标签写回（mutagen，写前备份可撤销）**、**目录归整**、**m3u8 歌单导出**、去重清除（隔离区可还原）、歌单导入、格式解锁、**新歌哨兵** |
 | AI 辅助 | 灰区音质裁决 / 多模态频谱图裁决 / 文件名规范化 / 整库顾问 / 重复组保留建议 / 自然语言查询（**只建议不执行**，自带 API） |
-| 多曲库 / 便携 | 「曲库驾驶舱」多盘健康卡 + 跨库查歌；便携模式把设置 / AI 配置 / 多曲库注册表放进 `<曲库>/.soniccheck/config/`，随盘走 |
+| 多曲库 / 便携 | 工作台页（v3.1 单壳内，v3.0 起）多盘健康卡 + 跨库查歌 / 跨库查重 / 整理记录（旧「曲库驾驶舱」按钮已隐藏；便携模式开关在工作台健康卡，v3.1.1 起，兼容对话框内仍保留一份）；便携模式把设置 / AI 配置 / 多曲库注册表放进 `<曲库>/.soniccheck/config/`，随盘走 |
 | 合规识别 | DRM 检测（`.m4p` / MP4 `enca`+`sinf`）只鉴定 + 标记 + 合规渠道提示，不解锁 |
 | 导出 | CSV、HTML 证据报告、批次变更报告、m3u8 歌单 |
 
@@ -50,9 +52,9 @@ python dev/audit_slots_dynamic.py
 
 ## 三、门禁与硬纪律（**不可协商**）
 
-来自根 `AGENTS.md`，违反即回退：
+来自根 `AGENTS.md`（仅 `internal` 分支有该文件；以下纪律在 main 上同样生效），违反即回退：
 
-1. **提交前 `python tests/run_all.py` 全绿**（当前 38 个套件）。
+1. **提交前 `python tests/run_all.py` 全绿**（当前 49 个套件；2026-12-27 核对，含 v3.1.1 新增 `tests/test_portable_entry_v311.py`）。
 2. **触碰 `core/analyzer.py` 判定口径**（假无损三规则 / 六维评分公式）必须附
    `dev/compare_new_vs_legacy.py` 全字段比对 **diff=0**。口径冻结，只增不改
    （DEC-001）。改口径还要递增 `core/analyzer.py` 的 `ENGINE_VERSION`
@@ -115,12 +117,17 @@ core/                  42 个模块，Qt-free
 models/result_item.py  ResultItem（分析结果 + 缓存键字段；含 STATUS_DRM）
 threads/               scan_worker.py（QRunnable，命中缓存零 ffmpeg）
                        scan_manager.py（QThreadPool 调度 + 协作式取消）
-widgets/               28 个组件（+ __init__.py）：result_table / result_model（Model/View）、
-                       cockpit_dialog、workbench_window（v3.0 非模态工作台）、health_panel / cross_search_panel /
-                       cross_dup_panel / receipt_panel（v3.0-1 只读面板）、cross_dup_dialog、receipt_center_dialog、
-                       suggestion_review_dialog（v2.4）、tag_write_dialog、organize_dialog、marks_dialog、
-                       settings_dialog、rename_dialog、compare_dialog 等
-tests/                 38 套件（test_*.py，自动发现）
+widgets/               38 个 .py（顶层，含 __init__.py）+ theme/ 5 个 + ui_kit/ 11 个（2026-12-27 核对）：
+                       Modern Dark 主题（theme/：tokens / qss / palette / icons）、ui_kit/（Card / StatCard / Badge /
+                       ScoreBar / Sparkline / EmptyState / Toast / IconButton / SegmentedControl / motion）、
+                       nav_rail（左导航）、action_registry / command_palette / shortcuts_dialog（动作注册表与命令面板）、
+                       result_table / result_model / result_delegate / result_style（结果表与六态展示）、inspector_panel、
+                       left_panel / log_panel / summary_bar / scan_settings_dialog、player_open（双击本地播放）；
+                       v3.0 工作台：workbench_window（单壳嵌入）/ health_panel / cross_search_panel /
+                       cross_dup_panel / receipt_panel；旧对话框：cockpit_dialog、cross_dup_dialog、
+                       receipt_center_dialog、suggestion_review_dialog、tag_write_dialog、organize_dialog、
+                       marks_dialog、settings_dialog、rename_dialog、compare_dialog 等
+tests/                 49 套件（test_*.py，自动发现；2026-12-27 核对，含 v3.1.1 新增 test_portable_entry_v311.py）
 dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现，供口径比对）
 ```
 
@@ -134,12 +141,14 @@ dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现�
         └─ 未命中 → analyze_file → on_file_done → 写回 tracks
 扫描结束 → refresh_marks（文件级标记，O(n)）→ 登记多曲库注册表
 整理 ▾ → 写回标签 / 归整目录 / 导出 m3u8 / 新歌哨兵（立即检查或 5 分钟轮询）
-顶栏「工作台」→ 非模态工作台（健康卡 / 跨库查歌 / 跨库查重 / 整理记录 + 右侧快捷入口，v3.0）
-顶栏「曲库驾驶舱」→ 多盘健康卡 / 跨库查歌 / 便携模式开关（含便携凭据保险箱解锁，v3.0）
-打开「待处理队列」→ 顺带算重复组 → 人工处置 → 决定落库 / 移入隔离区（journal）
+左导航五项（总览 / 搜索 / 重复 / 回执）↔ 单壳页面栈 page_stack（v3.1）：扫描页 + 工作台页
+工作台页（v3.0 WorkbenchWindow 嵌入单壳）→ 多盘健康卡（HealthPanel：打开/登记/移除/刷新）
+   + 跨库查歌 / 跨库查重 / 整理记录 + 右侧快捷入口
+  旧顶栏「曲库驾驶舱」按钮 v3.1 已隐藏（仅 `btn_cockpit` → 兼容的 CockpitDialog）；便携模式开关 v3.1.1 起在工作台健康卡（BL-026 已补，二次确认后调 `apply_portable_mode`），驾驶舱兼容对话框内仍保留一份
+曲库切换器（顶栏）→ 最近曲库 + 选择文件夹（切库/打开）→ 打开「待处理队列」→ 顺带算重复组 → 人工处置 → 决定落库 / 移入隔离区（journal）
 ```
 
-## 五、当前状态（2026-12-24）
+## 五、当前状态（2026-12-27 更新；已发布版本事实截至 2026-12-24）
 
 - **当前版本（已发布）**：**v3.1.0（Modern Dark 改版）**（2026-12-24 GitHub Release id `494872861` 已 Publish，`published_at 2026-12-23T16:20:07Z`，
   资产 `SonicCheck_v3.1.0_win64.zip`，185,892,439 bytes，SHA256 `F725DBE1…5D327D`，asset id `929066694`；tag `v3.1.0` → `c24bdeb`；AtomGit 国内镜像 main/tag 已同步，Release 与同名附件已上架，attach id `479530`）：
@@ -174,19 +183,19 @@ dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现�
   批 5 → [tasks/archive/TASK_批5_v2.2整理闭环.md](../tasks/archive/TASK_批5_v2.2整理闭环.md)；
   批 4 → [tasks/archive/TASK_批4_缺陷清理.md](../tasks/archive/TASK_批4_缺陷清理.md)；
   批 3 → [tasks/archive/TASK_批3_传输闭环.md](../tasks/archive/TASK_批3_传输闭环.md)
-- **下一个动作**：v3.1.0 Modern Dark 改版已于 2026-12-24 发布并完成 AtomGit 国内镜像附件上架（GitHub Release id `494872861`；tag `v3.1.0` → `c24bdeb`）；当前**无在办批次**；下一版本建议 v3.2.0 AI 接入 CLI（`docs/tasks/TASK_AI_CLI接口.md` 规划草案，未入库；待用户拍板）；
+- **在办批次（2026-12-27）**：**v3.1.1 小修复**——BL-026 便携模式入口（工作台健康卡）+ BL-009 主题对比度（`TEXT_MUTED #8A8FA1`、主按钮专用渐变 `BTN_PRIMARY_*`）；代码、测试与文档已落地，门禁 49/49 套件 + 动态巡检 60 入口全绿，**未提交、未发版**（发版需另行批准）；计划与实施记录见 [ROADMAP_v3.1.1-v3.2.0.md](../tasks/ROADMAP_v3.1.1-v3.2.0.md)。下一主线 v3.2.0 AI 接入 CLI（[TASK_AI_CLI接口.md](../tasks/TASK_AI_CLI接口.md) 计划书 + [PRD_v3.2.0_AI接入CLI.md](../tasks/PRD_v3.2.0_AI接入CLI.md) 评审稿；Q4 已拍板立项、按 PRD §0 默认建议）。遗留与候选统一登记在 [BACKLOG.md](../tasks/BACKLOG.md)（发版前对表），v3.1.0 现状设计书见 [UI_SHELL.md](../design/UI_SHELL.md) 与 [VERDICT_STATES.md](../design/VERDICT_STATES.md)；
   国内镜像为 AtomGit（`https://atomgit.com/probe427/SonicCheck`，v3.1.0 已上架；Gitee 弃用不再同步）
 
 ## 六、接手第一天的建议动作
 
-1. 读根 `AGENTS.md`（门禁）与本文件（全局观）；
-2. 读 [design/ARCHITECTURE.md](../design/ARCHITECTURE.md)（分层与数据流）；
+1. 读根 `AGENTS.md`（门禁，**仅 `internal` 分支**）与本文件（全局观）；
+2. 读 [design/ARCHITECTURE.md](../design/ARCHITECTURE.md)（分层与数据流）；再按需读 [design/UI_SHELL.md](../design/UI_SHELL.md)（v3.1 单壳/主题/动作注册表）与 [design/VERDICT_STATES.md](../design/VERDICT_STATES.md)（六态展示 vs 二态筛选/导出口径）；
 3. 跑一遍 `python tests/run_all.py` 与 `python dev/audit_slots_dynamic.py`，
    确认基线全绿（不绿说明环境有问题，先别改代码）；
-4. 读 [project-memory/dev/pitfalls.md](../project-memory/dev/pitfalls.md)
+4. 读 [project-memory/dev/pitfalls.md](../project-memory/dev/pitfalls.md)（**仅 `internal` 分支**）
    ——踩过的坑（P-001~P-028），能省你半天；
 5. 从 [tasks/ROADMAP_v2.1.md](../tasks/ROADMAP_v2.1.md) 查已完成批次与待批准事项，
-   按任务书的「分步实施」与「验收标准」做。
+   按任务书的「分步实施」与「验收标准」做；遗留与候选见 [tasks/BACKLOG.md](../tasks/BACKLOG.md)（发版前对表）。
 
 ## 七、常见坑速查
 
@@ -200,4 +209,4 @@ dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现�
 | CI / 打包环境差异 | P-003、P-004、P-005 |
 | 改动后巡检报参数数量不匹配 | P-020（同名函数被后导入覆盖） |
 
-完整清单见 [project-memory/dev/pitfalls.md](../project-memory/dev/pitfalls.md)。
+完整清单见 [project-memory/dev/pitfalls.md](../project-memory/dev/pitfalls.md)（仅 `internal` 分支）。
