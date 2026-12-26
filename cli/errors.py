@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""CLI 错误码与退出码（协议骨架，Phase 0）。
+"""CLI 错误码与退出码（Phase 0 骨架 + Phase 1 拍板 Q9~Q11）。
 
 - ``error.code`` 稳定：AI 只依据 ``code`` 与 ``details`` 判断，不解析 ``message``；
-- 退出码沿用旧 CLI 的 0 / 2 / 3 / 4 / 5，并按计划书 §6.3 扩展 10–14 / 20 / 21；
-  ``E_INTERRUPTED`` 用 130（PRD B-09 建议值，待评审确认）；
+- 退出码沿用旧 CLI 的 0 / 2 / 3 / 4 / 5，并按计划书 §6.3 扩展 6 / 10–14 / 20 / 21 / 130；
 - 每个错误带 ``retryable``（PRD B-11）：AI 据此决定重试 / 改参 / 停手；
-- ``E_FFMPEG_MISSING`` 的退出码 PRD EX-12 标为「待定」，此处暂按环境类 13。
+- 2026-12-27 拍板（Q9~Q11）：``E_FFMPEG_MISSING``=13、``E_INTERRUPTED``=130、
+  新增 ``E_PARTIAL_FAILED``=6（EX-16 / EX-20 共用）。
 """
 
 from typing import Dict, Tuple
@@ -20,6 +20,7 @@ ERROR_SPECS: Dict[str, Tuple[int, bool, str]] = {
     "E_NO_AUDIO": (3, False, "目录中没有受支持的音频文件"),
     "E_ALL_FAILED": (4, False, "所有文件分析失败"),
     "E_VERIFY_MISMATCH": (5, False, "传输校验不一致"),
+    "E_PARTIAL_FAILED": (6, False, "部分失败：部分条目分析 / 执行失败，明细见 error.details"),
     "E_PLAN_NOT_FOUND": (10, False, "计划不存在"),
     "E_PLAN_EXPIRED": (10, False, "计划已过期"),
     "E_PLAN_CANCELLED": (10, False, "计划已取消"),
@@ -31,7 +32,7 @@ ERROR_SPECS: Dict[str, Tuple[int, bool, str]] = {
     "E_PATH_FORBIDDEN": (13, False, "路径被拒绝（含 .. 逃逸）"),
     "E_PATH_UNREADABLE": (13, False, "路径不可读"),
     "E_PATH_NOT_WRITABLE": (13, False, "路径不可写"),
-    "E_FFMPEG_MISSING": (13, False, "ffmpeg / ffprobe 不可用（退出码待定，暂按环境类 13）"),
+    "E_FFMPEG_MISSING": (13, False, "ffmpeg / ffprobe 不可用（环境类，退出码 13）"),
     "E_LIB_LOCKED": (14, True, "曲库 / 状态库被占用或锁定"),
     "E_INTERNAL": (20, False, "内部错误（未预期异常，诊断见 stderr）"),
     "E_LLM_UNAVAILABLE": (21, True, "可选 LLM 层不可用（不影响只读命令）"),
@@ -44,6 +45,7 @@ EXIT_CODE_MEANINGS: Dict[int, str] = {
     3: "目录中没有音频文件",
     4: "全部分析失败",
     5: "传输校验不一致",
+    6: "部分失败（E_PARTIAL_FAILED：部分文件分析失败 / 写操作中途单条失败）",
     10: "计划不存在 / 已过期 / 已取消",
     11: "写操作缺少 --confirm 或确认不匹配",
     12: "状态冲突（文件已变化 / 计划失效）",

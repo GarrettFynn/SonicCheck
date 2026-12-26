@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""SonicCheck AI CLI（v3.2.0，Phase 0 协议骨架）。
+"""SonicCheck AI CLI（v3.2.0；Phase 0 协议骨架 + Phase 1 只读 scan / query / report）。
 
 约束（PRD §9.1 / 计划书 §9.2）：
 
@@ -11,8 +11,9 @@
 - 失败必须结构化返回（``ok:false`` + ``error.code/message/details/retryable``），
   不允许「退出码 0 但结果为空」。
 
-本包只放协议骨架与 Phase 0 的三个只读命令（capabilities / version / doctor），
-不引入扫描、查询、报告与写操作（分别属于 Phase 1–3）。
+本包含协议骨架与 Phase 1 的只读命令（capabilities / version / doctor /
+scan / query / report）；写操作（plan / apply / undo）属于 Phase 3。
 """
 
-__all__ = ["errors", "protocol", "runtime", "args", "app", "commands"]
+__all__ = ["errors", "protocol", "runtime", "args", "app", "library", "rows",
+           "commands"]

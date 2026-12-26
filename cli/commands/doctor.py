@@ -122,23 +122,9 @@ def _check_ai_config() -> dict:
 
 
 def _validate_root(raw: str):
-    """曲库根校验：拒绝 .. 逃逸，路径类问题一律 13。"""
-    if not raw:
-        return None
-    if ".." in Path(raw).parts:
-        raise CliError("E_PATH_FORBIDDEN", "曲库路径包含 .. 逃逸", {"path": raw})
-    path = Path(raw).expanduser()
-    try:
-        path = path.resolve(strict=False)
-    except OSError:
-        path = Path(os.path.abspath(str(path)))
-    if not path.exists():
-        raise CliError("E_PATH_NOT_FOUND", "曲库路径不存在", {"path": str(path)})
-    if not path.is_dir():
-        raise CliError("E_PATH_NOT_DIR", "曲库路径不是目录", {"path": str(path)})
-    if not os.access(path, os.R_OK):
-        raise CliError("E_PATH_UNREADABLE", "曲库路径不可读", {"path": str(path)})
-    return path
+    """曲库根校验：拒绝 .. 逃逸，路径类问题一律 13（与 Phase 1 命令共用口径）。"""
+    from cli.library import validate_root
+    return validate_root(raw)
 
 
 def _inspect_db(db_path: Path) -> dict:

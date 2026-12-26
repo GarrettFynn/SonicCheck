@@ -95,8 +95,9 @@ def main() -> int:
         proc = run(["capabilities"], tmp, env)
         data = json.loads(proc.stdout.decode("utf-8"))["data"]
         names = [item["name"] for item in data["commands"]]
-        check("冻结包 capabilities 列出三个命令",
-              names == ["capabilities", "version", "doctor"], str(names))
+        check("冻结包 capabilities 列出六个命令",
+              names == ["capabilities", "version", "doctor", "scan", "query",
+                        "report"], str(names))
 
         proc = run(["doctor", "--dir", str(lib)], tmp, env)
         data = json.loads(proc.stdout.decode("utf-8"))["data"]
@@ -112,6 +113,11 @@ def main() -> int:
                        for name in ("ffmpeg", "ffprobe")}))
         check("冻结包 doctor 不创建 .soniccheck",
               not (lib / ".soniccheck").exists())
+        bundled = sorted(p.name for p in (ROOT / "dist" / "SonicCheckCLI").rglob(
+            "ffmpeg.exe")) + sorted(p.name for p in
+            (ROOT / "dist" / "SonicCheckCLI").rglob("ffprobe.exe"))
+        check("Q8：冻结 CLI 包不带 ffmpeg / ffprobe（改找同包 GUI 的）",
+              not bundled, str(bundled[:4]))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

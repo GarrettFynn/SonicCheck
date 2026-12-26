@@ -184,21 +184,40 @@ def t_capabilities_content(env):
     data = parse_envelope(proc.stdout)["data"]
 
     names = [item["name"] for item in data["commands"]]
-    check("列出三个已实现命令",
-          names == ["capabilities", "version", "doctor"], str(names))
+    check("列出六个已实现命令",
+          names == ["capabilities", "version", "doctor", "scan", "query",
+                    "report"], str(names))
     check("每个命令声明 params/output_schema/read_only/writes/exit_codes",
           all({"params", "output_schema", "read_only", "writes", "exit_codes"}
               <= set(item) for item in data["commands"]))
     doctor = next(item for item in data["commands"] if item["name"] == "doctor")
     check("doctor 声明 --dir 参数",
           any(param["name"] == "--dir" for param in doctor["params"]))
-    check("三个命令均为只读",
+    check("六个命令均为只读（不改业务文件）；仅 scan 写状态库缓存",
           all(item["read_only"] and not item["writes"]
-              for item in data["commands"]))
+              for item in data["commands"])
+          and [item["name"] for item in data["commands"]
+               if item.get("writes_state_db")] == ["scan"])
+    by_name = {item["name"]: item for item in data["commands"]}
+    check("scan/query/report 属 phase 1 且带输出 schema",
+          all(by_name[name]["phase"] == 1
+              and by_name[name]["output_schema"] == f"cli.{name}/1.0"
+              for name in ("scan", "query", "report")))
+    scan = by_name["scan"]
+    threads = next(p for p in scan["params"] if p["name"] == "--threads")
+    seconds = next(p for p in scan["params"] if p["name"] == "--seconds")
+    check("scan 声明 dir 位置参数与 --threads 1..16 / --seconds 5..120",
+          any(p["name"] == "dir" and p.get("positional") for p in scan["params"])
+          and (threads["min"], threads["max"]) == (1, 16)
+          and (seconds["min"], seconds["max"]) == (5, 120))
+    check("scan 退出码含 0/2/3/4/6/13/20/130",
+          {0, 2, 3, 4, 6, 13, 20, 130} <= set(scan["exit_codes"]),
+          str(scan["exit_codes"]))
 
     planned = {item["name"]: item for item in data["planned"]}
-    check("planned 含 scan/apply/undo 且带 phase",
-          {"scan", "apply", "undo"} <= set(planned)
+    check("planned 含 duplicates/apply/undo 且带 phase（Phase 1 命令已移出）",
+          {"duplicates", "apply", "undo"} <= set(planned)
+          and not ({"scan", "query", "report"} & set(planned))
           and all(item.get("phase") for item in planned.values()),
           str(sorted(planned)))
     check("写操作本期为空、仅计划 rename/organize",
@@ -209,13 +228,13 @@ def t_capabilities_content(env):
           and data["safety"]["no_telemetry"] and data["safety"]["undoable"])
 
     exit_codes = {item["code"] for item in data["exit_codes"]}
-    check("退出码表含 0/2/3/4/5/10/11/12/13/14/20/21/130",
-          {0, 2, 3, 4, 5, 10, 11, 12, 13, 14, 20, 21, 130} <= exit_codes,
+    check("退出码表含 0/2/3/4/5/6/10/11/12/13/14/20/21/130",
+          {0, 2, 3, 4, 5, 6, 10, 11, 12, 13, 14, 20, 21, 130} <= exit_codes,
           str(sorted(exit_codes)))
     errors = {item["code"]: item for item in data["error_codes"]}
-    check("错误码表含 E_BAD_ARGS/E_NOT_IMPLEMENTED/E_PATH_*/E_INTERNAL",
+    check("错误码表含 E_BAD_ARGS/E_NOT_IMPLEMENTED/E_PATH_*/E_INTERNAL/E_PARTIAL_FAILED",
           {"E_BAD_ARGS", "E_NOT_IMPLEMENTED", "E_PATH_NOT_FOUND",
-           "E_PATH_FORBIDDEN", "E_INTERNAL"} <= set(errors))
+           "E_PATH_FORBIDDEN", "E_INTERNAL", "E_PARTIAL_FAILED"} <= set(errors))
     check("每个错误码带 exit_code 与 retryable",
           all(isinstance(item["exit_code"], int)
               and isinstance(item["retryable"], bool)
@@ -224,6 +243,12 @@ def t_capabilities_content(env):
           errors["E_BAD_ARGS"]["exit_code"] == 2
           and errors["E_PATH_NOT_FOUND"]["exit_code"] == 13
           and errors["E_INTERNAL"]["exit_code"] == 20)
+    check("Q9~Q11：E_PARTIAL_FAILED=6 / E_FFMPEG_MISSING=13 / E_INTERRUPTED=130",
+          errors["E_PARTIAL_FAILED"]["exit_code"] == 6
+          and errors["E_FFMPEG_MISSING"]["exit_code"] == 13
+          and errors["E_INTERRUPTED"]["exit_code"] == 130,
+          str({k: errors[k]["exit_code"] for k in
+               ("E_PARTIAL_FAILED", "E_FFMPEG_MISSING", "E_INTERRUPTED")}))
 
     global_params = {item["name"] for item in data["global_params"]}
     check("全局参数表含 --format/--pretty/--out/--log-file/--quiet/--version",
@@ -243,7 +268,7 @@ def t_error_paths(env, tmp):
     cases = [
         ([], 2, "E_BAD_ARGS", "缺少子命令"),
         (["bogus"], 2, "E_BAD_ARGS", "未知子命令"),
-        (["scan", str(tmp)], 2, "E_NOT_IMPLEMENTED", "计划中命令"),
+        (["duplicates", str(tmp)], 2, "E_NOT_IMPLEMENTED", "计划中命令"),
         (["apply", "--confirm", "x"], 2, "E_NOT_IMPLEMENTED", "计划中写命令"),
         (["--format", "jsonl", "capabilities"], 2, "E_BAD_ARGS", "jsonl 拒绝"),
         (["--bogus", "capabilities"], 2, "E_BAD_ARGS", "未知全局选项"),
@@ -268,7 +293,7 @@ def t_error_paths(env, tmp):
         check(f"{label} → ok:false + {err_code} + data:null",
               envelope["ok"] is False and error.get("code") == err_code
               and envelope["data"] is None
-              and envelope["command"] in ("cli", "doctor"),
+              and envelope["command"] in ("cli", "doctor", "capabilities"),
               f"got={error.get('code')} command={envelope.get('command')}")
         check(f"{label} → retryable 是布尔、details 是对象",
               isinstance(error.get("retryable"), bool)
@@ -277,16 +302,17 @@ def t_error_paths(env, tmp):
         check(f"{label} → stdout 无日志行污染",
               LOG_LINE.search(proc.stdout) is None)
 
-    proc = run_cli(["scan", str(tmp)], env=env)
+    proc = run_cli(["duplicates", str(tmp)], env=env)
     details = parse_envelope(proc.stdout)["error"]["details"]
     check("E_NOT_IMPLEMENTED 带 phase 与 available",
-          details.get("phase") == "1" and "capabilities" in details.get("available", ""),
+          details.get("phase") == "2" and "capabilities" in details.get("available", ""),
           str(details))
     proc = run_cli(["bogus"], env=env)
     details = parse_envelope(proc.stdout)["error"]["details"]
     check("未知子命令带 available 与 planned",
           "capabilities" in details.get("available", [])
-          and "scan" in details.get("planned", []), str(details))
+          and "scan" in details.get("available", [])
+          and "duplicates" in details.get("planned", []), str(details))
 
 
 # ---------------------------------------------------------------- §6 通道隔离

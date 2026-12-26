@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""命令注册与调度（协议骨架，Phase 0）。
+"""命令注册与调度（协议骨架 Phase 0 → Phase 1 只读命令）。
 
 保证：
 
-- stdout 只有机器可读结果（单个 JSON 对象）；命令执行期间把 ``sys.stdout``
-  指向 stderr，杜绝第三方 print / 库日志污染 stdout；
+- stdout 只有机器可读结果：普通命令是单个 JSON envelope；``scan --format jsonl``
+  是 JSONL 事件流（started → progress… → 末行 result | error）；
+- 命令执行期间把 ``sys.stdout`` 指向 stderr，杜绝第三方 print / 库日志污染 stdout；
 - 所有失败都走 envelope（``ok:false`` + ``error.code/message/details/retryable``），
   未预期异常兜底为 ``E_INTERNAL``（退出码 20，traceback 只落 stderr）；
 - 退出码由 ``cli.errors.ERROR_SPECS`` 决定，成功恒为 0；
 - 已规划未实现的命令返回 ``E_NOT_IMPLEMENTED``（退出码 2），
-  并在 ``capabilities.planned`` 里单列，不静默假装成功。
+  并在 ``capabilities.planned`` 里单列，不静默假装成功；
+- ``--format`` 按命令白名单校验（``cli.args.FORMAT_CHOICES``）；``--out``
+  一律原子写（临时文件 + rename）。
 """
 
 import sys
@@ -21,15 +24,21 @@ from typing import Callable, Dict, Optional
 from cli import args as cli_args
 from cli.commands import capabilities as cmd_capabilities
 from cli.commands import doctor as cmd_doctor
+from cli.commands import query as cmd_query
+from cli.commands import report as cmd_report
+from cli.commands import scan as cmd_scan
 from cli.errors import EXIT_OK, CliError
-from cli.protocol import (build_envelope, dumps, render_text, write_out_file,
-                          write_stdout)
+from cli.protocol import (build_envelope, dumps, jsonl_line, render_text,
+                          write_out_file, write_stdout)
 from cli.runtime import Runtime, configure_logging
 
 COMMANDS: Dict[str, Callable[["Context", Optional[object]], object]] = {
     "capabilities": cmd_capabilities.run_capabilities,
     "version": cmd_capabilities.run_version,
     "doctor": cmd_doctor.run_doctor,
+    "scan": cmd_scan.run_scan,
+    "query": cmd_query.run_query,
+    "report": cmd_report.run_report,
 }
 
 
@@ -41,10 +50,20 @@ class Context:
     log: object
     globals: object
     warnings: list = field(default_factory=list)
+    #: JSONL 事件接收器（仅 scan --format jsonl 时设置；其他情况为 None）
+    event_sink: Optional[Callable[[dict], None]] = None
+    #: 命令自己写了 --out（report 的报告正文）时置 True，_emit 不再覆盖该文件
+    handled_out: bool = False
+    out_info: Optional[dict] = None
 
     def warn(self, message: str) -> None:
         self.warnings.append(message)
         self.log.warning(message)
+
+    def emit_event(self, event: dict) -> None:
+        """输出一条 JSONL 事件（非 jsonl 模式下静默丢弃）。"""
+        if self.event_sink is not None:
+            self.event_sink(event)
 
 
 def main(argv=None, *, commands=None) -> int:
@@ -79,13 +98,12 @@ def _run(argv, out_stream, commands) -> int:
             return _emit(build_envelope("help", data, meta=rt.meta()),
                          globals_ns, out_stream)
 
-        if globals_ns.format == "jsonl":
-            raise CliError(
-                "E_BAD_ARGS",
-                "--format jsonl 仅用于 scan 事件流（Phase 1）；本期命令为非流式",
-                {"format": "jsonl", "supported": ["json", "text"]})
-
         if not command_token:
+            if globals_ns.format not in ("json", "text"):
+                raise CliError(
+                    "E_BAD_ARGS",
+                    f"--format {globals_ns.format} 需要具体子命令（scan / report）",
+                    {"format": globals_ns.format, "supported": ["json", "text"]})
             if globals_ns.version:
                 command = "version"
                 data = commands["version"](ctx, None)
@@ -98,12 +116,45 @@ def _run(argv, out_stream, commands) -> int:
 
         if command_token in commands:
             command = command_token
+            # 先解析命令参数（命令之后显式给出的全局选项会覆盖命令之前的值），
+            # 再按命令校验 --format / --out 组合
+            ns = cli_args.parse_command(command, rest, globals_ns)
+            fmt = getattr(ns, "format", "json")
+            allowed = cli_args.FORMAT_CHOICES.get(command, ("json", "text"))
+            if fmt not in allowed:
+                raise CliError(
+                    "E_BAD_ARGS",
+                    f"命令 {command} 不支持 --format {fmt}",
+                    {"format": fmt, "command": command,
+                     "supported": list(allowed)})
+            if fmt == "jsonl" and (getattr(ns, "out", "") or ""):
+                raise CliError(
+                    "E_BAD_ARGS",
+                    "--format jsonl 不支持 --out（请用管道 / 重定向收集事件流；"
+                    "或用 --format json --out 写单个结果文件）",
+                    {"format": "jsonl", "param": "--out"})
             log.info("command=%s", command)
-            ns = cli_args.parse_command(command, rest)
+            if fmt == "jsonl":
+                # scan 事件流：每条事件一行紧凑 JSON，最后一行必须是 result | error
+                ctx.event_sink = lambda event: write_stdout(  # noqa: E731
+                    out_stream, jsonl_line(event) + "\n")
             data = commands[command](ctx, ns)
+            if ctx.event_sink is not None:
+                ctx.event_sink({"event": "result", "ok": True,
+                                "command": command, "data": data,
+                                "warnings": list(ctx.warnings),
+                                "meta": rt.meta()})
+                return EXIT_OK
             return _emit(build_envelope(command, data, meta=rt.meta(),
                                         warnings=ctx.warnings),
-                         globals_ns, out_stream)
+                         globals_ns, out_stream, ctx=ctx)
+
+        if globals_ns.format not in ("json", "text"):
+            raise CliError(
+                "E_BAD_ARGS",
+                f"--format {globals_ns.format} 仅支持 scan / report",
+                {"format": globals_ns.format, "command": command_token,
+                 "supported": ["json", "text"]})
 
         if command_token in cli_args.PLANNED:
             info = cli_args.PLANNED[command_token]
@@ -135,12 +186,15 @@ def _run(argv, out_stream, commands) -> int:
                      command, ctx, globals_ns, out_stream, rt)
 
 
-def _emit(envelope: dict, globals_ns, out_stream) -> int:
+def _emit(envelope: dict, globals_ns, out_stream, ctx=None) -> int:
     pretty = bool(getattr(globals_ns, "pretty", False))
     out_path = getattr(globals_ns, "out", "") or ""
     text = dumps(envelope, pretty=pretty)
-    if out_path:
+    if out_path and not (ctx is not None and ctx.handled_out):
         envelope["meta"]["out"] = write_out_file(out_path, text + "\n")
+        text = dumps(envelope, pretty=pretty)
+    elif ctx is not None and ctx.handled_out and ctx.out_info:
+        envelope["meta"]["out"] = ctx.out_info
         text = dumps(envelope, pretty=pretty)
     if getattr(globals_ns, "format", "json") == "text":
         write_stdout(out_stream, render_text(envelope) + "\n")
@@ -151,11 +205,28 @@ def _emit(envelope: dict, globals_ns, out_stream) -> int:
 
 def _fail(err: CliError, command: str, ctx, globals_ns, out_stream,
           rt: Runtime) -> int:
+    # scan --format jsonl：失败也要以 JSONL 事件收尾（末行 event=error）
+    if ctx is not None and ctx.event_sink is not None and command == "scan":
+        payload = {"event": "error", "ok": False, "command": command,
+                   "error": err.to_dict(),
+                   "warnings": list(ctx.warnings if ctx else []),
+                   "meta": rt.meta()}
+        try:
+            ctx.event_sink(payload)
+        except BrokenPipeError:
+            pass
+        return err.exit_code
     envelope = build_envelope(command, None, ok=False, error=err.to_dict(),
                               warnings=(ctx.warnings if ctx else []),
                               meta=rt.meta())
+    # 失败时只写 stdout：不写 --out 文件（既不把 error envelope 覆盖进用户的
+    # report.md 等目标文件，也避免 --out 本身不可写时二次抛错吞掉原始错误）。
     try:
-        _emit(envelope, globals_ns, out_stream)
+        if getattr(globals_ns, "format", "json") == "text":
+            write_stdout(out_stream, render_text(envelope) + "\n")
+        else:
+            pretty = bool(getattr(globals_ns, "pretty", False))
+            write_stdout(out_stream, dumps(envelope, pretty=pretty) + "\n")
     except BrokenPipeError:
         pass
     return err.exit_code

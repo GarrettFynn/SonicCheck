@@ -19,6 +19,8 @@ envelope 顶层字段（计划书 §6.1，PRD §5.1）::
 
 import hashlib
 import json
+import os
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -71,6 +73,11 @@ def write_stdout(stream, text: str) -> None:
         stream.flush()
 
 
+def jsonl_line(event: dict) -> str:
+    """JSONL 事件流的一行（单行、无缩进、UTF-8 中文不转义）。"""
+    return json.dumps(event, ensure_ascii=False, separators=(",", ":"))
+
+
 def render_text(envelope: dict) -> str:
     """``--format text`` 的人类可读渲染（显式例外：stdout 允许非 JSON）。"""
     lines = [f"[{envelope.get('command')}] "
@@ -81,7 +88,10 @@ def render_text(envelope: dict) -> str:
     data = envelope.get("data")
     if isinstance(data, dict):
         for key, value in data.items():
-            lines.append(f"  {key}: {value}")
+            if isinstance(value, list) and value and isinstance(value[0], dict):
+                lines.append(f"  {key}: {len(value)} 条（--format json 查看明细）")
+            else:
+                lines.append(f"  {key}: {value}")
     elif data is not None:
         lines.append(f"  data: {data}")
     for warn in envelope.get("warnings") or []:
@@ -89,18 +99,40 @@ def render_text(envelope: dict) -> str:
     return "\n".join(lines)
 
 
-def write_out_file(path: str, text: str) -> dict:
-    """把完整 envelope 写入 ``--out``，返回 ``meta.out``（绝对路径 / 字节数 / sha256）。"""
+def write_text_atomic(path, text: str, *, what: str = "--out") -> dict:
+    """原子写文件（同目录临时文件 + ``os.replace``），返回 meta.out 三元组。
+
+    EX-15 要求 ``--out`` 原子写：中途失败（Ctrl+C / 磁盘满）不会留下半截文件。
+    任何 OSError 一律转成 ``E_PATH_NOT_WRITABLE``（退出码 13）。
+    """
     target = Path(path)
     payload = text.encode("utf-8")
+    tmp = target.with_name(
+        f".{target.name}.tmp-{os.getpid()}-{threading.get_ident()}")
     try:
-        with open(target, "wb") as fh:
+        with open(tmp, "wb") as fh:
             fh.write(payload)
+            fh.flush()
+            try:
+                os.fsync(fh.fileno())
+            except OSError:
+                pass
+        os.replace(str(tmp), str(target))
     except OSError as exc:
-        raise CliError("E_PATH_NOT_WRITABLE", f"无法写入 --out：{path}",
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
+        raise CliError("E_PATH_NOT_WRITABLE", f"无法写入 {what}：{path}",
                        {"path": str(target), "os_error": str(exc)})
     return {
         "path": str(target.resolve()),
         "size": len(payload),
         "sha256": hashlib.sha256(payload).hexdigest(),
     }
+
+
+def write_out_file(path: str, text: str) -> dict:
+    """把完整 envelope 写入 ``--out``，返回 ``meta.out``（绝对路径 / 字节数 / sha256）。"""
+    return write_text_atomic(path, text, what="--out")

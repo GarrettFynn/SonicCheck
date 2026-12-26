@@ -27,17 +27,30 @@ def run_version(ctx, ns=None) -> dict:
     }
 
 
-def _command_entry(name: str, *, output_schema: str, exit_codes: list) -> dict:
+def _command_entry(name: str) -> dict:
     return {
         "name": name,
         "summary": cli_args.COMMAND_BRIEFS[name],
-        "phase": 0,
+        "phase": cli_args.COMMAND_PHASES[name],
         "read_only": True,
         "writes": False,
+        # scan 只刷新状态库分析缓存（与 GUI 同源），不改音频 / 标签 / 目录结构
+        "writes_state_db": name == "scan",
         "params": cli_args.COMMAND_PARAMS.get(name, []),
-        "output_schema": output_schema,
-        "exit_codes": exit_codes,
+        "output_schema": cli_args.COMMAND_OUTPUT_SCHEMAS[name],
+        "exit_codes": list(COMMAND_EXIT_CODES[name]),
     }
+
+
+#: 各命令可能返回的退出码（成功 0 + 该命令可能触发的错误码对应值）
+COMMAND_EXIT_CODES = {
+    "capabilities": [0, 2],
+    "version": [0, 2],
+    "doctor": [0, 2, 13],
+    "scan": [0, 2, 3, 4, 6, 13, 20, 130],
+    "query": [0, 2, 13, 20],
+    "report": [0, 2, 13, 20],
+}
 
 
 def run_capabilities(ctx, ns=None) -> dict:
@@ -62,17 +75,16 @@ def run_capabilities(ctx, ns=None) -> dict:
             "time": "ISO 8601 带时区",
             "paths": "一律绝对路径",
             "judge_by": "AI 只依据 error.code 与 details 判断，不解析 message",
-            "jsonl": "仅 scan（Phase 1）支持事件流；本期命令为非流式",
+            "jsonl": "scan 支持 --format jsonl 事件流（started / progress… → "
+                     "末行 result 或 error）；其他命令仅 json / text；"
+                     "report 另支持 md / html（必须配合 --out）",
+            "state_db": "scan 复用并刷新 <dir>/.soniccheck 分析缓存（与 GUI 同源）；"
+                        "query / report 只读打开（不建文件）；均不改音频 / 标签 / 目录结构",
+            "exit_codes": "0 成功 / 2 参数 / 3 无音频 / 4 全部失败 / 6 部分失败 / "
+                          "13 路径或 ffmpeg / 20 内部 / 130 中断",
         },
         "global_params": cli_args.GLOBAL_OPTIONS,
-        "commands": [
-            _command_entry("capabilities", output_schema="cli.capabilities/1.0",
-                           exit_codes=[0, 2]),
-            _command_entry("version", output_schema="cli.version/1.0",
-                           exit_codes=[0, 2]),
-            _command_entry("doctor", output_schema="cli.doctor/1.0",
-                           exit_codes=[0, 2, 13]),
-        ],
+        "commands": [_command_entry(name) for name in cli_args.IMPLEMENTED],
         "planned": [dict(item) for item in cli_args.PLANNED.values()],
         "write_operations": {
             "available": [],
