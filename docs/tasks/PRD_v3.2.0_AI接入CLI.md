@@ -1,6 +1,6 @@
 # SonicCheck v3.2.0 AI 接入 CLI 产品需求文档（PRD）
 
-> 状态：评审稿 v1.0（2026-12-27）｜建议版本：v3.2.0 独立里程碑
+> 状态：评审稿 v1.2（2026-12-27）｜建议版本：v3.2.0 独立里程碑
 > 上游计划书：
 >
 > [TASK_AI_CLI 接口.md](TASK_AI_CLI接口.md)
@@ -99,7 +99,7 @@
 
 | 编号     | 依赖                        | 现状（代码 / 文档核对）                                                                                                                                                        | 用到哪一步                                        | 解锁条件                                                                                           |
 | ------ | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| DEP-01 | **六态 Qt-free 单一实现**       | `verdict_for` 在 `widgets/result_style.py`，`kind_of / StatusKind` 在 `widgets/result_model.py`；两文件均 import PyQt6 / 依赖 `widgets.theme`（`theme/palette.py` import PyQt6） | Phase 1 `scan / query / report` 的六态字段与「同源」验收 | 把六态分类抽到 `core/` 层单一实现，GUI `verdict_for` 改为薄封装；现有六态断言（`tests/test_theme_review_fixes.py` 等）保持通过 |
+| DEP-01 | **六态 Qt-free 单一实现**       | **已落地（2026-12-27，BL-001）**：单一实现在 `core/verdicts.py`（Qt-free，只 import `enum` + `models.result_item` 状态常量），含机器键 `verdict_key / verdict_counts`；`widgets/result_model.py`、`widgets/result_style.py` 改为再导出，GUI 导入路径与文案不变。原现状：`verdict_for` 在 `widgets/result_style.py`，`kind_of / StatusKind` 在 `widgets/result_model.py`；两文件均 import PyQt6 / 依赖 `widgets.theme`（`theme/palette.py` import PyQt6） | Phase 1 `scan / query / report` 的六态字段与「同源」验收 | 把六态分类抽到 `core/` 层单一实现，GUI `verdict_for` 改为薄封装；现有六态断言（`tests/test_theme_review_fixes.py` 等）保持通过 |
 | DEP-02 | **Qt-free 写操作服务层**        | `core/` 已有 `renamer / tag_writer / organizer / journal / receipts` 等底层；但写操作编排、安全模式分支与预览确认主要在 `app_controllers.py`（FileOpsController）                                 | Phase 3 `plan / apply / undo`                | 先核对哪些编排可直接调用、哪些要抽服务；GUI 与 CLI 共用同一服务，不复制写逻辑                                                    |
 | DEP-03 | **曲库写锁（新实现）**             | 代码核对：无库级锁 / 单实例锁；`core/library_db.py` 仅 `sqlite3.connect(timeout=30)` + WAL                                                                                          | Phase 3 `apply / undo` 并发保护、退出码 14           | Phase 3 新增锁文件实现 + 并发测试（AC-P3-6）                                                                |
 | DEP-04 | **无 Qt 读取安全模式 / 便携设置**    | `main_window._initial_settings`：便携读 `<曲库>/.soniccheck/config/settings.ini`（QSettings IniFormat），非便携 `QSettings()`（注册表）；键为 `settings/safe`                            | Phase 3 安全模式遵循                               | 给出无 Qt 读取方式（INI /winreg），或加 `--safe-mode` 显式覆盖并在输出中声明；先实测注册表读取                                 |
@@ -444,3 +444,4 @@ python dev/audit_slots_dynamic.py  # 若改动 GUI 接线 / 六态封装必跑
 | ---------- | ---- | ----------------------------------------------------------------------------------------------------------- |
 | 2026-12-27 | v1.0 | 首版评审稿：基于 `docs/tasks/TASK_AI_CLI接口.md` 规划草案迭代，补未明确边界、依赖、用户故事、核心流程、异常状态、指标与可执行验收；并核对代码补了三处阻塞依赖（DEP-01/03/04） |
 | 2026-12-27 | v1.1 | 拍板回写：EX-12 退出码定 13、EX-15 定 130、EX-16 定 6（`E_PARTIAL_FAILED`，fail 列表放 `error.details`）；新增 EX-20（`scan` 部分失败，同用 6）与 B-16（CLI 不带 ffmpeg，定位同包 GUI 的 ffmpeg 或 PATH）；§7.1 退出码枚举补 6 / 130；修正门禁基线 48 → 51 |
+| 2026-12-27 | v1.2 | DEP-01 现状更新为已落地（BL-001）：六态单一实现 + 机器键在 `core/verdicts.py`，`widgets/result_model.py` / `widgets/result_style.py` 改再导出；Phase 1 的六态字段与「同源」验收改用 `verdict_key / verdict_counts`（口径见 `docs/design/VERDICT_STATES.md` §6）；门禁基线 51 → 52 |

@@ -111,9 +111,9 @@ Phase 0 的目标就是把这件事证伪，同时把「输出通道、envelope�
 | DEP-05 | 冻结 console 程序 stdout 实测 | **已验证（AC-P0-4 通过）** |
 | DEP-06 | 门禁基线 | 满足（51 套件全绿） |
 | DEP-07 | scanner 已排除 `.soniccheck` | 满足（Phase 1 验收时顺带断言） |
-| DEP-01 | 六态 Qt-free 单一实现（BL-001） | 未做——**Phase 1 的前置** |
+| DEP-01 | 六态 Qt-free 单一实现（BL-001） | **已完成（2026-12-27）**：`core/verdicts.py` + `tests/test_verdicts_core.py`（63 项），门禁 52/52 |
 | DEP-02 / 03 / 04 | 写操作服务层 / 曲库写锁 / 无 Qt 安全模式 | 未做（Phase 3） |
 
 ## 下一批
 
-**BL-001 / DEP-01：六态口径抽到 `core/` 的 Qt-free 单一实现**（与 BL-008 合并设计、实施分开）→ 完成后进入 Phase 1（`scan` / `query` / `report`）。详见 [ROADMAP_v3.1.1-v3.2.0.md](ROADMAP_v3.1.1-v3.2.0.md) §0.1 第 3 步与 §2.4。Phase 1 开工时一并落地 Q8~Q11（ffmpeg 兄弟目录候选、`E_PARTIAL_FAILED` / 退出码 6）。
+**Phase 1：只读 `scan` / `query` / `report`**（BL-001 / DEP-01 已于 2026-12-27 完成：六态单一实现在 `core/verdicts.py`，见 `docs/design/VERDICT_STATES.md`）。详见 [ROADMAP_v3.1.1-v3.2.0.md](ROADMAP_v3.1.1-v3.2.0.md) §0.1 第 4 步与 §2.4。Phase 1 开工时一并落地 Q8~Q11（ffmpeg 兄弟目录候选、`E_PARTIAL_FAILED` / 退出码 6）。

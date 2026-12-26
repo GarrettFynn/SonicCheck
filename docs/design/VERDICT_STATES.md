@@ -1,8 +1,8 @@
-# 判定状态口径设计（六态 / 二态，v3.1.0 现状）
+# 判定状态口径设计（六态 / 二态，v3.1.0 口径 + BL-001 as-built）
 
 > 一句话：SonicCheck 里「判定」有三层口径——引擎的 `is_fake` 二态、模型的 `StatusKind` 七值、展示的 `verdict_for` 六态（外加过渡态）。这篇文章讲清每层是什么、谁在用、哪里还是二态，改动前先看这里。
 >
-> 来源基线：`core/analyzer.py`、`models/result_item.py`、`widgets/result_model.py`、`widgets/result_style.py`、`app_controllers.py`、`main_window.py`、`core/csv_exporter.py`、`core/html_report.py`、`core/query_filters.py`、`core/marks.py`（v3.1.0，`ENGINE_VERSION=1`）。判定算法本身（三规则、六维评分）见 `core/analyzer.py` 与 `docs/design/ARCHITECTURE.md`，本文不重复推导。
+> 来源基线：`core/verdicts.py`（v3.2.0 BL-001 / DEP-01 落地的 Qt-free 单一实现）、`core/analyzer.py`、`models/result_item.py`、`widgets/result_model.py`、`widgets/result_style.py`、`app_controllers.py`、`main_window.py`、`core/csv_exporter.py`、`core/html_report.py`、`core/query_filters.py`、`core/marks.py`（判定口径 v3.1.0，`ENGINE_VERSION=1`）。判定算法本身（三规则、六维评分）见 `core/analyzer.py` 与 `docs/design/ARCHITECTURE.md`，本文不重复推导。
 
 ## 目标与非目标
 
@@ -15,7 +15,7 @@
 **非目标**
 
 - 不重写、不解释假无损三规则与六维评分公式（`core/analyzer.py` 为冻结区，`ENGINE_VERSION=1`，改口径须递增引擎版本并跑全字段比对，见 DEC-001）。
-- 不描述 v3.2.0 AI CLI 的迁移方案（见 `docs/tasks/PRD_v3.2.0_AI接入CLI.md` 的 DEP-01 与 §8）；这里只记「现状没有 Qt-free 实现」这一事实。
+- 不描述 v3.2.0 AI CLI 的迁移方案（见 `docs/tasks/PRD_v3.2.0_AI接入CLI.md` 的 DEP-01 与 §8）；这里只记 as-built：Qt-free 单一实现已落在 `core/verdicts.py`（BL-001 / DEP-01，2026-12-27），`widgets/` 改为再导出。
 - 不把「标记（marks）」当判定：标记是另一套独立数据（`docs/design/MARKS.md`），见 §边界与失败模式。
 
 ## 数据结构 / 接口
@@ -45,9 +45,10 @@
 
 > 注意：24bit 且 DR<4 的歌**同时**满足假无损第 3 条和 upscale_hint；因为 `is_fake=True`，它最终显示为「假无损」，不会显示「疑似升频」。`疑似升频` 只出现在 `is_fake=False` 的行上（见 §决策表）。
 
-### 2. 模型层：`StatusKind`（`widgets/result_model.py`）
+### 2. 模型层：`StatusKind` / `kind_of`（`core/verdicts.py`，Qt-free）
 
 ```python
+# core/verdicts.py（BL-001 / DEP-01）：只 import enum + models.result_item 的状态常量
 class StatusKind(Enum):
     TRUE = "true"; FAKE = "fake"; ERROR = "error"; ANALYZING = "analyzing"
     PENDING = "pending"; CANCELLED = "cancelled"; DRM = "drm"
@@ -55,6 +56,9 @@ class StatusKind(Enum):
 def kind_of(item: ResultItem) -> StatusKind:
     # done → FAKE if item.is_fake else TRUE
     # error → ERROR；analyzing → ANALYZING；cancelled → CANCELLED；drm → DRM；其余 → PENDING
+
+# widgets/result_model.py 顶层改为再导出，GUI 侧导入路径不变：
+from core.verdicts import StatusKind, kind_of
 ```
 
 - 7 个枚举值 = **六态判定所需的 4 个结果轴（TRUE / FAKE / ERROR / DRM）+ 3 个过渡态（ANALYZING / PENDING / CANCELLED）**。
@@ -63,9 +67,9 @@ def kind_of(item: ResultItem) -> StatusKind:
   **这层仍是二态**：done 行只有「真无损 / 假无损」，不知道「疑似升频 / 有损转码」。`ResultItemDelegate` 自己调 `verdict_for` 画徽章，绕开了这段文字（见 §使用方对照表）。
 - `sort_by_column` 第 4 列排序键 = `kind_of(r).value`。
 - `ResultProxyModel` 筛选：`_KIND_BY_FILTER = {FILTER_TRUE: StatusKind.TRUE, FILTER_FAKE: StatusKind.FAKE}`（`FILTER_ALL="全部"`、`FILTER_TRUE="只看真无损"`、`FILTER_FAKE="只看假无损"`、`FILTER_PENDING="只看待处理"`）；「只看待处理」按 `MARK_ROLE` 的 pending 标记过滤，与判定无关。
-- **Qt 依赖**：`widgets/result_model.py` 顶层 `from PyQt6.QtCore import QAbstractTableModel, ...`，模块级还调用 `widgets.theme.color()` 生成 `COLOR_*`；无 Qt / 无 `QApplication` 不能 import。CLI 或 `core/` 代码目前**不能**复用 `kind_of` / `StatusKind`。
+- **Qt 依赖**：`core/verdicts.py` 是 Qt-free（`tests/test_verdicts_core.py` 断言导入后 `sys.modules` 里没有 `PyQt6` / `widgets`），CLI 与 `core/` 可直接复用 `kind_of` / `StatusKind`。`widgets/result_model.py` 仍因 `QAbstractTableModel` 与模块级 `widgets.theme.color()` 生成的 `COLOR_*` 而依赖 Qt，所以它顶层 `from core.verdicts import StatusKind, kind_of` **再导出**同名符号，GUI 侧 `from widgets.result_model import StatusKind, kind_of` 保持不变。
 
-### 3. 展示层：`verdict_for`（`widgets/result_style.py`）
+### 3. 展示层：`verdict_for`（`core/verdicts.py`，Qt-free）
 
 ```python
 def verdict_for(item: ResultItem) -> tuple[str, str]:  # (展示标签, tone)
@@ -97,13 +101,14 @@ is_fake=False → StatusKind.TRUE → 疑似升频（有 upscale_hint）或 真�
 非 done       → 失败（error）/ DRM 保护（drm）/ 分析中 / 等待 / 已取消
 ```
 
-同文件内的配套函数：
+`core/verdicts.py` 内的配套函数（`widgets/result_style.py` 顶层 `from core.verdicts import ...` 再导出，导入路径不变）：
 
 - `verdict_summary(item) -> str`：Inspector 摘要一句话。`status != done` 按状态给文案；`detail["insufficient"]` 优先返回「数据不足（静音或过短），未参与真假判定。」（**先于** 疑似升频/假无损分支）；疑似升频返回 `upscale_hint`；假无损/有损转码返回 `fake_reasons` 拼接；否则给「频谱延伸至…」/「未发现截断或转码痕迹…」。
-- `verdict_note(item) -> (icon_name, text)`：Inspector 提示卡的复述文案；**当前没有调用点**（保留函数，测试也未引用）。
+- `verdict_note(item) -> (icon_name, text)`：Inspector 提示卡的复述文案；**当前没有调用点**（保留函数，仍无测试引用）。
 - `tone_for_item(item)` = `verdict_for(item)[1]`；`score_value(item)`：非 done 或 `insufficient` 或 `score <= 0` 返回 `None`，否则钳到 0–100。
-- `item_subtitle` / `format_text` / `duration_text` / `mark_summary`：展示辅助，不参与判定。
-- **Qt 依赖**：`result_style.py` 顶层 `from widgets.theme import color as token_color`，`widgets.theme` 会 import PyQt6；且依赖 `widgets.result_model.kind_of`。因此 `verdict_for` 目前同样无法在无 Qt 的 `core/` / CLI 侧使用。
+- 机器可读键（v3.2.0 新增）：`verdict_key(item)` / `verdict_counts(items, *, include_transitional=False)` / `VERDICT_KEYS` / `TRANSITIONAL_KEYS`，见 §6。
+- `item_subtitle` / `format_text` / `duration_text` / `mark_summary`：留在 `widgets/result_style.py`，展示辅助，不参与判定。
+- **Qt 依赖**：`core/verdicts.py` 无 Qt。`widgets/result_style.py` 仍 `from widgets.theme import color as token_color`（`widgets.theme` 会 import PyQt6），所以它只再导出 `verdict_for` / `verdict_summary` / `verdict_note` / `tone_for_item` / `score_value`，不再自己实现，也不再 import `widgets.result_model`。
 
 ### 4. 使用方对照表（最重要的一页）
 
@@ -126,6 +131,7 @@ is_fake=False → StatusKind.TRUE → 疑似升频（有 upscale_hint）或 真�
 | AI 灰区裁决指标行 / 重复组保留建议 | `core/ai_advisor.py::metric_line` 等 | 文本里用二态「本地判定=假无损/真无损」，附 `upscale_hint` / 原因；AI 只建议，不改 `is_fake` |
 | 待处理队列标记生成 | `core/marks.py::build_marks` | 二态 + 提示：`is_fake` → `KIND_FAKE`（高，`continue`）；否则 `upscale_hint` → `KIND_UPSCALE`（中，`continue`）；否则 `score < 阈值` 且非 `insufficient` → `KIND_LOW_SCORE` |
 | 跨库查重 / 跨库只读查询 | `core/cross_dupes.py`（`CrossDupMember.is_fake`）、`core/query_filters.py` | 布尔 `is_fake`（不使用六态、不使用 `verdict_for`） |
+| AI CLI 六态字段（v3.2.0 Phase 1） | `core/verdicts.py::verdict_key / verdict_counts` | **六态机器键**（见 §6）；CLI 不得 import `widgets.*` |
 
 ### 5. 标记（marks）不是判定
 
@@ -144,6 +150,26 @@ is_fake=False → StatusKind.TRUE → 疑似升频（有 upscale_hint）或 真�
 - 三个「文件级」问题标记（fake / upscale / low_score）互斥：`is_fake` 命中后 `continue`，不再叠低分或升频标记。
 - 结果表第 5 列「标记」的显示由 `mark_summary(rows)` / `ResultTableModel` 独立处理（`MARK_ROLE`），与 `verdict_for` 无关；`只看待处理` 筛选也是按标记的 `status == "pending"`，不是按六态。
 
+### 6. 机器可读键（v3.2.0 新增，CLI 用）
+
+`core/verdicts.py` 在不改 GUI 文案与二态契约的前提下，给 CLI / AI 一层稳定键：
+
+| 展示标签 | 机器键 | 归属 |
+|---|---|---|
+| 真无损 | `true_lossless` | `VERDICT_KEYS`（六态） |
+| 疑似升频 | `suspected_upscale` | 同上 |
+| 假无损 | `fake_lossless` | 同上 |
+| 有损转码 | `lossy_transcode` | 同上 |
+| 失败 | `error` | 同上 |
+| DRM 保护 | `drm` | 同上 |
+| 分析中 / 等待 / 已取消 | `analyzing` / `pending` / `cancelled` | `TRANSITIONAL_KEYS`（过渡态） |
+| 未知 | `unknown` | 兜底，`verdict_for` 正常到不了 |
+
+- `verdict_key(item) -> str`：按 `verdict_for(item)[0]` 查 `VERDICT_KEY_BY_LABEL`，查不到返回 `"unknown"`；`VERDICT_LABEL_BY_KEY` 是逆映射。
+- `verdict_counts(items, *, include_transitional=False) -> dict`：键顺序固定为 `VERDICT_KEYS`（`include_transitional=True` 时再接 `TRANSITIONAL_KEYS`），未出现的键也保留 0；默认**不**统计过渡态行（它们不计入任何键），需要完整覆盖时传 `include_transitional=True`；只有真出现「未知」标签才追加 `unknown`。
+- 计划书 `docs/tasks/TASK_AI_CLI接口.md` §6.1 的 `verdict_counts` 示例与 `--verdict fake_lossless`（PRD AC-P1-3）都用这组键，**不要**在 CLI 侧另造一套映射。
+- 改键名属于协议变更：同步 `cli/`、`capabilities`、计划书 §6.1 与本节。
+
 ## 数据流
 
 ```
@@ -154,10 +180,10 @@ core/analyzer.analyze()
   └─ insufficient（展示提示，不入判定）
         │
         ▼  ResultItem（models/result_item.py）
-widgets/result_model.kind_of(item) → StatusKind（7 值）
-        ├─ data(DisplayRole/ForegroundRole)「状态」列文本/颜色（二态）
+core/verdicts.kind_of(item) → StatusKind（7 值，Qt-free 单一实现）
+        ├─ widgets/result_model 再导出 → data(DisplayRole/ForegroundRole)「状态」列文本/颜色（二态）
         ├─ sort_by_column 第 4 列；ResultProxyModel 只看真/假无损筛选（二态）
-        └─ widgets/result_style.verdict_for(item) → (标签, tone)（六态）
+        └─ core/verdicts.verdict_for(item) → (标签, tone)（六态；widgets/result_style 再导出）
               ├─ result_delegate._paint_verdict → 结果表徽章（视觉）
               ├─ inspector_panel.set_item → 徽章 / 评分环 / 摘要 / 详情「判定」
               ├─ inspector_panel 对比表 & compare_dialog 判定行
@@ -165,6 +191,7 @@ widgets/result_model.kind_of(item) → StatusKind（7 值）
               ├─ app_controllers 自然语言查询明细行
               └─ main_window._refresh_summary → 「真无损」卡严格计数
 另：is_fake → 导出范围（_pick_scope）/ CSV / HTML 报告 / AI 指标行 / marks 生成 / query_filters
+另：core/verdicts.verdict_key / verdict_counts → v3.2.0 AI CLI 的六态字段（§6）
 ```
 
 ## 关键决策与约束
@@ -176,7 +203,7 @@ widgets/result_model.kind_of(item) → StatusKind（7 值）
 - **「疑似升频」是展示态不是枚举态**：`StatusKind` 里没有 UPSCALE；它只由 `kind_of == TRUE` + `detail["upscale_hint"]` 派生。给 `StatusKind` 加枚举会牵连排序、筛选与二态契约，不要顺手改。
 - **`insufficient` 不改变判定标签**：静音/过短行 `is_fake=False`，`verdict_for` 仍返回「真无损」，`_refresh_summary` 仍计入「真无损」卡；只是 `verdict_summary` 优先显示「数据不足…」、`score_value` 返回 `None`、`build_marks` 不标低分。不要把 `insufficient` 当成第七种状态。
 - **汇总只统计 done 行**：底部四张卡与结束汇总日志的「共 N 首」只算 `status == done`；DRM / 失败 / 已取消不进入卡片总数（日志里单独计数）。
-- **无 Qt 侧还没有单一实现**：`kind_of` / `verdict_for` 都在 `widgets/` 且连到 PyQt6；`core/query_filters.py` 只认 `is_fake` 与 `upscale_hint` 布尔。v3.2.0 AI CLI 若要用六态，必须先在 `core/` 落 Qt-free 实现再让 `widgets/` 薄封装（见 PRD DEP-01，尚未实施）。
+- **单一实现在 `core/verdicts.py`（BL-001 / DEP-01，2026-12-27 落地）**：`StatusKind` / `kind_of` / `verdict_for` / `verdict_summary` / `verdict_note` / `tone_for_item` / `score_value` 已抽到 Qt-free 模块；`widgets/result_model.py` 与 `widgets/result_style.py` 改为再导出同名符号（`tests/test_verdicts_core.py` 断言 `is` 同一对象、导入 `core.verdicts` 后无 `PyQt6` / `widgets`）。**二态契约没动**：`core/query_filters.py` 仍只认 `is_fake` 与 `upscale_hint` 布尔，结果模型 `DisplayRole` / 排序筛选 / 导出范围仍是二态（BL-008 候选，Q5 拍板「合并设计、实施分开」）。CLI 侧六态请用 `verdict_key` / `verdict_counts`（§6），不要自己重写映射。
 
 ## 边界与失败模式
 
@@ -193,31 +220,32 @@ widgets/result_model.kind_of(item) → StatusKind（7 值）
   | 某首假无损行显示「有损转码」而不是「假无损」 | `fake_reasons` 含「截止 / 截断」且不含「24bit / DR仅」；带「24bit…DR仅」字样的始终归「假无损」 |
 
 - **新增/修改原因文案的静默破坏**：例如把 `"频谱在 …Hz 处断崖式截断"` 改成 `"频谱断崖"`，`verdict_for` 的第 9 条不再命中，该行会被归到第 10 条兜底「假无损」而不是「有损转码」；测试会红，但也可能漏（测试只覆盖已知文案）。改文案前 grep `"24bit"` / `"DR仅"` / `"截止"` / `"截断"` 与 `fake_reasons`。
-- **无 Qt 环境导入失败**：`from widgets.result_style import verdict_for` 会连带加载 `PyQt6` 与 `widgets.theme`（`widgets/theme/palette.py` 顶层 import PyQt6）；在纯 CLI / 打包脚本 / 测试中调用需先有可导入的 PyQt6（离屏平台）。
+- **无 Qt 环境**：`from core.verdicts import verdict_for` 干净可用（CLI / `core/` 首选）；`from widgets.result_style import verdict_for` 仍会连带加载 `PyQt6` 与 `widgets.theme`（`widgets/theme/palette.py` 顶层 import PyQt6），在纯 CLI / 打包脚本 / 测试中调用需先有可导入的 PyQt6（离屏平台）。
 - **未知状态**：`models/result_item.py` 的 `status` 是普通字符串，没有枚举校验。若外部写入未知状态值，`kind_of` 落入 `PENDING` → 显示「等待」；`verdict_summary` 对非 done/非 error/drm/analyzing/cancelled 一律「等待分析。」。
-- **`verdict_note` 是死代码**：定义在 `widgets/result_style.py`，全仓无调用、无测试；改它不影响运行结果，别误以为是 Inspector 的提示来源（Inspector 用的是 `verdict_summary`）。
+- **`verdict_note` 仍是死代码**：现定义在 `core/verdicts.py`（`widgets/result_style.py` 再导出），全仓无调用；`tests/test_verdicts_core.py` 只断言它与 core 同源。改它不影响运行结果，别误以为是 Inspector 的提示来源（Inspector 用的是 `verdict_summary`）。BL-017 仍候选。
 - **缓存/增量路径**：`core/incremental.py` 从库里读回 `is_fake`、`fake_reasons` 与 `detail`（JSON），`upscale_hint` / `insufficient` 也在 `detail` 里往返；旧库行若缺 `upscale_hint`，`verdict_for` 退回真无损（不报错）。
 - **`_refresh_summary` 的「疑似假无损」卡用的是 `fake` 计数（`is_fake`）**：六态里二者不相等（有损转码也算 fake）；卡片标题写「疑似假无损」是宽松口径，旁边「真无损」是严格口径，两者之和不等于总数（差额一部分是疑似升频）。这不是算术错误。
 - **跨库/只读查询**：`core/query_filters.py` 的 `is_fake` 过滤是二态；要求「只看有损转码」这类六态级过滤目前做不到（没有对应字段），需另设计。
+- **`verdict_counts` 默认丢过渡态**：`include_transitional=False` 时分析中 / 等待 / 已取消的行不计入任何键；CLI 做「中断 / 部分完成」统计时要显式传 `include_transitional=True`，否则计数与行数对不上。
 
 ## 改动指引
 
 | 要改的东西 | 文件 / 动作 |
 |---|---|
 | 改假无损三规则、评分公式、`upscale_hint` 条件 | `core/analyzer.py`（先确认 DEC-001；递增 `ENGINE_VERSION`；跑 `python dev/compare_new_vs_legacy.py` 与 `python tests/run_all.py`；同步 `docs/design/ARCHITECTURE.md` 与本文件） |
-| 改六态标签 / tone / 顺序 | `widgets/result_style.py::verdict_for`；同步 `verdict_summary`、`tests/test_theme_p1.py`、`tests/test_theme_review_fixes.py`，并 grep 标签字符串（`"真无损"` 等在 `main_window.py::_refresh_summary`、`app_controllers.py::on_scan_finished`） |
+| 改六态标签 / tone / 顺序 | `core/verdicts.py::verdict_for`（`widgets/result_style.py` 只是再导出，别改那里）；同步 `verdict_summary` / `VERDICT_KEY_BY_LABEL`、`tests/test_verdicts_core.py`、`tests/test_theme_p1.py`、`tests/test_theme_review_fixes.py`，并 grep 标签字符串（`"真无损"` 等在 `main_window.py::_refresh_summary`、`app_controllers.py::on_scan_finished`） |
 | 加一个新展示状态 | 先想清楚是否属于 `StatusKind`：若只是展示细分 → 在 `verdict_for` 派生 + 更新 `docs/design/UI_SHELL.md` 与测试；若改 `StatusKind` → 同时检查 `_STATUS_TEXT/_STATUS_COLOR`、`sort_by_column`、`_KIND_BY_FILTER`、`result_delegate._paint_*`、`compare_dialog.METRIC_ROWS`、全部测试 |
 | 改筛选 / 排序口径 | `widgets/result_table.py` 的 `FILTER_*` 与 `_KIND_BY_FILTER`、`widgets/result_model.py::ResultProxyModel`、`sort_by_column`；`tests/test_theme_p1.py`、`tests/test_theme_p3.py`、`tests/test_theme_review_fixes.py`、`tests/test_cockpit_ui.py` |
 | 改导出范围 / CSV / 报告口径 | `app_controllers.py::_pick_scope`、`core/csv_exporter.py::CSV_COLUMNS`、`core/html_report.py`（`fake` 过滤、`_row_class`、证据卡）；注意与六态的一致性取舍 |
 | 改自然语言查询 | 过滤：`core/query_filters.py::normalize_item/matches`（只用 `is_fake` / `upscale_hint` 等布尔）；展示行：`app_controllers.py` 的 `verdict_for(item)[0]` |
 | 改标记 | `core/marks.py`（kind 常量、`KIND_LABELS`、`build_marks` 顺序）；`docs/design/MARKS.md`；`tests/test_marks.py` |
-| 给 CLI 用六态 | 先把 `kind_of` / `StatusKind` / `verdict_for` 抽到 `core/`（Qt-free），GUI 侧改为薄封装；参见 PRD DEP-01（尚未开工） |
+| 给 CLI 用六态 | 已完成（BL-001 / DEP-01）：CLI / `core/` 直接 `from core.verdicts import verdict_key, verdict_counts`，不要 import `widgets.*`；改机器键只改 `core/verdicts.py`（§6） |
 | 改 UI 显示位置 | 结果表：`widgets/result_delegate.py::_paint_verdict`；Inspector：`widgets/inspector_panel.py::set_item`；对比表：`widgets/inspector_panel.py::_show_compare_group`；见 `docs/design/UI_SHELL.md` |
 
 ## 验证方式
 
-- 全量：`python tests/run_all.py`（48 个套件；v3.1.0 发布时全绿、退出码 0）。
-- 六态相关单测（直接断言 `verdict_for` / 徽章 / 汇总 / 日志）：`tests/test_theme_p1.py`、`tests/test_theme_review_fixes.py`、`tests/test_theme_p2c.py`；判定边界（`insufficient` 不误判假无损）：`tests/test_verdict_edges.py`；标记：`tests/test_marks.py`；AI / 查询：`tests/test_ai_core.py`、`tests/test_ai_extra.py`、`tests/test_cross_query.py`。
+- 全量：`python tests/run_all.py`（52 个套件；2026-12-27 BL-001 落地后全绿、退出码 0）。
+- 六态口径单测（Qt-free 单一实现、再导出同源、11 分支矩阵、机器键与计数）：`tests/test_verdicts_core.py`（63 项）；六态相关单测（直接断言 `verdict_for` / 徽章 / 汇总 / 日志）：`tests/test_theme_p1.py`、`tests/test_theme_review_fixes.py`、`tests/test_theme_p2c.py`；判定边界（`insufficient` 不误判假无损）：`tests/test_verdict_edges.py`；标记：`tests/test_marks.py`；AI / 查询：`tests/test_ai_core.py`、`tests/test_ai_extra.py`、`tests/test_cross_query.py`。
 - 改动 `core/analyzer.py` 时：`python dev/compare_new_vs_legacy.py`（全字段 diff=0，`spectrum` / `insufficient` / `upscale_hint` 按脚本约定排除）。
 - 手工核对最小集：用合成/样本库跑一次扫描，确认
   1. 假无损行徽章 =「假无损」或「有损转码」，Inspector 详情「判定」与徽章一致，对比表与旧 `CompareDialog` 一致；
@@ -225,4 +253,4 @@ widgets/result_model.kind_of(item) → StatusKind（7 值）
   3. 扫描过程日志逐行写六态标签、结束日志给出六态计数 + DRM + 失败；
   4. 「只看真无损」筛选与「仅真无损」导出范围仍按二态包含疑似升频（预期行为，别当回归）；
   5. CSV 的 `假无损` / `疑似升频` 列、HTML 报告的证据卡标题与 `⚠ upscale_hint` 与表格视觉对得上。
-- 改 GUI 展示 / 封装时补跑：`python dev/audit_slots_dynamic.py`（槽链静态巡检）。
+- 改 GUI 展示 / 封装时补跑：`python dev/audit_slots_dynamic.py`（槽链静态巡检；BL-001 落地时 60 个入口无异常）。

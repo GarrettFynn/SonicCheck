@@ -98,8 +98,11 @@ SonicCheckCLI.spec     AI CLI 冻结打包脚本（console=True、onedir、exclu
 app_controllers.py     业务控制器（最厚的一层）：
                        ScanController   扫描链 + 标记刷新
                        FileOpsController 文件操作链 + 撤销/报告 + 待处理队列 + AI
-core/                  42 个模块，Qt-free
+core/                  43 个模块，Qt-free
   analyzer.py            判定引擎（口径冻结区）+ ENGINE_VERSION
+  verdicts.py            六态口径单一实现（StatusKind / kind_of / verdict_for / verdict_summary / verdict_note /
+                         tone_for_item / score_value）+ 机器键 verdict_key / verdict_counts（v3.2.0 BL-001，Qt-free；
+                         widgets/result_model.py 与 widgets/result_style.py 从这里再导出，GUI 导入路径不变）
   scanner.py             递归枚举（含 .m4p；排除 _待清除 / _安全输出 / .soniccheck）
   library_db.py          SQLite 状态库：tracks/journal/batches/marks/ai_cache/decision_log（含只读健康/查歌/跨库查重读取）
   incremental.py         增量判定（size+mtime → quick_hash 二次确认）
@@ -142,8 +145,9 @@ widgets/               38 个 .py（顶层，含 __init__.py）+ theme/ 5 个 + 
                        cross_dup_panel / receipt_panel；旧对话框：cockpit_dialog、cross_dup_dialog、
                        receipt_center_dialog、suggestion_review_dialog、tag_write_dialog、organize_dialog、
                        marks_dialog、settings_dialog、rename_dialog、compare_dialog 等
-tests/                 51 套件（test_*.py，自动发现；2026-12-27 核对，含 v3.1.1 新增 test_portable_entry_v311.py
-                       与 v3.2.0 Phase 0 新增 test_ai_cli_protocol.py / test_ai_cli_frozen.py）
+tests/                 52 套件（test_*.py，自动发现；2026-12-27 核对，含 v3.1.1 新增 test_portable_entry_v311.py、
+                       v3.2.0 Phase 0 新增 test_ai_cli_protocol.py / test_ai_cli_frozen.py
+                       与 BL-001 新增 test_verdicts_core.py）
 dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现，供口径比对）
 ```
 
@@ -199,7 +203,7 @@ dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现�
   批 5 → [tasks/archive/TASK_批5_v2.2整理闭环.md](../tasks/archive/TASK_批5_v2.2整理闭环.md)；
   批 4 → [tasks/archive/TASK_批4_缺陷清理.md](../tasks/archive/TASK_批4_缺陷清理.md)；
   批 3 → [tasks/archive/TASK_批3_传输闭环.md](../tasks/archive/TASK_批3_传输闭环.md)
-- **在办批次（2026-12-27）**：**v3.1.1 小修复**——BL-026 便携模式入口（工作台健康卡）+ BL-009 主题对比度（`TEXT_MUTED #8A8FA1`、主按钮专用渐变 `BTN_PRIMARY_*`）；代码、测试与文档已落地并**本地提交**（`f4e8c4d` / `0601f1a`），**未推送、未发版**（发版需另行批准）。**v3.2.0 Phase 0（AI CLI 协议骨架）已完成**：`capabilities` / `version` / `doctor` 三个只读命令 + `cli_main.py` + `SonicCheckCLI.spec` + 两个新测试，AC-P0-1~4 全过（协议 128/128、冻结 18/18、全量门禁 51/51），未发版；as-built 见 [AI_CLI.md](../design/AI_CLI.md)，实施记录见 [TASK_AI_CLI_实施.md](../tasks/TASK_AI_CLI_实施.md)。计划与排序见 [ROADMAP_v3.1.1-v3.2.0.md](../tasks/ROADMAP_v3.1.1-v3.2.0.md)（v0.3）；命令面与协议细节见 [TASK_AI_CLI接口.md](../tasks/TASK_AI_CLI接口.md) 计划书 + [PRD_v3.2.0_AI接入CLI.md](../tasks/PRD_v3.2.0_AI接入CLI.md) 评审稿。**下一批**：BL-001 / DEP-01 六态 Qt-free 抽取 → Phase 1。遗留与候选统一登记在 [BACKLOG.md](../tasks/BACKLOG.md)（含本轮新登记 BL-027 / BL-028，发版前对表），v3.1.0 现状设计书见 [UI_SHELL.md](../design/UI_SHELL.md) 与 [VERDICT_STATES.md](../design/VERDICT_STATES.md)；
+- **在办批次（2026-12-27）**：**v3.1.1 小修复**——BL-026 便携模式入口（工作台健康卡）+ BL-009 主题对比度（`TEXT_MUTED #8A8FA1`、主按钮专用渐变 `BTN_PRIMARY_*`）；代码、测试与文档已落地并**本地提交**（`f4e8c4d` / `0601f1a`），**未推送、未发版**（发版需另行批准）。**v3.2.0 Phase 0（AI CLI 协议骨架）已完成**：`capabilities` / `version` / `doctor` 三个只读命令 + `cli_main.py` + `SonicCheckCLI.spec` + 两个新测试，AC-P0-1~4 全过（协议 128/128、冻结 18/18、全量门禁 51/51），未发版；as-built 见 [AI_CLI.md](../design/AI_CLI.md)，实施记录见 [TASK_AI_CLI_实施.md](../tasks/TASK_AI_CLI_实施.md)。计划与排序见 [ROADMAP_v3.1.1-v3.2.0.md](../tasks/ROADMAP_v3.1.1-v3.2.0.md)（v0.3）；命令面与协议细节见 [TASK_AI_CLI接口.md](../tasks/TASK_AI_CLI接口.md) 计划书 + [PRD_v3.2.0_AI接入CLI.md](../tasks/PRD_v3.2.0_AI接入CLI.md) 评审稿。**BL-001 / DEP-01（六态 Qt-free 抽取）已完成（2026-12-27）**：`core/verdicts.py` 单一实现 + 机器键 `verdict_key / verdict_counts`，`widgets/result_model.py` / `widgets/result_style.py` 改再导出，新套件 `tests/test_verdicts_core.py`（63 项），全量门禁 52/52、动态巡检 60 入口通过；as-built 见 [VERDICT_STATES.md](../design/VERDICT_STATES.md)。**下一批**：Phase 1（`scan` / `query` / `report`）+ Q8~Q11 三处代码改动。遗留与候选统一登记在 [BACKLOG.md](../tasks/BACKLOG.md)（含本轮新登记 BL-027 / BL-028，发版前对表），v3.1.0 现状设计书见 [UI_SHELL.md](../design/UI_SHELL.md) 与 [VERDICT_STATES.md](../design/VERDICT_STATES.md)；
   国内镜像为 AtomGit（`https://atomgit.com/probe427/SonicCheck`，v3.1.0 已上架；Gitee 弃用不再同步）
 
 ## 六、接手第一天的建议动作

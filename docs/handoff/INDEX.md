@@ -80,7 +80,7 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | 测试 | 新增 `tests/test_portable_entry_v311.py`（21/21）；`tests/test_theme_p0.py` 硬编码期望更新 + §2b 防回退（101/101）；全量 `python tests/run_all.py` 49/49；`python dev/audit_slots_dynamic.py` 60 入口无异常 |
 | 文档 | `../design/UI_SHELL.md`（§3 便携入口、§5 token 表、§边界与失败模式、§验证方式）、`../tasks/BACKLOG.md`（BL-009 / BL-026 标 `已闭环 @v3.1.1（代码已落，未发版）`、BL-025 已拍板入库）、`../guide/ONBOARDING.md`（便携入口现状、49 套件、在办批次）、本文件 |
 | 未做 | `APP_VERSION` 仍是 `3.1.0`；未打包、未发版、未推送；`../release/release_notes_v3.1.1.md` 仅草稿，发版前需定稿；发版动作需用户另行批准 |
-| 下一主线 | v3.2.0 AI 接入 CLI（Q4 已立项，按 PRD §0 默认建议）：Phase 0 协议骨架 + 冻结 console stdout 实测 → BL-001 / DEP-01 六态 Qt-free 抽取 → Phase 1–4 |
+| 下一主线 | v3.2.0 AI 接入 CLI（Q4 已立项，按 PRD §0 默认建议）：Phase 0 协议骨架 + 冻结 console stdout 实测 ✅ → BL-001 / DEP-01 六态 Qt-free 抽取 ✅ → Phase 1–4（下一站 Phase 1） |
 
 ## 四（续三）、v3.2.0 Phase 0 状态（2026-12-27，代码已落、未发版）
 
@@ -93,8 +93,20 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | 产物 | `dist/SonicCheckCLI/SonicCheckCLI.exe`（4.7MB）+ `_internal/`，合计 364.0MB（ffmpeg / ffprobe 313.5MB）→ 超 PRD B-03 门槛，登记 BL-028；Q8 已拍板：CLI 不带 ffmpeg（Phase 1 落地） |
 | 关键取舍 | 状态库 `immutable=1` 只读（实测 `mode=ro` 会补建 `-shm` / `-wal`，违反「不写盘」）；配置目录「不存在但父目录可写」记 `absent` 且 `ok=true`；`--format jsonl` 对非流式命令 `E_BAD_ARGS`；`--help` / `--version` 走 envelope；计划中命令 → `E_NOT_IMPLEMENTED`（退出码 2）并在 `capabilities.planned` 单列 |
 | 文档 | `../design/AI_CLI.md`（新增）、`../tasks/TASK_AI_CLI_实施.md`（新增）、`../tasks/ROADMAP_v3.1.1-v3.2.0.md`（v0.3）、`../tasks/BACKLOG.md`（BL-027 / BL-028）、`../guide/ONBOARDING.md`（51 套件、CLI 入口） |
-| 未做 | 未推送、未发版；`APP_VERSION` 仍是 `3.1.0`；Phase 1 未开工；BL-001 / DEP-01 六态 Qt-free 抽取未做；`E_FFMPEG_MISSING` 退出码（EX-12）、`E_INTERRUPTED`=130（EX-15）、EX-16 部分失败码仍未拍板 |
+| 未做 | 未推送、未发版；`APP_VERSION` 仍是 `3.1.0`；Phase 1 未开工；Q8~Q11 已拍板但代码未落地（`E_FFMPEG_MISSING`=13、`E_INTERRUPTED`=130、`E_PARTIAL_FAILED`=6、ffmpeg 兄弟目录候选、spec 去 ffmpeg） |
 | 已知偶发 | `tests/test_theme_p2d.py` 解释器退出阶段偶发 access violation（BL-027），门禁可能偶发不绿；与 CLI 无关（该套件不 import `cli/`） |
-| 下一批 | BL-001 / DEP-01 六态 Qt-free 抽取（与 BL-008 合并设计、实施分开）→ Phase 1 `scan` / `query` / `report` |
+| 下一批 | Phase 1 `scan` / `query` / `report`（开工时一并落地 Q8~Q11 三处代码改动）；BL-001 / DEP-01 已完成，见下节 |
+
+## 四（续四）、v3.2.0 BL-001 / DEP-01 状态（2026-12-27，代码已落、未发版）
+
+| 项 | 状态 |
+|---|---|
+| 在办批次 | BL-001 / DEP-01：六态口径抽到 `core/` 的 Qt-free 单一实现（与 BL-008 合并设计、实施分开）；as-built `../design/VERDICT_STATES.md` |
+| 代码改动 | 新增 `core/verdicts.py`（Qt-free：`StatusKind` / `kind_of` / `verdict_for` / `verdict_summary` / `verdict_note` / `tone_for_item` / `score_value` + 机器键 `verdict_key` / `verdict_counts` / `VERDICT_KEYS` / `TRANSITIONAL_KEYS`）；`widgets/result_model.py`、`widgets/result_style.py` 改为再导出（删本地实现；GUI 导入路径、文案、二态契约不变） |
+| 测试 | 新增 `tests/test_verdicts_core.py`（63 项：Qt-free 导入、再导出 `is` 同源、11 分支矩阵、机器键与计数、评分 / 摘要边界）；全量 `python tests/run_all.py` 52/52；`python dev/audit_slots_dynamic.py` 60 入口无异常 |
+| 不变量 | `ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 未变；`core/analyzer.py` 零改动；结果模型 `DisplayRole` / 排序筛选 / 导出范围仍是二态（BL-008 候选，未动） |
+| 文档 | `../design/VERDICT_STATES.md`（as-built：§2 / §3 / §6 机器键 / 数据流 / 关键决策 / 边界 / 改动指引 / 验证方式）、`../tasks/BACKLOG.md`（BL-001 闭环、BL-008 备注）、`../tasks/ROADMAP_v3.1.1-v3.2.0.md`（v0.5）、`../tasks/PRD_v3.2.0_AI接入CLI.md`（v1.2，DEP-01 现状）、`../tasks/TASK_AI_CLI_实施.md`、`../guide/ONBOARDING.md`（代码地图 43 模块 / 52 套件）、本文件 |
+| 未做 | 本阶段代码与文档待提交（需用户批准）；未推送、未发版；Phase 1 未开工；Q8~Q11 三处代码改动未落地 |
+| 下一批 | Phase 1 `scan` / `query` / `report` + Q8~Q11（`cli/errors.py` 加 `E_PARTIAL_FAILED` + 退出码 6、`core/ffmpeg_locator.py` 追加兄弟 GUI 目录候选、`SonicCheckCLI.spec` 去 ffmpeg datas，重跑 AC-P0-4） |
 
 代码事实以 `git log` 与源码为准。

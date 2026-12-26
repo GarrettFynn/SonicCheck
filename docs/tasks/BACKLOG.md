@@ -7,6 +7,8 @@
 > **v3.1.1 增量（2026-12-27，代码已落、未发版）**：BL-026 便携入口、BL-009 对比度已实现并过门禁（49/49 套件 + 动态巡检 60 入口），实施记录见 `docs/tasks/ROADMAP_v3.1.1-v3.2.0.md`；发版动作仍需另行批准。
 >
 > **v3.2.0 Phase 0 增量（2026-12-27，代码已落、未发版）**：协议骨架（`capabilities` / `version` / `doctor`）+ `cli_main.py` + `SonicCheckCLI.spec` + 两个新测试已落地，AC-P0-1~4 全过（协议 128/128、冻结 18/18、全量门禁 51/51）；as-built 见 `docs/design/AI_CLI.md`，实施记录见 `docs/tasks/TASK_AI_CLI_实施.md`。本轮新登记 **BL-027**（`test_theme_p2d.py` 退出阶段偶发崩溃）与 **BL-028**（CLI 冻结产物 364MB 超 PRD B-03 门槛）。本轮另拍板 Q8~Q11（CLI 不带 ffmpeg；退出码 `E_FFMPEG_MISSING`=13、`E_INTERRUPTED`=130、部分失败新增 `E_PARTIAL_FAILED`=6），见 `docs/tasks/ROADMAP_v3.1.1-v3.2.0.md` §4。
+>
+> **v3.2.0 BL-001 / DEP-01 增量（2026-12-27，代码已落、未发版）**：六态口径已抽到 `core/verdicts.py`（Qt-free 单一实现 + 机器可读键 `verdict_key / verdict_counts`），`widgets/result_model.py`、`widgets/result_style.py` 改为再导出；新套件 `tests/test_verdicts_core.py`（63 项），全量门禁 52/52、动态巡检 60 入口通过。as-built 见 `docs/design/VERDICT_STATES.md`（§2 / §3 / §6）。
 
 ## 怎么用这本账
 
@@ -21,7 +23,7 @@
 
 | 分区 | 条数 | 说明 |
 |---|---:|---|
-| A. v3.2.0 前置依赖（待评审） | 4 | 来自 `PRD_v3.2.0_AI接入CLI.md` §2.2 DEP-01~04 |
+| A. v3.2.0 前置依赖（BL-001 已闭环，其余待评审） | 4 | 来自 `PRD_v3.2.0_AI接入CLI.md` §2.2 DEP-01~04 |
 | B. v3.2.0 明确后置 | 3 | PRD §0 ② / B-05~B-07 |
 | C. v3.1.0 Modern Dark 遗留 | 11 | 发布说明已知边界 + 代码核对 |
 | D. 跨库 / 标注 / 其他模块 | 4 | v2.2~v3.0 发布说明仍开放项 |
@@ -34,7 +36,7 @@
 
 | 编号 | 事项 | 优先级 | 规模 | 状态 | 关联 | 来源 / 备注 |
 |---|---|---|---|---|---|---|
-| BL-001 | 六态口径抽到 `core/` 的 Qt-free 单一实现，GUI `verdict_for / kind_of` 改薄封装 | P0（若 v3.2.0 立项） | M | 待评审 | v3.2.0 Phase 1（DEP-01） | `verdict_for` 在 `widgets/result_style.py`、`kind_of/StatusKind` 在 `widgets/result_model.py`，两文件都 import PyQt6；CLI 不能 import widgets。现有六态断言必须保持通过 |
+| BL-001 | 六态口径抽到 `core/` 的 Qt-free 单一实现，GUI `verdict_for / kind_of` 改薄封装 | P0（若 v3.2.0 立项） | M | 已闭环 @v3.2.0（代码已落，未发版） | v3.2.0 Phase 1（DEP-01） | **结论（2026-12-27）**：新增 `core/verdicts.py`（Qt-free，只 import `enum` + `models.result_item` 状态常量）承载 `StatusKind / kind_of / verdict_for / verdict_summary / verdict_note / tone_for_item / score_value` + 机器键 `verdict_key / verdict_counts / VERDICT_KEYS / TRANSITIONAL_KEYS`；`widgets/result_model.py`、`widgets/result_style.py` 改为再导出（GUI 导入路径、文案、二态契约不变）。新套件 `tests/test_verdicts_core.py`（63 项）断言 Qt-free、再导出 `is` 同源与 11 分支矩阵；全量门禁 52/52、动态巡检 60 入口通过。as-built 见 `docs/design/VERDICT_STATES.md` §2 / §3 / §6 |
 | BL-002 | Qt-free 写操作服务层（写操作编排 / 安全模式分支 / 预览确认从 `app_controllers.py` 抽出） | P0（同左） | L | 待评审 | v3.2.0 Phase 3（DEP-02） | 底层 `core/renamer / tag_writer / organizer / journal / receipts` 已有，编排主要在 `app_controllers.py`（FileOpsController）；GUI 与 CLI 共用同一服务 |
 | BL-003 | 曲库写锁 / 单实例锁（新增；退出码 14「曲库被占用」的前提） | P0（同左） | M | 待评审 | v3.2.0 Phase 3（DEP-03） | 代码核对：`core/library_db.py` 只有 `sqlite3.connect(timeout=30)` + WAL，无库级锁 / 单实例锁 |
 | BL-004 | 无 Qt 读取安全模式 / 便携设置（`settings/safe`；QSettings 在便携 `settings.ini`、非便携注册表） | P0（同左） | M | 待评审 | v3.2.0 Phase 3（DEP-04） | 需给无 Qt 读取方式（INI / winreg）或加 `--safe-mode` 显式覆盖并在输出中声明 |
@@ -51,7 +53,7 @@
 
 | 编号 | 事项 | 优先级 | 规模 | 状态 | 关联 | 来源 / 备注 |
 |---|---|---|---|---|---|---|
-| BL-008 | 二态 → 六态契约迁移：结果模型 `DisplayRole` / 排序筛选 / 旧控制器筛选 / 导出范围（仅真无损 / 仅假无损）/ CSV / HTML 报告 / 查询过滤 / AI 指标行 | P1 | L | 候选 | `VERDICT_STATES.md` §边界 | v3.1.0 已知边界：目前只有绘制、Inspector、汇总卡、日志、查询明细用六态 `verdict_for`；模型字段迁移「留待后续版本评估」。**建议与 BL-001 合并设计**，避免同一套口径抽两遍 |
+| BL-008 | 二态 → 六态契约迁移：结果模型 `DisplayRole` / 排序筛选 / 旧控制器筛选 / 导出范围（仅真无损 / 仅假无损）/ CSV / HTML 报告 / 查询过滤 / AI 指标行 | P1 | L | 候选 | `VERDICT_STATES.md` §边界 | v3.1.0 已知边界：目前只有绘制、Inspector、汇总卡、日志、查询明细用六态 `verdict_for`；模型字段迁移「留待后续版本评估」。**建议与 BL-001 合并设计**，避免同一套口径抽两遍。**BL-001 已落地（2026-12-27）**：六态单一实现在 `core/verdicts.py`，本条的模型字段 / 排序筛选 / 导出范围迁移仍未做，按 Q5「实施分开」留 v3.2.x 评估 |
 | BL-009 | 主题对比度体系统一：`TEXT_MUTED` 对卡片底约 3.76:1；主按钮 13px 白字对 accent 渐变约 3.17–3.69:1（< 4.5:1） | P1 | S | 已闭环 @v3.1.1（代码已落，未发版） | `UI_SHELL.md` §边界 | v3.1.0 已知边界：「留待后续主题对比度体系统一打磨」。**结论**：`TEXT_MUTED` → `#8A8FA1`（卡片 5.77:1 / 选中行 4.73:1）；新增主按钮专用渐变 `BTN_PRIMARY_*`（`#6F52E0→#3570E0`，hover `#7858E4→#3871E2`，pressed `#5F4BCE→#2A62D0`，白字 4.54–6.21:1），`#StartButton` / `#btn_adopt` 改用，全局 accent 不动；防回退门禁 `tests/test_theme_p0.py` §2b |
 | BL-010 | Inspector 对比表「文件路径」行：同名不同目录时回退显示父目录短路径 | P2 | S | 候选 | `UI_SHELL.md` §边界 | v3.1.0 已知边界：当前路径行只显文件名、全路径在 tooltip |
 | BL-011 | 原生 125% / 150% DPI 缩放真机复验（当前只有 offscreen `QT_SCALE_FACTOR` 自动复验） | P1 | S | 候选 | v3.1.0 验收缺口 | v3.1.0 已知边界 |
