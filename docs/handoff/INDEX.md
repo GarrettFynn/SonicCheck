@@ -137,4 +137,18 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | 未做 | 本地提交尚未执行（按约定代码 + 测试一个提交、文档一个提交；不推送、不发版）；`verify` / `sentinel` / `export` 仍 `PLANNED`（批次待定）；BL-008 二态→六态契约迁移未动；BL-027 仍挂；BL-022（internal 记忆回写）仍挂 |
 | 下一批 | 待用户定：① Phase 3 受控写操作（`plan` / `plans` / `show-plan` / `apply --confirm` / `undo` / `cancel-plan`，开工前先定 DEP-02 写操作抽取方案与 BL-002/003/004 落法）或 ② Phase 2 剩余的 `verify` / `sentinel` / `export`；另：v3.1.1 / v3.2.0 发版与推送均未获批准 |
 
+## 四（续七）、v3.2.0 Phase 2B 状态（2026-12-27，代码已落、未发版）
+
+| 项 | 状态 |
+|---|---|
+| 在办批次 | v3.2.0 AI 接入 CLI **Phase 2B（只读余项 `verify` / `sentinel` / `export`）**；任务书 `../tasks/TASK_AI_CLI_Phase2B.md`（含实施记录与验收结果）、as-built `../design/AI_CLI.md`（Phase 0+1+2+2B 合订）、排序与门禁 `../tasks/ROADMAP_v3.1.1-v3.2.0.md`（v0.8）；代码 + 测试已本地提交 `21eb8ae`，文档随本轮回写提交 |
+| 代码改动 | 新增 `cli/commands/verify.py`（`read_manifest` + `verifier.verify` 只读比对；不一致 `E_VERIFY_MISMATCH` 5，详情同结构放 `error.details`、`--limit` 按类截断）、`cli/commands/sentinel.py`（默认 dry-run：`connect_readonly` + `receipt_db` 只读挂接传给 `run_sentinel`；`--write` 才写 `new_song` / `pending` marks 与 `.soniccheck/sentinel_snapshot.json`）、`cli/commands/export.py`（csv / html / md / json 到 `--out`，原子写、`meta.out` 三元组；html 走同目录临时文件中转）；修改 `cli/args.py`（`FORMAT_CHOICES["export"]`、`IMPLEMENTED` 12、`PLANNED` 6 全 Phase 3、三命令参数 / schema / briefs）、`cli/errors.py`（`E_NOTHING_TO_EXPORT`=3、`E_MANIFEST_INVALID`=13、退出码 3 含义扩写）、`cli/library.py`（`fetch_export_rows` 全列含 `spectrum`）、`cli/commands/report.py`（抽 `collect_report_rows`）、`cli/app.py`（注册三命令）、`cli/commands/capabilities.py`（退出码 `verify [0,2,5,13,20]` / `sentinel [0,2,13,20]` / `export [0,2,3,13,20]`、`writes_state_db` = `scan` / `sentinel`、conventions） |
+| 行为要点 | 三命令均不改音频 / 标签 / 目录；`verify` 目标目录零修改、不建 `.soniccheck`，一致 exit 0（extra 仅提示 + warning）→ 不一致 exit 5；`sentinel` 默认只读零写入（dry-run 必须传只读挂接的 db，否则 `run_sentinel` 会自己 `open()` 写库），未扫描库 exit 0 + warning + 全列候选，`--write` 后二次 dry-run 归零；`export` 空库 / 未扫描 → 3 `E_NOTHING_TO_EXPORT` 且不写 / 不覆盖 `--out`，缺 `--out` → 2，父目录不存在 → 13；`--redact-paths` 覆盖 export 落盘正文（`meta.out` 保留实际路径）与失败时 details/warning（根登记提前到 `validate_root` 之后） |
+| 测试 | 新增 `tests/test_ai_cli_phase2b.py`（86 项）；更新 `tests/test_ai_cli_protocol.py`（136 项：十二命令、phase 2 六命令、`planned` 只剩 Phase 3 六项、`E_NOT_IMPLEMENTED` 用例改用 `plan`、新错误码）、`tests/test_ai_cli_frozen.py`（29 项：十二命令 + verify 空清单 / sentinel dry-run / export 空库 3 冻结冒烟）；`tests/test_ai_cli_phase1.py`（174）与 `tests/test_ai_cli_phase2.py`（87）未动全过；全量 `python tests/run_all.py` **55/55**；`python dev/audit_slots_dynamic.py` 60 入口无异常 |
+| 产物 | 重新 PyInstaller 打包 `dist/SonicCheckCLI/` 合计 **51.1MB**（不带 ffmpeg / ffprobe） |
+| 不变量 | `APP_VERSION` 仍 `3.1.0`；`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 未变；`core/analyzer.py` 零改动；`cli/` 无 Qt import（静态 + 运行时审计） |
+| 文档 | `../design/AI_CLI.md`（标题 / 目录表 / 全局参数 / 命令面 12 命令 / 三命令 data 节 / 错误码与退出码 / 数据流 / 关键决策 19–21 / 边界表 / 已知遗留 / 验证方式）、`../tasks/TASK_AI_CLI_Phase2B.md`（状态改已完成 + 实施记录 + 验收结果）、`../tasks/ROADMAP_v3.1.1-v3.2.0.md`（v0.8）、`../tasks/BACKLOG.md`（Phase 2B 增量注记）、`../guide/ONBOARDING.md`（55 套件 / 十二命令 / 51.1MB / 代码地图）、本文件 |
+| 未做 | 文档提交随本轮回写执行（代码 + 测试 `21eb8ae` 已本地提交）；不推送、不发版；Phase 3 六写命令仍 `PLANNED`；BL-008 未动；BL-027 仍挂；BL-022（internal 记忆回写）仍挂；`docs/skill/`、`ui-design-runs/` 仍未入库 |
+| 下一批 | Phase 3 受控写操作（`plan` / `plans` / `show-plan` / `apply --confirm` / `undo` / `cancel-plan`）：开工前先定 DEP-02 写操作抽取方案与 BL-002/003/004 落法，拆正式任务书再动代码；推送 / v3.1.1 发版 / v3.2.0 发版均待用户批准 |
+
 代码事实以 `git log` 与源码为准。
