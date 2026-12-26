@@ -184,31 +184,34 @@ def t_capabilities_content(env):
     data = parse_envelope(proc.stdout)["data"]
 
     names = [item["name"] for item in data["commands"]]
-    check("列出九个已实现命令",
+    check("列出十二个已实现命令",
           names == ["capabilities", "version", "doctor", "scan", "query",
-                    "report", "duplicates", "receipts", "advise"], str(names))
+                    "report", "duplicates", "receipts", "advise",
+                    "verify", "sentinel", "export"], str(names))
     check("每个命令声明 params/output_schema/read_only/writes/exit_codes",
           all({"params", "output_schema", "read_only", "writes", "exit_codes"}
               <= set(item) for item in data["commands"]))
     doctor = next(item for item in data["commands"] if item["name"] == "doctor")
     check("doctor 声明 --dir 参数",
           any(param["name"] == "--dir" for param in doctor["params"]))
-    check("九个命令均为只读（不改业务文件）；仅 scan 写状态库缓存",
+    check("十二个命令均不改业务文件；仅 scan / sentinel 可写状态库（sentinel 需 --write）",
           all(item["read_only"] and not item["writes"]
               for item in data["commands"])
           and [item["name"] for item in data["commands"]
-               if item.get("writes_state_db")] == ["scan"])
+               if item.get("writes_state_db")] == ["scan", "sentinel"])
     by_name = {item["name"]: item for item in data["commands"]}
     check("scan/query/report 属 phase 1 且带输出 schema",
           all(by_name[name]["phase"] == 1
               and by_name[name]["output_schema"] == f"cli.{name}/1.0"
               for name in ("scan", "query", "report")))
-    check("duplicates/receipts/advise 属 phase 2 且带输出 schema",
+    check("duplicates/receipts/advise/verify/sentinel/export 属 phase 2 且带输出 schema",
           all(by_name[name]["phase"] == 2
               and by_name[name]["output_schema"] == f"cli.{name}/1.0"
-              for name in ("duplicates", "receipts", "advise")),
+              for name in ("duplicates", "receipts", "advise",
+                           "verify", "sentinel", "export")),
           str({k: by_name[k]["phase"] for k in
-               ("duplicates", "receipts", "advise")}))
+               ("duplicates", "receipts", "advise",
+                "verify", "sentinel", "export")}))
     check("receipts 退出码含 10（E_BATCH_NOT_FOUND）",
           10 in by_name["receipts"]["exit_codes"]
           and by_name["duplicates"]["exit_codes"] == [0, 2, 13, 20]
@@ -227,11 +230,12 @@ def t_capabilities_content(env):
           str(scan["exit_codes"]))
 
     planned = {item["name"]: item for item in data["planned"]}
-    check("planned 含 export/verify/apply/undo 且带 phase（Phase 1/2 命令已移出）",
-          {"export", "verify", "apply", "undo"} <= set(planned)
+    check("planned 只剩 Phase 3 六项（只读命令已全部移出）",
+          set(planned) == {"plan", "plans", "show-plan", "apply", "undo",
+                           "cancel-plan"}
           and not ({"scan", "query", "report", "duplicates", "receipts",
-                    "advise"} & set(planned))
-          and all(item.get("phase") for item in planned.values()),
+                    "advise", "verify", "sentinel", "export"} & set(planned))
+          and all(str(item.get("phase")) == "3" for item in planned.values()),
           str(sorted(planned)))
     check("写操作本期为空、仅计划 rename/organize",
           data["write_operations"]["available"] == []
@@ -249,6 +253,11 @@ def t_capabilities_content(env):
           {"E_BAD_ARGS", "E_NOT_IMPLEMENTED", "E_PATH_NOT_FOUND",
            "E_PATH_FORBIDDEN", "E_INTERNAL", "E_PARTIAL_FAILED",
            "E_BATCH_NOT_FOUND"} <= set(errors))
+    check("Phase 2B 新错误码：E_NOTHING_TO_EXPORT=3 / E_MANIFEST_INVALID=13",
+          errors["E_NOTHING_TO_EXPORT"]["exit_code"] == 3
+          and errors["E_MANIFEST_INVALID"]["exit_code"] == 13,
+          str({k: errors.get(k, {}).get("exit_code") for k in
+               ("E_NOTHING_TO_EXPORT", "E_MANIFEST_INVALID")}))
     check("每个错误码带 exit_code 与 retryable",
           all(isinstance(item["exit_code"], int)
               and isinstance(item["retryable"], bool)
@@ -284,7 +293,7 @@ def t_error_paths(env, tmp):
     cases = [
         ([], 2, "E_BAD_ARGS", "缺少子命令"),
         (["bogus"], 2, "E_BAD_ARGS", "未知子命令"),
-        (["export", str(tmp)], 2, "E_NOT_IMPLEMENTED", "计划中命令"),
+        (["plan", str(tmp)], 2, "E_NOT_IMPLEMENTED", "计划中命令"),
         (["apply", "--confirm", "x"], 2, "E_NOT_IMPLEMENTED", "计划中写命令"),
         (["--format", "jsonl", "capabilities"], 2, "E_BAD_ARGS", "jsonl 拒绝"),
         (["--bogus", "capabilities"], 2, "E_BAD_ARGS", "未知全局选项"),
@@ -318,10 +327,10 @@ def t_error_paths(env, tmp):
         check(f"{label} → stdout 无日志行污染",
               LOG_LINE.search(proc.stdout) is None)
 
-    proc = run_cli(["export", str(tmp)], env=env)
+    proc = run_cli(["plan", str(tmp)], env=env)
     details = parse_envelope(proc.stdout)["error"]["details"]
     check("E_NOT_IMPLEMENTED 带 phase 与 available",
-          details.get("phase") == "2" and "capabilities" in details.get("available", ""),
+          details.get("phase") == "3" and "capabilities" in details.get("available", ""),
           str(details))
     proc = run_cli(["bogus"], env=env)
     details = parse_envelope(proc.stdout)["error"]["details"]

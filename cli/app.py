@@ -26,10 +26,13 @@ from cli.commands import advise as cmd_advise
 from cli.commands import capabilities as cmd_capabilities
 from cli.commands import doctor as cmd_doctor
 from cli.commands import duplicates as cmd_duplicates
+from cli.commands import export as cmd_export
 from cli.commands import query as cmd_query
 from cli.commands import receipts as cmd_receipts
 from cli.commands import report as cmd_report
 from cli.commands import scan as cmd_scan
+from cli.commands import sentinel as cmd_sentinel
+from cli.commands import verify as cmd_verify
 from cli.errors import EXIT_OK, CliError
 from cli.protocol import (build_envelope, dumps, jsonl_line, redact_paths,
                           render_text, write_out_file, write_stdout)
@@ -45,6 +48,9 @@ COMMANDS: Dict[str, Callable[["Context", Optional[object]], object]] = {
     "duplicates": cmd_duplicates.run_duplicates,
     "receipts": cmd_receipts.run_receipts,
     "advise": cmd_advise.run_advise,
+    "verify": cmd_verify.run_verify,
+    "sentinel": cmd_sentinel.run_sentinel_cli,
+    "export": cmd_export.run_export,
 }
 
 

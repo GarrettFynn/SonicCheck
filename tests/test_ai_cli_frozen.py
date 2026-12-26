@@ -95,9 +95,10 @@ def main() -> int:
         proc = run(["capabilities"], tmp, env)
         data = json.loads(proc.stdout.decode("utf-8"))["data"]
         names = [item["name"] for item in data["commands"]]
-        check("冻结包 capabilities 列出九个命令",
+        check("冻结包 capabilities 列出十二个命令",
               names == ["capabilities", "version", "doctor", "scan", "query",
-                        "report", "duplicates", "receipts", "advise"], str(names))
+                        "report", "duplicates", "receipts", "advise",
+                        "verify", "sentinel", "export"], str(names))
         for command in ("duplicates", "receipts", "advise"):
             proc = run([command, str(lib), "--redact-paths"], tmp, env)
             ok_json = False
@@ -117,6 +118,74 @@ def main() -> int:
                   f"stderr={proc.stderr[:200]!r}")
             check(f"冻结 {command} 不创建 .soniccheck",
                   not (lib / ".soniccheck").exists())
+
+        # Phase 2B 只读余项：verify（空清单）/ sentinel dry-run / export 空库错误
+        manifest = tmp / "manifest.json"
+        manifest.write_text(json.dumps(
+            {"format_version": 1, "files": [], "file_count": 0,
+             "total_bytes": 0, "generated_at": "2026-12-27T00:00:00+08:00",
+             "tool_version": "test"}, ensure_ascii=False), encoding="utf-8")
+        proc = run(["verify", str(lib), "--manifest", str(manifest),
+                    "--redact-paths"], tmp, env)
+        ok_json = False
+        envelope = None
+        try:
+            envelope = json.loads(proc.stdout.decode("utf-8"))
+            ok_json = True
+        except Exception:  # noqa: BLE001
+            pass
+        data = (envelope or {}).get("data") or {}
+        check("冻结 verify 空清单对空库：exit 0 / ok true / checked 0 / 脱敏",
+              proc.returncode == 0 and ok_json and envelope.get("ok") is True
+              and data.get("schema") == "cli.verify/1.0"
+              and data.get("ok") is True and data.get("checked") == 0
+              and data.get("root") == "<ROOT>"
+              and data.get("counts", {}).get("missing") == 0
+              and LOG_LINE.search(proc.stdout.decode("utf-8", "replace")) is None,
+              f"exit={proc.returncode} stdout={proc.stdout[:300]!r} "
+              f"stderr={proc.stderr[:200]!r}")
+
+        proc = run(["sentinel", str(lib), "--redact-paths"], tmp, env)
+        ok_json = False
+        envelope = None
+        try:
+            envelope = json.loads(proc.stdout.decode("utf-8"))
+            ok_json = True
+        except Exception:  # noqa: BLE001
+            pass
+        data = (envelope or {}).get("data") or {}
+        check("冻结 sentinel dry-run 空库：exit 0 / has_db false / 脱敏",
+              proc.returncode == 0 and ok_json and envelope.get("ok") is True
+              and data.get("schema") == "cli.sentinel/1.0"
+              and data.get("mode") == "dry_run" and data.get("dry_run") is True
+              and data.get("has_db") is False and data.get("root") == "<ROOT>"
+              and data.get("new_count") == 0
+              and any("尚未扫描" in w for w in envelope.get("warnings") or [])
+              and LOG_LINE.search(proc.stdout.decode("utf-8", "replace")) is None,
+              f"exit={proc.returncode} stdout={proc.stdout[:300]!r} "
+              f"stderr={proc.stderr[:200]!r}")
+
+        out_csv = tmp / "frozen_export.csv"
+        proc = run(["export", str(lib), "--format", "csv", "--out", str(out_csv),
+                    "--redact-paths"], tmp, env)
+        ok_json = False
+        envelope = None
+        try:
+            envelope = json.loads(proc.stdout.decode("utf-8"))
+            ok_json = True
+        except Exception:  # noqa: BLE001
+            pass
+        err = (envelope or {}).get("error") or {}
+        check("冻结 export 空库：exit 3 / E_NOTHING_TO_EXPORT / 不写 --out",
+              proc.returncode == 3 and ok_json and envelope.get("ok") is False
+              and err.get("code") == "E_NOTHING_TO_EXPORT"
+              and envelope.get("data") is None
+              and (err.get("details") or {}).get("root") == "<ROOT>"
+              and not out_csv.exists(),
+              f"exit={proc.returncode} stdout={proc.stdout[:300]!r} "
+              f"stderr={proc.stderr[:200]!r}")
+        check("冻结 verify / sentinel / export 不创建 .soniccheck",
+              not (lib / ".soniccheck").exists())
 
         proc = run(["doctor", "--dir", str(lib)], tmp, env)
         data = json.loads(proc.stdout.decode("utf-8"))["data"]

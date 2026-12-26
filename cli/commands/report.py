@@ -319,24 +319,11 @@ def render_html(doc: dict) -> str:
     return "\n".join(parts) + "\n"
 
 
-def run_report(ctx, ns) -> dict:
-    from cli.errors import CliError
+def collect_report_rows(root, ctx) -> dict:
+    """只读读取状态库行 + 磁盘 DRM 行（report / export 共用的同一份行口径）。"""
     from cli.library import (connect_readonly, db_last_checked, db_path,
-                             drm_rows_on_disk, fetch_marks, fetch_track_rows,
-                             validate_root)
-    from cli.protocol import write_text_atomic
+                             drm_rows_on_disk, fetch_marks, fetch_track_rows)
     from cli.rows import row_from_db_row
-
-    root = validate_root(ns.dir)
-    fmt = getattr(ns, "format", "json") or "json"
-    out_path = getattr(ns, "out", "") or ""
-    include_rows = bool(getattr(ns, "include_rows", False))
-    top = int(getattr(ns, "top", 10))
-    if fmt in ("md", "html") and not out_path:
-        raise CliError(
-            "E_BAD_ARGS",
-            f"--format {fmt} 必须配合 --out <路径> 写文件（stdout 只输出 envelope JSON）",
-            {"param": "--out", "format": fmt})
 
     rows = []
     has_db = False
@@ -368,10 +355,35 @@ def run_report(ctx, ns) -> dict:
                 conn.close()
             except Exception:  # noqa: BLE001
                 pass
+    return {"rows": rows, "has_db": has_db, "db_file": db_file,
+            "db_schema": db_schema, "last_checked": last_checked,
+            "marks": marks}
+
+
+def run_report(ctx, ns) -> dict:
+    from cli.errors import CliError
+    from cli.library import db_path, validate_root
+    from cli.protocol import write_text_atomic
+
+    root = validate_root(ns.dir)
+    fmt = getattr(ns, "format", "json") or "json"
+    out_path = getattr(ns, "out", "") or ""
+    include_rows = bool(getattr(ns, "include_rows", False))
+    top = int(getattr(ns, "top", 10))
+    if fmt in ("md", "html") and not out_path:
+        raise CliError(
+            "E_BAD_ARGS",
+            f"--format {fmt} 必须配合 --out <路径> 写文件（stdout 只输出 envelope JSON）",
+            {"param": "--out", "format": fmt})
+
+    collected = collect_report_rows(root, ctx)
+    rows = collected["rows"]
 
     doc = build_report_doc(
-        ctx.rt, root, rows, has_db=has_db, db_file=db_file,
-        db_schema_version=db_schema, last_checked=last_checked, marks=marks,
+        ctx.rt, root, rows, has_db=collected["has_db"],
+        db_file=collected["db_file"],
+        db_schema_version=collected["db_schema"],
+        last_checked=collected["last_checked"], marks=collected["marks"],
         fmt=fmt, top=top, include_rows=include_rows,
         warnings=list(ctx.warnings))
     # --redact-paths：正文（含 --out 的 json / md / html 文件）同样脱敏根路径

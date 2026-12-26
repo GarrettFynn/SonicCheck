@@ -192,6 +192,27 @@ def drm_rows_on_disk(root: Path, known_rels, marks_map: dict = None) -> list:
     return out
 
 
+def fetch_export_rows(conn: sqlite3.Connection) -> list:
+    """export 用：tracks 全列含 ``spectrum``（HTML 证据卡 / 行重建需要；仍只读）。"""
+    rows = conn.execute(
+        "SELECT rel_path, size, mtime, quick_hash, engine_version,"
+        " analyze_seconds, is_fake, insufficient, score, fake_reasons,"
+        " metrics, last_checked, spectrum"
+        " FROM tracks ORDER BY rel_path").fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        spec = d.get("spectrum")
+        if spec is not None and not isinstance(spec, bytes):
+            try:
+                spec = bytes(spec)
+            except (TypeError, ValueError):
+                spec = b""
+        d["spectrum"] = spec or b""
+        out.append(d)
+    return out
+
+
 def fetch_dup_rows(conn: sqlite3.Connection) -> list:
     """Phase 2 只读查重：tracks 全列（不取 spectrum），带声纹 / 哈希缓存列。"""
     rows = conn.execute(

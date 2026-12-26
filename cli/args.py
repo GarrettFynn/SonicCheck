@@ -45,6 +45,9 @@ FORMAT_CHOICES: Dict[str, Tuple[str, ...]] = {
     "duplicates": ("json", "text"),
     "receipts": ("json", "text"),
     "advise": ("json", "text"),
+    "verify": ("json", "text"),
+    "sentinel": ("json", "text"),
+    "export": ("csv", "html", "md", "json"),
 }
 
 # 供 capabilities 输出的全局参数表（与 build_global_parser 保持一致）
@@ -53,7 +56,8 @@ GLOBAL_OPTIONS: List[dict] = [
      "choices": ["json", "text", "jsonl"],
      "description": "输出格式：json（默认）/ text（人类可读）；"
                     "jsonl 仅 scan 支持事件流；report 额外支持 md / html"
-                    "（md / html 必须配合 --out 写文件）"},
+                    "（md / html 必须配合 --out 写文件）；"
+                    "export 取 csv / html / md / json（必须配合 --out 指定导出文件）"},
     {"name": "--pretty", "type": "flag", "default": False,
      "description": "美化 JSON（只影响缩进，不改变字段；jsonl 事件流恒为单行）"},
     {"name": "--out", "type": "path", "default": "",
@@ -80,13 +84,15 @@ _SHARED_GLOBAL_OPTIONS = ("--format", "--out", "--pretty", "--log-file",
                           "--quiet", "--redact-paths")
 
 IMPLEMENTED = ("capabilities", "version", "doctor", "scan", "query", "report",
-               "duplicates", "receipts", "advise")
+               "duplicates", "receipts", "advise",
+               "verify", "sentinel", "export")
 
 #: 各已实现命令所属阶段（capabilities.commands[].phase）
 COMMAND_PHASES: Dict[str, int] = {
     "capabilities": 0, "version": 0, "doctor": 0,
     "scan": 1, "query": 1, "report": 1,
     "duplicates": 2, "receipts": 2, "advise": 2,
+    "verify": 2, "sentinel": 2, "export": 2,
 }
 
 #: 各命令的输出 schema 标识（cli_schema_version 1.0 内稳定）
@@ -100,6 +106,9 @@ COMMAND_OUTPUT_SCHEMAS: Dict[str, str] = {
     "duplicates": "cli.duplicates/1.0",
     "receipts": "cli.receipts/1.0",
     "advise": "cli.advise/1.0",
+    "verify": "cli.verify/1.0",
+    "sentinel": "cli.sentinel/1.0",
+    "export": "cli.export/1.0",
 }
 
 COMMAND_BRIEFS: Dict[str, str] = {
@@ -115,6 +124,9 @@ COMMAND_BRIEFS: Dict[str, str] = {
                   "不改任何文件",
     "receipts": "只读查看历史操作批次回执与可撤销状态（--batch-id 查看单批次明细）",
     "advise": "按扫描结果生成带证据的规则建议（advisory[]；不接 LLM、不改文件）",
+    "verify": "拿传输清单逐文件校验目标目录，输出结构化差异（只读；不一致退出码 5）",
+    "sentinel": "新歌哨兵：默认 dry-run 只读检查新增 / 变化文件；--write 才写「新歌」标记与快照",
+    "export": "把已扫描结果导出到指定文件（csv / html / md / json；--out 必填、原子写）",
 }
 
 _DIR_PARAM = {
@@ -208,19 +220,36 @@ COMMAND_PARAMS: Dict[str, List[dict]] = {
         {"name": "--limit", "type": "int", "min": 1, "max": 1000, "default": 100,
          "description": "最多返回建议条数 1~1000（默认 100；total 仍给出过滤后的总数）"},
     ],
+    "verify": [
+        dict(_DIR_PARAM),
+        {"name": "--manifest", "type": "path", "required": True, "default": "",
+         "description": "传输清单 JSON 路径（manifest.json，由 --export-manifest 或清单导出生成）；"
+                        "读取失败 / 非 JSON / 版本不符报 E_MANIFEST_INVALID（13）"},
+        {"name": "--limit", "type": "int", "min": 1, "max": 10000, "default": 200,
+         "description": "每类差异（缺失 / 多余 / 大小不符 / hash 不符）最多列出的条数 "
+                        "1~10000（默认 200；counts 始终给全量）"},
+    ],
+    "sentinel": [
+        dict(_DIR_PARAM),
+        {"name": "--write", "type": "flag", "default": False,
+         "description": "显式写模式：把新歌写进待处理队列（marks 表新歌标记）并更新哨兵快照；"
+                        "默认 dry-run 只读，不写库、不写快照、不改音频"},
+        {"name": "--seconds", "type": "int", "min": 5, "max": 120, "default": 30,
+         "description": "判断缓存是否命中时的分析时长设置 5~120（默认 30，与哨兵默认一致）"},
+    ],
+    "export": [
+        dict(_DIR_PARAM),
+        {"name": "--format", "type": "choice", "choices": ["json", "md", "html", "csv"],
+         "default": "json", "shared_global": True,
+         "description": "导出文件格式：json（默认，报告文档含全量明细）/ md / html（含频谱证据卡）/ csv；"
+                        "必须配合 --out 指定导出文件路径（命令原子写，stdout 仍是 envelope JSON）"},
+    ],
 }
 
 
 # 已规划未实现的命令：capabilities.planned 与 E_NOT_IMPLEMENTED 共用同一份表。
-# phase 取计划书 §十 的批次；verify / sentinel 在 §5.2 归入第一阶段命令面，
-# 但 §十 未给明确批次，这里标 "1-2" 并在 summary 里说明。
+# Phase 0–2B 的只读命令已全部落地，这里只剩 Phase 3 的受控写命令。
 PLANNED: Dict[str, dict] = {
-    "export": {"name": "export", "phase": "2",
-               "summary": "统一导出 CSV / HTML / Markdown / JSON"},
-    "verify": {"name": "verify", "phase": "1-2",
-               "summary": "传输校验的结构化差异（计划书 §5.2 归入第一阶段命令面，实施批次待定）"},
-    "sentinel": {"name": "sentinel", "phase": "1-2",
-                 "summary": "哨兵检查，默认 dry-run（计划书 §5.2 归入第一阶段命令面，实施批次待定）"},
     "plan": {"name": "plan", "phase": "3",
              "summary": "生成写操作计划（rename / organize），只写计划文件"},
     "plans": {"name": "plans", "phase": "3", "summary": "查看未过期计划"},

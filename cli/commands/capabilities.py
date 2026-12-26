@@ -34,8 +34,8 @@ def _command_entry(name: str) -> dict:
         "phase": cli_args.COMMAND_PHASES[name],
         "read_only": True,
         "writes": False,
-        # scan 只刷新状态库分析缓存（与 GUI 同源），不改音频 / 标签 / 目录结构
-        "writes_state_db": name == "scan",
+        # scan / sentinel --write 只刷新或补记状态库（与 GUI 同源），不改音频 / 标签 / 目录结构
+        "writes_state_db": name in ("scan", "sentinel"),
         "params": cli_args.COMMAND_PARAMS.get(name, []),
         "output_schema": cli_args.COMMAND_OUTPUT_SCHEMAS[name],
         "exit_codes": list(COMMAND_EXIT_CODES[name]),
@@ -53,6 +53,9 @@ COMMAND_EXIT_CODES = {
     "duplicates": [0, 2, 13, 20],
     "receipts": [0, 2, 10, 13, 20],
     "advise": [0, 2, 13, 20],
+    "verify": [0, 2, 5, 13, 20],
+    "sentinel": [0, 2, 13, 20],
+    "export": [0, 2, 3, 13, 20],
 }
 
 
@@ -80,14 +83,17 @@ def run_capabilities(ctx, ns=None) -> dict:
             "judge_by": "AI 只依据 error.code 与 details 判断，不解析 message",
             "jsonl": "scan 支持 --format jsonl 事件流（started / progress… → "
                      "末行 result 或 error）；其他命令仅 json / text；"
-                     "report 另支持 md / html（必须配合 --out）",
+                     "report 另支持 md / html（必须配合 --out）；"
+                     "export 取 csv / html / md / json（必须配合 --out）",
             "state_db": "scan 复用并刷新 <dir>/.soniccheck 分析缓存（与 GUI 同源）；"
-                        "query / report / duplicates / receipts / advise 只读打开"
+                        "sentinel 默认 dry-run 只读，仅 --write 时补记「新歌」标记与哨兵快照；"
+                        "query / report / duplicates / receipts / advise / verify / export 只读打开"
                         "（不建文件、不写库）；均不改音频 / 标签 / 目录结构",
-            "exit_codes": "0 成功 / 2 参数 / 3 无音频 / 4 全部失败 / 6 部分失败 / "
-                          "10 计划或回执批次不存在 / 13 路径或 ffmpeg / 20 内部 / 130 中断",
+            "exit_codes": "0 成功 / 2 参数 / 3 无音频或无可导出结果 / 4 全部失败 / "
+                          "5 校验不一致 / 6 部分失败 / "
+                          "10 计划或回执批次不存在 / 13 路径或清单或 ffmpeg / 20 内部 / 130 中断",
             "redact_paths": "--redact-paths 把输出里的曲库根路径替换为 <ROOT>"
-                            "（data / warnings / error.details / report 正文 / jsonl 事件；"
+                            "（data / warnings / error.details / report 与 export 正文 / jsonl 事件；"
                             "meta.out 保留实际路径）",
         },
         "global_params": cli_args.GLOBAL_OPTIONS,
