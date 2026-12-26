@@ -4,12 +4,18 @@
 
 纯视图：展示多曲库健康卡摘要与表格；打开/移除/登记/刷新/查重等动作
 只发信号，不直接访问文件系统、不写配置、不写状态库。
+
+v3.1.1（BL-026）：可选的「便携模式」开关（`show_portable=True`）——驾驶舱
+在 v3.1.0 P2d 隐藏后，单壳里没有可见入口；工作台健康卡承接该入口。开关
+只发 `portable_toggled(bool)`，启用/关闭仍由控制器调
+`MainWindow.apply_portable_mode`；`set_portable_state` 同步状态时屏蔽信号，
+避免回环。`show_portable=False`（默认）时不创建控件，驾驶舱兼容入口不变。
 """
 
 from PyQt6.QtCore import QEvent, Qt, pyqtSignal
-from PyQt6.QtWidgets import (QHBoxLayout, QHeaderView, QLabel, QPushButton,
-                             QTableWidget, QTableWidgetItem, QVBoxLayout,
-                             QWidget)
+from PyQt6.QtWidgets import (QCheckBox, QHBoxLayout, QHeaderView, QLabel,
+                             QPushButton, QTableWidget, QTableWidgetItem,
+                             QVBoxLayout, QWidget)
 
 from widgets.theme import SPACE_MD, SPACE_SM, SPACE_XS
 
@@ -25,15 +31,18 @@ class HealthPanel(QWidget):
     register_requested = pyqtSignal()      # 登记当前曲库
     cross_dup_requested = pyqtSignal()     # 跨库查重入口
     open_pending_requested = pyqtSignal(str)   # 曲库根
+    portable_toggled = pyqtSignal(bool)    # 便携模式开关（仅 show_portable）
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, show_portable: bool = False):
         super().__init__(parent)
         self.setProperty("class", "CardPanel")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self._build_ui()
+        self.chk_portable = None
+        self.lbl_portable = None
+        self._build_ui(show_portable=bool(show_portable))
 
     # ---------------- UI ----------------
-    def _build_ui(self) -> None:
+    def _build_ui(self, show_portable: bool = False) -> None:
         lay = QVBoxLayout(self)
         lay.setContentsMargins(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD)
         lay.setSpacing(SPACE_SM)
@@ -89,6 +98,24 @@ class HealthPanel(QWidget):
             row2.addWidget(b)
         row2.addStretch(1)
         lay.addLayout(row2)
+
+        if show_portable:
+            # v3.1.1 BL-026：便携模式开关（作用对象 = 主窗口当前曲库）
+            self.chk_portable = QCheckBox("便携模式（配置随当前曲库走）", self)
+            self.chk_portable.setToolTip(
+                "开启后把设置 / AI 配置 / 多曲库注册表 / 凭据保险箱放到当前曲库的 "
+                ".soniccheck/config/，本机只留指针；U 盘拔出自动退回本机配置\n"
+                "需先在主窗口选择曲库文件夹；关闭只删本机指针，U 盘里的配置保留")
+            row3 = QHBoxLayout()
+            row3.setSpacing(SPACE_XS)
+            row3.addWidget(self.chk_portable)
+            row3.addStretch(1)
+            lay.addLayout(row3)
+            self.lbl_portable = QLabel("未开启：配置在本机", self)
+            self.lbl_portable.setObjectName("PortableStatus")
+            self.lbl_portable.setWordWrap(True)
+            lay.addWidget(self.lbl_portable)
+            self.chk_portable.toggled.connect(self.portable_toggled.emit)
 
         self.btn_open.clicked.connect(self._emit_open)
         self.btn_open_pending.clicked.connect(
@@ -167,6 +194,34 @@ class HealthPanel(QWidget):
                     return
         if rows:
             self.table.selectRow(0)
+
+    # ---------------- 便携模式开关（v3.1.1 BL-026） ----------------
+    def set_portable_state(self, enabled: bool, bound_root: str = "") -> None:
+        """同步便携开关与状态说明（屏蔽信号，避免回环）。
+
+        `bound_root` 只用于展示，不做路径判断——是否允许切换由控制器决定。
+        """
+        if self.chk_portable is None:
+            return
+        root = str(bound_root or "")
+        self.chk_portable.blockSignals(True)
+        self.chk_portable.setChecked(bool(enabled))
+        self.chk_portable.blockSignals(False)
+        if enabled and root:
+            self.lbl_portable.setText(f"已开启：配置随「{root}」走")
+            self.chk_portable.setToolTip(
+                f"便携模式已开启：{root} 的 .soniccheck/config/\n"
+                "关闭只删本机指针，U 盘里的配置保留，可随时重开")
+        elif enabled:
+            self.lbl_portable.setText("已开启：配置随曲库走")
+            self.chk_portable.setToolTip(
+                "便携模式已开启；关闭只删本机指针，U 盘里的配置保留，可随时重开")
+        else:
+            self.lbl_portable.setText("未开启：配置在本机")
+            self.chk_portable.setToolTip(
+                "开启后把设置 / AI 配置 / 多曲库注册表 / 凭据保险箱放到当前曲库的 "
+                ".soniccheck/config/，本机只留指针；U 盘拔出自动退回本机配置\n"
+                "需先在主窗口选择曲库文件夹；关闭只删本机指针，U 盘里的配置保留")
 
     # ---------------- 查询接口 ----------------
     def selected_root(self) -> str:

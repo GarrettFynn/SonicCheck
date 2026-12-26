@@ -57,7 +57,7 @@ def main():
         "bg_base": "#0B0C0F", "bg_sidebar": "#0E0F13", "bg_card": "#111318",
         "bg_inset": "#0D0F13", "bg_raised": "#13151A",
         "text_primary": "#E6E7EA", "text_secondary": "#9CA0AB",
-        "text_muted": "#6B7080",
+        "text_muted": "#8A8FA1",
         "accent_start": "#8B6CFF", "accent_end": "#4C8EFF",
         "sem_ok": "#34D399", "sem_warn": "#FBBF24", "sem_bad": "#F87171",
     }
@@ -84,6 +84,29 @@ def main():
         for surf in ("bg_card", "bg_base"):
             r = contrast(TOKENS[sem], TOKENS[surf])
             check(f"{sem} / {surf} ≥ 3:1", r >= 3.0, f"{r:.2f}:1")
+
+    print("2b. BL-009 弱提示与主按钮白字对比度防回退（v3.1.1）")
+    for surf in ("bg_card", "bg_inset", "bg_base", "bg_selected"):
+        r = contrast(TOKENS["text_muted"], TOKENS[surf])
+        check(f"text_muted / {surf} ≥ 4.5:1", r >= 4.5, f"{r:.2f}:1")
+    for key in ("btn_primary_start", "btn_primary_end",
+                "btn_primary_hover_start", "btn_primary_hover_end",
+                "btn_primary_pressed_start", "btn_primary_pressed_end"):
+        check(f"token {key} 已注册", key in TOKENS, TOKENS.get(key))
+        r = contrast(TOKENS["text_on_accent"], TOKENS[key])
+        check(f"text_on_accent / {key} ≥ 4.5:1", r >= 4.5, f"{r:.2f}:1")
+    tpl = (ROOT / "resources" / "theme" / "dark.qss.tpl").read_text(
+        encoding="utf-8")
+    white_blocks = [b for b in tpl.split("}") if "color: $text_on_accent" in b]
+    check("白字按钮块全部改用主按钮专用渐变",
+          len(white_blocks) == 2
+          and all("$btn_primary_start" in b for b in white_blocks),
+          f"{len(white_blocks)} 块")
+    qss_btn = render_qss()
+    check("渲染 QSS 含主按钮渐变色值",
+          TOKENS["btn_primary_start"] in qss_btn
+          and TOKENS["btn_primary_end"] in qss_btn
+          and TOKENS["text_muted"] in qss_btn)
 
     print("3. QSS 内存渲染（不写 resources/）")
     qss = render_qss()

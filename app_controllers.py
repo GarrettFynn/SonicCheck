@@ -106,7 +106,8 @@ from core.renamer import (KIND_AUDIO, build_rename_plan, execute_copy_plan,
                           execute_plan)
 from core.tag_renamer import (FMT_ARTIST_TITLE, FMT_TITLE_ARTIST,
                               build_tag_rename_plan)
-from core.user_paths import portable_root
+from core.user_paths import (normalize_root, portable_config_dir,
+                             portable_root)
 from models.result_item import (STATUS_ANALYZING, STATUS_DONE, STATUS_DRM,
                                 STATUS_ERROR, ResultItem)
 from threads.scan_manager import ScanManager
@@ -1484,6 +1485,7 @@ class FileOpsController(QObject):
             wb.pending_queue_requested.connect(self._workbench_open_marks)
             wb.ai_suggestions_requested.connect(
                 self._workbench_open_ai_suggestions)
+            wb.portable_toggled.connect(self._workbench_portable_toggled)
             wb.closed.connect(self._workbench_on_closed)
         self._workbench_alive["open"] = True
         wb.show()
@@ -1506,6 +1508,8 @@ class FileOpsController(QObject):
             rows = []
         wb.set_health_rows(rows)
         wb.set_current_library(cur)
+        pr = portable_root()
+        wb.set_portable_state(bool(pr), pr)
         db = self._cross_query_cache_db(cur)
         pending_count = None
         ai_count = None
@@ -1574,6 +1578,53 @@ class FileOpsController(QObject):
 
     def _workbench_play_track(self, path: str) -> None:
         self.on_play_track(path, parent=self._workbench)
+
+    def _workbench_portable_toggled(self, checked: bool) -> None:
+        """工作台「便携模式」开关（v3.1.1 BL-026）：二次确认后立即生效。
+
+        开关只发信号；启用 / 关闭仍走 `MainWindow.apply_portable_mode`，
+        不在这里重写配置迁移。取消、失败或未选曲库时刷新面板，把勾选态复位。
+        """
+        mw = self.mw
+        parent = self._workbench or mw
+        cur = str(mw._current_folder or "")
+        pr = portable_root()
+        if checked:
+            if not cur:
+                QMessageBox.warning(
+                    parent, "便携模式",
+                    "请先在主窗口选择曲库文件夹，再开启便携模式")
+                self._workbench_refresh()
+                return
+            tip = (f"把设置、AI 配置、多曲库注册表与凭据保险箱复制到：\n"
+                   f"{portable_config_dir(cur)}\n\n"
+                   "U 盘上已有的同名配置不会被覆盖；不会改动任何音频文件。\n"
+                   "开启后本机只留一个指针文件，U 盘拔出时自动退回本机配置。")
+            if pr and normalize_root(cur) != pr:
+                tip += f"\n\n注意：便携模式当前绑定在 {pr}，确认后改为当前曲库。"
+            ans = QMessageBox.question(
+                parent, "开启便携模式", tip,
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if ans != QMessageBox.StandardButton.Yes:
+                self._workbench_refresh()
+                return
+            ok = mw.apply_portable_mode(cur, True)
+        else:
+            tip = ("关闭后配置回到本机。\n\n"
+                   f"当前绑定：{pr or '（指针失效或未绑定）'}\n"
+                   "U 盘里的配置文件原样保留，可随时重新开启。")
+            ans = QMessageBox.question(
+                parent, "关闭便携模式", tip,
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if ans != QMessageBox.StandardButton.Yes:
+                self._workbench_refresh()
+                return
+            ok = mw.apply_portable_mode(pr or cur, False)
+        if not ok:
+            QMessageBox.warning(parent, "便携模式", "便携模式切换失败，详见日志")
+        self._workbench_refresh()
 
     def _workbench_register(self) -> None:
         mw = self.mw

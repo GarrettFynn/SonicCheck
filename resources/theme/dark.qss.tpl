@@ -79,7 +79,7 @@ QToolButton::menu-indicator, QPushButton::menu-indicator {
 }
 
 #StartButton {
-    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 $accent_start, stop:1 $accent_end);
+    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 $btn_primary_start, stop:1 $btn_primary_end);
     border: 1px solid $accent_border;
     color: $text_on_accent;
     font-weight: $font_weight_semibold;
@@ -88,12 +88,12 @@ QToolButton::menu-indicator, QPushButton::menu-indicator {
 }
 
 #StartButton:hover {
-    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 $accent_hover_start, stop:1 $accent_hover_end);
+    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 $btn_primary_hover_start, stop:1 $btn_primary_hover_end);
     border-color: $accent_text;
 }
 
 #StartButton:pressed {
-    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 $accent_pressed_start, stop:1 $accent_pressed_end);
+    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 $btn_primary_pressed_start, stop:1 $btn_primary_pressed_end);
 }
 
 #StartButton:disabled {
@@ -826,6 +826,12 @@ QScrollArea#InspectorScroll > QWidget > QWidget {
     font-size: $font_size_secondary;
 }
 
+/* v3.1.1 BL-026：健康卡便携模式状态说明 */
+#PortableStatus {
+    color: $text_muted;
+    font-size: $font_size_secondary;
+}
+
 #WarnLabel, #RenameWarn {
     color: $sem_warn;
     font-size: $font_size_secondary;
@@ -837,7 +843,7 @@ QScrollArea#InspectorScroll > QWidget > QWidget {
 }
 
 #btn_adopt {
-    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 $accent_start, stop:1 $accent_end);
+    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 $btn_primary_start, stop:1 $btn_primary_end);
     border-color: $accent_border;
     color: $text_on_accent;
     font-weight: $font_weight_semibold;

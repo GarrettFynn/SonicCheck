@@ -29,7 +29,7 @@ ACCENT_BORDER = "#3A3E5C"      # 主按钮 / 默认按钮边框
 # ---- 文字 / Text ----
 TEXT_PRIMARY = "#E6E7EA"    # 正文（对卡片 15.0:1）
 TEXT_SECONDARY = "#9CA0AB"  # 次要文字（对卡片 7.1:1）
-TEXT_MUTED = "#6B7080"      # 弱提示 / 占位符
+TEXT_MUTED = "#8A8FA1"      # 弱提示 / 占位符（v3.1.1 BL-009：对卡片 5.77:1、选中行 4.73:1）
 TEXT_DISABLED = "#555A69"
 TEXT_ON_ACCENT = "#FFFFFF"
 
@@ -41,6 +41,17 @@ ACCENT_HOVER_END = "#6AA0FF"
 ACCENT_PRESSED_START = "#7B5CF0"
 ACCENT_PRESSED_END = "#3F7EEF"
 ACCENT_TEXT = "#A99BFF"
+
+# ---- 主按钮（白字）专用渐变 ----
+# v3.1.1 BL-009：全局 accent 渐变上白字只有 3.17–3.69:1，低于 4.5:1。
+# 主按钮改用同色系更深一档的渐变，白字对两端均 ≥ 4.5:1；全局 accent
+# （边框 / 进度条 / 选中描边）保持不变。
+BTN_PRIMARY_START = "#6F52E0"          # 白字 5.30:1
+BTN_PRIMARY_END = "#3570E0"            # 白字 4.62:1
+BTN_PRIMARY_HOVER_START = "#7858E4"    # 白字 4.87:1
+BTN_PRIMARY_HOVER_END = "#3871E2"      # 白字 4.54:1
+BTN_PRIMARY_PRESSED_START = "#5F4BCE"  # 白字 6.21:1
+BTN_PRIMARY_PRESSED_END = "#2A62D0"    # 白字 5.59:1
 
 # ---- 语义 / Semantic（只给判定与状态用；对卡片 ≥ 3:1）----
 SEM_OK = "#34D399"      # 通过（对卡片 9.7:1）
@@ -130,6 +141,12 @@ TOKENS = {
     "accent_pressed_start": ACCENT_PRESSED_START,
     "accent_pressed_end": ACCENT_PRESSED_END,
     "accent_text": ACCENT_TEXT,
+    "btn_primary_start": BTN_PRIMARY_START,
+    "btn_primary_end": BTN_PRIMARY_END,
+    "btn_primary_hover_start": BTN_PRIMARY_HOVER_START,
+    "btn_primary_hover_end": BTN_PRIMARY_HOVER_END,
+    "btn_primary_pressed_start": BTN_PRIMARY_PRESSED_START,
+    "btn_primary_pressed_end": BTN_PRIMARY_PRESSED_END,
     "sem_ok": SEM_OK,
     "sem_warn": SEM_WARN,
     "sem_bad": SEM_BAD,

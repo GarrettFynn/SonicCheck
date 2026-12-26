@@ -3,7 +3,8 @@
 """SonicCheck 工作台（v3.0.0 批 10，v3.0-2；P2b-2 起可嵌入主壳）
 
 非模态只读页面，只承载只读面板与快捷入口：
-- 左侧 HealthPanel：曲库健康卡 / 下钻动作（复用 v3.0-1 面板）；
+- 左侧 HealthPanel：曲库健康卡 / 下钻动作（复用 v3.0-1 面板；v3.1.1 起
+  另带「便携模式」开关，作用对象为主窗口当前曲库）；
 - 中间 QTabWidget：总览 / 跨库查歌 / 跨库查重 / 整理记录；
 - 右侧可折叠快捷入口：待处理队列 / AI 建议复核（仍由控制器打开既有
   MarksDialog / SuggestionReviewDialog，本页面不重写其交互）。
@@ -45,6 +46,7 @@ class WorkbenchWindow(QWidget):
     receipts_refresh_requested = pyqtSignal()
     pending_queue_requested = pyqtSignal()
     ai_suggestions_requested = pyqtSignal()
+    portable_toggled = pyqtSignal(bool)   # v3.1.1 BL-026：便携模式开关
     closed = pyqtSignal()
 
     def __init__(self, parent=None):
@@ -104,7 +106,7 @@ class WorkbenchWindow(QWidget):
         llay = QVBoxLayout(left)
         llay.setContentsMargins(0, 0, 0, 0)
         llay.setSpacing(0)
-        self.health_panel = HealthPanel(left)
+        self.health_panel = HealthPanel(left, show_portable=True)
         llay.addWidget(self.health_panel)
         self.splitter.addWidget(left)
 
@@ -202,6 +204,7 @@ class WorkbenchWindow(QWidget):
         hp.remove_requested.connect(self.remove_requested.emit)
         hp.refresh_requested.connect(self.refresh_requested.emit)
         hp.cross_dup_requested.connect(self._show_cross_dup_tab)
+        hp.portable_toggled.connect(self.portable_toggled.emit)
         sp.search_requested.connect(self.search_requested.emit)
         sp.ai_query_requested.connect(self.ai_query_requested.emit)
         sp.open_track_requested.connect(self.open_track_requested.emit)
@@ -248,6 +251,10 @@ class WorkbenchWindow(QWidget):
         self.lbl_current.setToolTip(self._current_root)
         self.lbl_overview_library.setText(f"当前曲库：{shown}")
         self.lbl_overview_library.setToolTip(self._current_root)
+
+    def set_portable_state(self, enabled: bool, bound_root: str = "") -> None:
+        """v3.1.1 BL-026：同步健康卡里的便携开关（控制器调用）。"""
+        self.health_panel.set_portable_state(enabled, bound_root)
 
     def set_summary(self, health_summary: str, pending_count,
                     ai_count, ai_ready: bool) -> None:
