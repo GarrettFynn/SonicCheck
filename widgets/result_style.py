@@ -8,8 +8,9 @@
 
 from pathlib import Path
 
-from models.result_item import STATUS_DONE, ResultItem
-from widgets.result_model import StatusKind, kind_of
+from core.verdicts import (score_value, tone_for_item, verdict_for,
+                           verdict_note, verdict_summary)
+from models.result_item import ResultItem
 from widgets.theme import color as token_color
 
 TONE_TOKEN = {
@@ -46,52 +47,8 @@ def badge_colors(tone: str) -> tuple:
     return token_color(bg), token_color(border), token_color(fg)
 
 
-def verdict_for(item: ResultItem) -> tuple[str, str]:
-    """返回 (展示标签, tone)。tone ∈ ok/warn/bad/info/neutral。"""
-    kind = kind_of(item)
-    if kind is StatusKind.ERROR:
-        return "失败", "bad"
-    if kind is StatusKind.DRM:
-        return "DRM 保护", "warn"
-    if kind is StatusKind.ANALYZING:
-        return "分析中", "info"
-    if kind is StatusKind.PENDING:
-        return "等待", "neutral"
-    if kind is StatusKind.CANCELLED:
-        return "已取消", "neutral"
-    if kind is StatusKind.TRUE:
-        detail = item.detail or {}
-        if detail.get("upscale_hint"):
-            return "疑似升频", "warn"
-        return "真无损", "ok"
-    if kind is StatusKind.FAKE:
-        reasons = " ".join(str(x) for x in (item.fake_reasons or []))
-        # 24bit 低 DR 归为「假无损」；频谱截止/断崖归为「有损转码」
-        if "24bit" in reasons or "DR仅" in reasons:
-            return "假无损", "bad"
-        if "截止" in reasons or "截断" in reasons:
-            return "有损转码", "bad"
-        return "假无损", "bad"
-    return "未知", "neutral"
-
-
-def tone_for_item(item: ResultItem) -> str:
-    return verdict_for(item)[1]
-
-
-def score_value(item: ResultItem):
-    """列表/Inspector 展示的评分值；未完成/数据不足返回 None。"""
-    if item.status != STATUS_DONE:
-        return None
-    if (item.detail or {}).get("insufficient"):
-        return None
-    try:
-        score = float(item.score or 0.0)
-    except (TypeError, ValueError):
-        return None
-    if score <= 0:
-        return None
-    return max(0.0, min(100.0, score))
+# verdict_for / tone_for_item / score_value 的单一实现在 core/verdicts.py（BL-001）；
+# 本模块从那里再导出，导入路径与行为不变。
 
 
 def item_subtitle(item: ResultItem) -> str:
@@ -155,71 +112,8 @@ def duration_text(item: ResultItem) -> str:
     return f"{total // 60}:{total % 60:02d}"
 
 
-def verdict_summary(item: ResultItem) -> str:
-    label, _tone = verdict_for(item)
-    detail = item.detail or {}
-    if item.status != STATUS_DONE:
-        if item.status == "error":
-            msg = " ".join(str(item.error_message or "").split())
-            if not msg:
-                return "分析失败，请检查文件是否损坏。"
-            return msg if len(msg) <= 72 else msg[:72].rstrip() + "…"
-        if item.status == "drm":
-            hint = detail.get("drm_hint", "")
-            base = item.error_message or "受 DRM 保护，未进入分析。"
-            return (base + (" " + hint if hint else ""))[:96]
-        if item.status == "analyzing":
-            return "正在分析频谱与动态范围，稍候查看结果。"
-        if item.status == "cancelled":
-            return "扫描已取消，该曲目未完成分析。"
-        return "等待分析。"
-    if detail.get("insufficient"):
-        return "数据不足（静音或过短），未参与真假判定。"
-    if label == "疑似升频":
-        return detail.get("upscale_hint") or "采样率/位深与有效带宽不匹配。"
-    if label in ("有损转码", "假无损"):
-        reasons = list(item.fake_reasons or [])
-        if reasons:
-            return "；".join(reasons) + "。"
-        return "频谱特征与无损文件不符，建议复核。"
-    cutoffs = detail.get("cutoffs") or {}
-    try:
-        cutoff = float(cutoffs.get("-60dB", item.cutoff_60db) or 0)
-    except (TypeError, ValueError):
-        cutoff = 0.0
-    try:
-        dr = float(detail.get("dr", item.dr) or 0)
-    except (TypeError, ValueError):
-        dr = 0.0
-    if cutoff > 0:
-        return f"频谱延伸至 {cutoff / 1000:.1f} kHz，未见有损截断；动态范围 DR {dr:.1f}。"
-    return f"未发现截断或转码痕迹；动态范围 DR {dr:.1f}。"
-
-
-def verdict_note(item: ResultItem) -> tuple[str, str]:
-    """Inspector 提示卡（图标, 文本）；只复述已有证据，不新增结论。"""
-    label, tone = verdict_for(item)
-    detail = item.detail or {}
-    if item.status == "error":
-        return "alert", item.error_message or "分析失败，请检查文件是否损坏。"
-    if item.status == "drm":
-        hint = detail.get("drm_hint", "")
-        base = item.error_message or "受 DRM 保护，未进入分析。"
-        return "shield", base + (" " + hint if hint else "")
-    if item.status == "analyzing":
-        return "clock", "正在分析中，结果回填后自动刷新。"
-    if item.status in ("pending", "cancelled"):
-        return "clock", "等待扫描完成；已取消的行不会参与汇总统计。"
-    if detail.get("insufficient"):
-        return "alert", "数据不足（静音或过短），未参与真假判定。"
-    if tone == "warn" and label == "疑似升频":
-        return "alert", detail.get("upscale_hint") or "疑似升频提示，具体以完整详情为准。"
-    if tone == "bad":
-        reasons = list(item.fake_reasons or [])
-        if reasons:
-            return "alert", "；".join(reasons)
-        return "alert", "频谱特征与无损文件不符。"
-    return "check", "频谱连续性正常，未发现截断或转码痕迹。"
+# verdict_summary / verdict_note 的单一实现在 core/verdicts.py（BL-001）；
+# 本模块从那里再导出，导入路径与行为不变。
 
 
 def mark_summary(rows) -> tuple[str, str]:

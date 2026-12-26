@@ -11,11 +11,10 @@ v2.0 起 ResultTable（widgets/result_table.py）内部改走本模块；
 对外 API 不变，main_window 零改动。
 """
 
-from enum import Enum
-
 from PyQt6.QtCore import (QAbstractTableModel, QModelIndex, QSortFilterProxyModel,
                           Qt)
 
+from core.verdicts import StatusKind, kind_of
 from models.result_item import (STATUS_ANALYZING, STATUS_CANCELLED, STATUS_DONE,
                                 STATUS_DRM, STATUS_ERROR, STATUS_PENDING,
                                 ResultItem)
@@ -44,15 +43,8 @@ _SEVERITY_COLOR = {"high": COLOR_MARK_HIGH, "medium": COLOR_MARK_MEDIUM,
                    "low": COLOR_MARK_LOW}
 
 
-class StatusKind(Enum):
-    TRUE = "true"
-    FAKE = "fake"
-    ERROR = "error"
-    ANALYZING = "analyzing"
-    PENDING = "pending"
-    CANCELLED = "cancelled"
-    DRM = "drm"
-
+# StatusKind / kind_of 的单一实现在 core/verdicts.py（BL-001 / DEP-01，Qt-free）；
+# 本模块从那里再导出，GUI 侧导入路径与行为不变。
 
 _STATUS_TEXT = {
     StatusKind.TRUE: "● 真无损",
@@ -74,18 +66,7 @@ _STATUS_COLOR = {
 }
 
 
-def kind_of(item: ResultItem) -> StatusKind:
-    if item.status == STATUS_DONE:
-        return StatusKind.FAKE if item.is_fake else StatusKind.TRUE
-    if item.status == STATUS_ERROR:
-        return StatusKind.ERROR
-    if item.status == STATUS_ANALYZING:
-        return StatusKind.ANALYZING
-    if item.status == STATUS_CANCELLED:
-        return StatusKind.CANCELLED
-    if item.status == STATUS_DRM:
-        return StatusKind.DRM
-    return StatusKind.PENDING
+# kind_of 已在 core/verdicts.py（BL-001 / DEP-01），本模块只做再导出。
 
 
 def _mark_sort_key(rows: list) -> tuple:
