@@ -95,9 +95,28 @@ def main() -> int:
         proc = run(["capabilities"], tmp, env)
         data = json.loads(proc.stdout.decode("utf-8"))["data"]
         names = [item["name"] for item in data["commands"]]
-        check("冻结包 capabilities 列出六个命令",
+        check("冻结包 capabilities 列出九个命令",
               names == ["capabilities", "version", "doctor", "scan", "query",
-                        "report"], str(names))
+                        "report", "duplicates", "receipts", "advise"], str(names))
+        for command in ("duplicates", "receipts", "advise"):
+            proc = run([command, str(lib), "--redact-paths"], tmp, env)
+            ok_json = False
+            envelope = None
+            try:
+                envelope = json.loads(proc.stdout.decode("utf-8"))
+                ok_json = True
+            except Exception:  # noqa: BLE001
+                pass
+            data = (envelope or {}).get("data") or {}
+            check(f"冻结 {command} 未扫描库只读返回空结果 + 脱敏",
+                  proc.returncode == 0 and ok_json and envelope.get("ok") is True
+                  and data.get("has_db") is False and data.get("root") == "<ROOT>"
+                  and "\\" not in str(data.get("root"))
+                  and LOG_LINE.search(proc.stdout.decode("utf-8", "replace")) is None,
+                  f"exit={proc.returncode} stdout={proc.stdout[:200]!r} "
+                  f"stderr={proc.stderr[:200]!r}")
+            check(f"冻结 {command} 不创建 .soniccheck",
+                  not (lib / ".soniccheck").exists())
 
         proc = run(["doctor", "--dir", str(lib)], tmp, env)
         data = json.loads(proc.stdout.decode("utf-8"))["data"]

@@ -42,6 +42,9 @@ FORMAT_CHOICES: Dict[str, Tuple[str, ...]] = {
     "scan": ("json", "text", "jsonl"),
     "query": ("json", "text"),
     "report": ("json", "md", "html"),
+    "duplicates": ("json", "text"),
+    "receipts": ("json", "text"),
+    "advise": ("json", "text"),
 }
 
 # 供 capabilities 输出的全局参数表（与 build_global_parser 保持一致）
@@ -62,6 +65,10 @@ GLOBAL_OPTIONS: List[dict] = [
      "description": "诊断日志额外落文件（stderr 之外）"},
     {"name": "--quiet", "type": "flag", "default": False,
      "description": "抑制 stderr 进度与 INFO，不抑制错误"},
+    {"name": "--redact-paths", "type": "flag", "default": False,
+     "description": "隐私脱敏：把输出里的曲库根路径替换为 <ROOT>"
+                    "（data / warnings / error.details / report 正文 / jsonl 事件；"
+                    "meta.out 保留实际文件路径以便定位文件）"},
     {"name": "--version", "type": "flag", "default": False,
      "description": "等同 version 命令"},
     {"name": "-h/--help", "type": "flag", "default": False,
@@ -69,14 +76,17 @@ GLOBAL_OPTIONS: List[dict] = [
 ]
 
 # 在命令之后也接受的全局选项（写后覆盖写前）
-_SHARED_GLOBAL_OPTIONS = ("--format", "--out", "--pretty", "--log-file", "--quiet")
+_SHARED_GLOBAL_OPTIONS = ("--format", "--out", "--pretty", "--log-file",
+                          "--quiet", "--redact-paths")
 
-IMPLEMENTED = ("capabilities", "version", "doctor", "scan", "query", "report")
+IMPLEMENTED = ("capabilities", "version", "doctor", "scan", "query", "report",
+               "duplicates", "receipts", "advise")
 
 #: 各已实现命令所属阶段（capabilities.commands[].phase）
 COMMAND_PHASES: Dict[str, int] = {
     "capabilities": 0, "version": 0, "doctor": 0,
     "scan": 1, "query": 1, "report": 1,
+    "duplicates": 2, "receipts": 2, "advise": 2,
 }
 
 #: 各命令的输出 schema 标识（cli_schema_version 1.0 内稳定）
@@ -87,6 +97,9 @@ COMMAND_OUTPUT_SCHEMAS: Dict[str, str] = {
     "scan": "cli.scan/1.0",
     "query": "cli.query/1.0",
     "report": "cli.report/1.0",
+    "duplicates": "cli.duplicates/1.0",
+    "receipts": "cli.receipts/1.0",
+    "advise": "cli.advise/1.0",
 }
 
 COMMAND_BRIEFS: Dict[str, str] = {
@@ -98,6 +111,10 @@ COMMAND_BRIEFS: Dict[str, str] = {
     "query": "查询已扫描结果，按六态 / 评分 / 标记 / 搜索过滤并分页（只读）",
     "report": "生成确定性报告（汇总、六态分布、失败 / DRM、重点条目；"
               "json / md / html）",
+    "duplicates": "只读列出库内重复组与证据（标签 / 内容签名 / 声纹 / 哈希线索），"
+                  "不改任何文件",
+    "receipts": "只读查看历史操作批次回执与可撤销状态（--batch-id 查看单批次明细）",
+    "advise": "按扫描结果生成带证据的规则建议（advisory[]；不接 LLM、不改文件）",
 }
 
 _DIR_PARAM = {
@@ -163,6 +180,34 @@ COMMAND_PARAMS: Dict[str, List[dict]] = {
         {"name": "--top", "type": "int", "min": 0, "max": 1000, "default": 10,
          "description": "重点条目 / 失败 / DRM 各列前 N 条（0 表示不列，默认 10）"},
     ],
+    "duplicates": [
+        dict(_DIR_PARAM),
+        {"name": "--min-score", "type": "float", "min": 0, "max": 100,
+         "default": None,
+         "description": "只保留「建议保留项」评分 ≥ N 的重复组（0~100，含端点）；"
+                        "保留项无评分（未完成 / 数据不足）的组被排除"},
+        {"name": "--limit", "type": "int", "min": 1, "max": 1000, "default": 50,
+         "description": "最多返回重复组数 1~1000（默认 50）"},
+        {"name": "--include-ignored", "type": "flag", "default": False,
+         "description": "同时返回已人工处理（marks 状态 keep / ignored）的重复组；"
+                        "默认只列待处理或未建标记的组"},
+    ],
+    "receipts": [
+        dict(_DIR_PARAM),
+        {"name": "--limit", "type": "int", "min": 1, "max": 500, "default": 20,
+         "description": "列表模式返回的批次数 1~500（默认 20，按批次 id 倒序）"},
+        {"name": "--batch-id", "type": "int", "min": 1, "max": 2147483647,
+         "default": None,
+         "description": "查看单个批次的回执明细与逐条可撤销状态；不存在报 E_BATCH_NOT_FOUND（10）"},
+    ],
+    "advise": [
+        dict(_DIR_PARAM),
+        {"name": "--min-severity", "type": "choice",
+         "choices": ["high", "medium", "low"], "default": "low",
+         "description": "最低严重度阈值：high 只给高优先 / medium 含中 / low 含全部（默认 low）"},
+        {"name": "--limit", "type": "int", "min": 1, "max": 1000, "default": 100,
+         "description": "最多返回建议条数 1~1000（默认 100；total 仍给出过滤后的总数）"},
+    ],
 }
 
 
@@ -170,12 +215,6 @@ COMMAND_PARAMS: Dict[str, List[dict]] = {
 # phase 取计划书 §十 的批次；verify / sentinel 在 §5.2 归入第一阶段命令面，
 # 但 §十 未给明确批次，这里标 "1-2" 并在 summary 里说明。
 PLANNED: Dict[str, dict] = {
-    "duplicates": {"name": "duplicates", "phase": "2",
-                   "summary": "只读列出重复组与声纹 / 哈希线索"},
-    "receipts": {"name": "receipts", "phase": "2",
-                 "summary": "只读查看历史操作回执与批次"},
-    "advise": {"name": "advise", "phase": "2",
-               "summary": "规则化建议（带 rule_id / evidence / source）"},
     "export": {"name": "export", "phase": "2",
                "summary": "统一导出 CSV / HTML / Markdown / JSON"},
     "verify": {"name": "verify", "phase": "1-2",
@@ -272,6 +311,8 @@ def build_global_parser() -> argparse.ArgumentParser:
     parser.add_argument("--out", default="")
     parser.add_argument("--log-file", dest="log_file", default="")
     parser.add_argument("--quiet", action="store_true")
+    parser.add_argument("--redact-paths", dest="redact_paths",
+                        action="store_true")
     parser.add_argument("--version", action="store_true")
     parser.add_argument("-h", "--help", dest="help", action="store_true")
     return parser
@@ -285,6 +326,8 @@ def _add_shared_globals(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--out", default=sup)
     parser.add_argument("--log-file", dest="log_file", default=sup)
     parser.add_argument("--quiet", action="store_true", default=sup)
+    parser.add_argument("--redact-paths", dest="redact_paths",
+                        action="store_true", default=sup)
 
 
 def build_command_parser(command: str) -> argparse.ArgumentParser:
@@ -332,7 +375,8 @@ def build_command_parser(command: str) -> argparse.ArgumentParser:
 
 
 _GLOBAL_VALUE_OPTS = ("--format", "--out", "--log-file")
-_GLOBAL_FLAG_OPTS = ("--pretty", "--quiet", "--version", "-h", "--help")
+_GLOBAL_FLAG_OPTS = ("--pretty", "--quiet", "--version", "-h", "--help",
+                     "--redact-paths")
 
 
 def split_argv(argv: List[str]) -> Tuple[argparse.Namespace, str, List[str]]:

@@ -136,3 +136,50 @@ def write_text_atomic(path, text: str, *, what: str = "--out") -> dict:
 def write_out_file(path: str, text: str) -> dict:
     """把完整 envelope 写入 ``--out``，返回 ``meta.out``（绝对路径 / 字节数 / sha256）。"""
     return write_text_atomic(path, text, what="--out")
+
+
+def _root_variants(roots) -> list:
+    """根路径变体：原样 + 正 / 反斜杠互换，去重后按长度降序（最长优先）。"""
+    seen, out = set(), []
+    for raw in roots or []:
+        text = str(raw or "").strip()
+        if not text:
+            continue
+        for variant in (text, text.replace("\\", "/"), text.replace("/", "\\")):
+            variant = variant.rstrip("/\\")
+            if len(variant) < 2:
+                continue
+            key = variant.lower()
+            if key not in seen:
+                seen.add(key)
+                out.append(variant)
+    out.sort(key=len, reverse=True)
+    return out
+
+
+def redact_paths(obj, roots):
+    """把对象中所有字符串里的根路径替换为 ``<ROOT>``（递归，返回新对象）。
+
+    ``roots`` 是曲库根等需要隐藏的路径前缀（自动生成正 / 反斜杠变体，
+    大小写不敏感）。只做字面量替换，不解析语义；非根路径中的用户目录
+    （配置目录 / 临时目录等）不在此列，文档已明确范围。
+    """
+    import re as _re
+    variants = _root_variants(roots)
+    if not variants:
+        return obj
+    pattern = _re.compile("|".join(_re.escape(v) for v in variants),
+                          _re.IGNORECASE)
+
+    def _walk(value):
+        if isinstance(value, str):
+            return pattern.sub("<ROOT>", value)
+        if isinstance(value, list):
+            return [_walk(item) for item in value]
+        if isinstance(value, tuple):
+            return [_walk(item) for item in value]
+        if isinstance(value, dict):
+            return {key: _walk(item) for key, item in value.items()}
+        return value
+
+    return _walk(obj)

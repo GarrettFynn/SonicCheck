@@ -22,14 +22,17 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, Optional
 
 from cli import args as cli_args
+from cli.commands import advise as cmd_advise
 from cli.commands import capabilities as cmd_capabilities
 from cli.commands import doctor as cmd_doctor
+from cli.commands import duplicates as cmd_duplicates
 from cli.commands import query as cmd_query
+from cli.commands import receipts as cmd_receipts
 from cli.commands import report as cmd_report
 from cli.commands import scan as cmd_scan
 from cli.errors import EXIT_OK, CliError
-from cli.protocol import (build_envelope, dumps, jsonl_line, render_text,
-                          write_out_file, write_stdout)
+from cli.protocol import (build_envelope, dumps, jsonl_line, redact_paths,
+                          render_text, write_out_file, write_stdout)
 from cli.runtime import Runtime, configure_logging
 
 COMMANDS: Dict[str, Callable[["Context", Optional[object]], object]] = {
@@ -39,6 +42,9 @@ COMMANDS: Dict[str, Callable[["Context", Optional[object]], object]] = {
     "scan": cmd_scan.run_scan,
     "query": cmd_query.run_query,
     "report": cmd_report.run_report,
+    "duplicates": cmd_duplicates.run_duplicates,
+    "receipts": cmd_receipts.run_receipts,
+    "advise": cmd_advise.run_advise,
 }
 
 
@@ -55,15 +61,32 @@ class Context:
     #: 命令自己写了 --out（report 的报告正文）时置 True，_emit 不再覆盖该文件
     handled_out: bool = False
     out_info: Optional[dict] = None
+    #: --redact-paths 需要隐藏的根路径（曲库根 / 状态库路径等）
+    redact_roots: list = field(default_factory=list)
 
     def warn(self, message: str) -> None:
         self.warnings.append(message)
         self.log.warning(message)
 
+    def add_redact_root(self, value) -> None:
+        text = str(value or "").strip()
+        if text and text not in self.redact_roots:
+            self.redact_roots.append(text)
+
+    @property
+    def redact_enabled(self) -> bool:
+        return bool(getattr(self.globals, "redact_paths", False))
+
+    def redact(self, obj):
+        """按全局 --redact-paths 脱敏对象中的根路径（未开启时原样返回）。"""
+        if not self.redact_enabled or not self.redact_roots:
+            return obj
+        return redact_paths(obj, self.redact_roots)
+
     def emit_event(self, event: dict) -> None:
-        """输出一条 JSONL 事件（非 jsonl 模式下静默丢弃）。"""
+        """输出一条 JSONL 事件（非 jsonl 模式下静默丢弃；按需脱敏）。"""
         if self.event_sink is not None:
-            self.event_sink(event)
+            self.event_sink(self.redact(event) if self.redact_enabled else event)
 
 
 def main(argv=None, *, commands=None) -> int:
@@ -139,14 +162,20 @@ def _run(argv, out_stream, commands) -> int:
                 ctx.event_sink = lambda event: write_stdout(  # noqa: E731
                     out_stream, jsonl_line(event) + "\n")
             data = commands[command](ctx, ns)
+            if isinstance(data, dict) and data.get("root"):
+                ctx.add_redact_root(data.get("root"))
+            warnings = list(ctx.warnings)
+            if ctx.redact_enabled:
+                data = ctx.redact(data)
+                warnings = [ctx.redact(w) for w in warnings]
             if ctx.event_sink is not None:
                 ctx.event_sink({"event": "result", "ok": True,
                                 "command": command, "data": data,
-                                "warnings": list(ctx.warnings),
+                                "warnings": warnings,
                                 "meta": rt.meta()})
                 return EXIT_OK
             return _emit(build_envelope(command, data, meta=rt.meta(),
-                                        warnings=ctx.warnings),
+                                        warnings=warnings),
                          globals_ns, out_stream, ctx=ctx)
 
         if globals_ns.format not in ("json", "text"):
@@ -205,19 +234,24 @@ def _emit(envelope: dict, globals_ns, out_stream, ctx=None) -> int:
 
 def _fail(err: CliError, command: str, ctx, globals_ns, out_stream,
           rt: Runtime) -> int:
+    error = err.to_dict()
+    warnings = list(ctx.warnings if ctx else [])
+    if ctx is not None and ctx.redact_enabled:
+        error = ctx.redact(error)
+        warnings = [ctx.redact(w) for w in warnings]
     # scan --format jsonl：失败也要以 JSONL 事件收尾（末行 event=error）
     if ctx is not None and ctx.event_sink is not None and command == "scan":
         payload = {"event": "error", "ok": False, "command": command,
-                   "error": err.to_dict(),
-                   "warnings": list(ctx.warnings if ctx else []),
+                   "error": error,
+                   "warnings": warnings,
                    "meta": rt.meta()}
         try:
             ctx.event_sink(payload)
         except BrokenPipeError:
             pass
         return err.exit_code
-    envelope = build_envelope(command, None, ok=False, error=err.to_dict(),
-                              warnings=(ctx.warnings if ctx else []),
+    envelope = build_envelope(command, None, ok=False, error=error,
+                              warnings=warnings,
                               meta=rt.meta())
     # 失败时只写 stdout：不写 --out 文件（既不把 error envelope 覆盖进用户的
     # report.md 等目标文件，也避免 --out 本身不可写时二次抛错吞掉原始错误）。

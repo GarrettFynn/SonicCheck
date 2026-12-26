@@ -50,6 +50,9 @@ COMMAND_EXIT_CODES = {
     "scan": [0, 2, 3, 4, 6, 13, 20, 130],
     "query": [0, 2, 13, 20],
     "report": [0, 2, 13, 20],
+    "duplicates": [0, 2, 13, 20],
+    "receipts": [0, 2, 10, 13, 20],
+    "advise": [0, 2, 13, 20],
 }
 
 
@@ -79,9 +82,13 @@ def run_capabilities(ctx, ns=None) -> dict:
                      "末行 result 或 error）；其他命令仅 json / text；"
                      "report 另支持 md / html（必须配合 --out）",
             "state_db": "scan 复用并刷新 <dir>/.soniccheck 分析缓存（与 GUI 同源）；"
-                        "query / report 只读打开（不建文件）；均不改音频 / 标签 / 目录结构",
+                        "query / report / duplicates / receipts / advise 只读打开"
+                        "（不建文件、不写库）；均不改音频 / 标签 / 目录结构",
             "exit_codes": "0 成功 / 2 参数 / 3 无音频 / 4 全部失败 / 6 部分失败 / "
-                          "13 路径或 ffmpeg / 20 内部 / 130 中断",
+                          "10 计划或回执批次不存在 / 13 路径或 ffmpeg / 20 内部 / 130 中断",
+            "redact_paths": "--redact-paths 把输出里的曲库根路径替换为 <ROOT>"
+                            "（data / warnings / error.details / report 正文 / jsonl 事件；"
+                            "meta.out 保留实际路径）",
         },
         "global_params": cli_args.GLOBAL_OPTIONS,
         "commands": [_command_entry(name) for name in cli_args.IMPLEMENTED],

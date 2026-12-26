@@ -190,3 +190,76 @@ def drm_rows_on_disk(root: Path, known_rels, marks_map: dict = None) -> list:
         out.append(row)
     out.sort(key=lambda r: (r.get("rel_path") or "").lower())
     return out
+
+
+def fetch_dup_rows(conn: sqlite3.Connection) -> list:
+    """Phase 2 只读查重：tracks 全列（不取 spectrum），带声纹 / 哈希缓存列。"""
+    rows = conn.execute(
+        "SELECT rel_path, size, mtime, quick_hash, engine_version,"
+        " analyze_seconds, is_fake, insufficient, score, fake_reasons,"
+        " metrics, last_checked, fingerprint, fp_size, fp_mtime, fp_version,"
+        " content_hash, hash_size, hash_mtime, hash_algo"
+        " FROM tracks ORDER BY rel_path").fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        fp = d.get("fingerprint")
+        if fp is not None and not isinstance(fp, bytes):
+            try:
+                fp = bytes(fp)
+            except (TypeError, ValueError):
+                fp = b""
+        d["fingerprint"] = fp or b""
+        out.append(d)
+    return out
+
+
+def fetch_duplicate_decisions(conn: sqlite3.Connection) -> dict:
+    """duplicate 标记的人工决定状态 → {group_key: "none|pending|keep|ignored|mixed"}。
+
+    ``decided`` 由调用方按状态集合判断（见 ``is_decided_state``）。
+    读不到 marks 表时返回空 dict（老库 / 极简库按「未建标记」处理）。
+    """
+    out = {}
+    try:
+        rows = conn.execute(
+            "SELECT group_key, status, COUNT(*) AS n FROM marks"
+            " WHERE kind='duplicate' AND group_key<>''"
+            " GROUP BY group_key, status").fetchall()
+    except sqlite3.Error:
+        return out
+    states = {}
+    for r in rows:
+        states.setdefault(str(r["group_key"]), set()).add(str(r["status"]))
+    for key, values in states.items():
+        if len(values) == 1:
+            out[key] = next(iter(values))
+        else:
+            out[key] = "mixed"
+    return out
+
+
+def is_decided_state(state: str) -> bool:
+    """duplicate 组是否已被人工处理（keep / ignored / 含决定项的 mixed）。"""
+    return str(state or "none") in ("keep", "ignored", "mixed")
+
+
+def count_batches(conn: sqlite3.Connection) -> int:
+    try:
+        row = conn.execute("SELECT COUNT(*) FROM batches").fetchone()
+        return int(row[0]) if row else 0
+    except sqlite3.Error:
+        return 0
+
+
+def receipt_db(conn: sqlite3.Connection, root: Path):
+    """只读挂接 LibraryDB（不调 open / close，不 checkpoint，不写库）。
+
+    ``core.receipts`` 只用到 ``get_batch / list_batches / journal_of_batch /
+    list_decisions`` 这些纯读方法；这里只把已打开的只读连接挂到实例上，
+    用完由调用方直接关闭 ``conn``。
+    """
+    from core.library_db import LibraryDB
+    db = LibraryDB(str(root))
+    db._conn = conn
+    return db

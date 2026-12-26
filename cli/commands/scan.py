@@ -113,6 +113,7 @@ def run_scan(ctx, ns) -> dict:
     from core.verdicts import verdict_counts
 
     root = validate_root(ns.dir)
+    ctx.add_redact_root(root)
     threads = int(getattr(ns, "threads", 8))
     seconds = int(getattr(ns, "seconds", 30))
     fresh = bool(getattr(ns, "fresh", False))

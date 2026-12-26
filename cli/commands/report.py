@@ -374,6 +374,10 @@ def run_report(ctx, ns) -> dict:
         db_schema_version=db_schema, last_checked=last_checked, marks=marks,
         fmt=fmt, top=top, include_rows=include_rows,
         warnings=list(ctx.warnings))
+    # --redact-paths：正文（含 --out 的 json / md / html 文件）同样脱敏根路径
+    ctx.add_redact_root(root)
+    if ctx.redact_enabled:
+        doc = ctx.redact(doc)
 
     if out_path:
         if fmt == "md":
