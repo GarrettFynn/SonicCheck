@@ -6,7 +6,9 @@
 - 退出码沿用旧 CLI 的 0 / 2 / 3 / 4 / 5，并按计划书 §6.3 扩展 6 / 10–14 / 20 / 21 / 130；
 - 每个错误带 ``retryable``（PRD B-11）：AI 据此决定重试 / 改参 / 停手；
 - 2026-12-27 拍板（Q9~Q11）：``E_FFMPEG_MISSING``=13、``E_INTERRUPTED``=130、
-  新增 ``E_PARTIAL_FAILED``=6（EX-16 / EX-20 共用）。
+  新增 ``E_PARTIAL_FAILED``=6（EX-16 / EX-20 共用）；
+- 2026-12-27 Phase 3 Step 3：新增 ``E_PLAN_INVALID``=13（计划文件损坏 / schema 不符 /
+  摘要对不上；与 ``core.plan_store.PlanInvalidError.code`` 同名，直接映射）。
 """
 
 from typing import Dict, Tuple
@@ -29,6 +31,7 @@ ERROR_SPECS: Dict[str, Tuple[int, bool, str]] = {
     "E_CONFIRM_REQUIRED": (11, False, "写操作缺少 --confirm"),
     "E_CONFIRM_MISMATCH": (11, False, "确认内容与计划不匹配"),
     "E_STATE_CONFLICT": (12, False, "状态冲突：文件已变化 / 计划失效"),
+    "E_PLAN_INVALID": (13, False, "计划文件损坏 / schema 不符 / 摘要对不上 / 状态非法"),
     "E_PATH_NOT_FOUND": (13, False, "路径不存在"),
     "E_PATH_NOT_DIR": (13, False, "路径不是目录"),
     "E_PATH_FORBIDDEN": (13, False, "路径被拒绝（含 .. 逃逸）"),

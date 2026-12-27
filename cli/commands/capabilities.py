@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""capabilities / version 命令（Phase 0）。
+"""capabilities / version 命令（Phase 0 骨架 → Phase 3 写命令接入）。
 
 ``capabilities`` 让 AI 只凭一次调用就知道：有哪些命令、参数范围、输出 schema
-标识、退出码与错误码、通道约定与安全红线；``planned`` 列出已规划未实现的命令
-及其所属阶段（调用它们会得到 ``E_NOT_IMPLEMENTED``）。
+标识、退出码与错误码、通道约定与安全红线；``planned`` / ``planned_subcommands``
+列出已规划未实现的命令与二级子命令（调用它们会得到 ``E_NOT_IMPLEMENTED``）。
+
+Phase 3 起每个命令条目都带统一的写入面字段（``read_only`` / ``writes`` /
+``writes_files`` / ``writes_state_db`` / ``writes_plan_file``），``plan`` 额外带
+``subcommands``（含未实现的 ``dedupe`` / ``tag-write``）；``write_operations``
+给出「plan → show-plan → apply --confirm」的写操作约定与写锁 / 安全模式口径。
 
 ``version`` 与 ``capabilities`` 共用同一份版本上下文，故放在同一模块
 （计划书 §9.1 的 commands 清单未给 version 单独文件，落点在此）。
@@ -27,19 +32,43 @@ def run_version(ctx, ns=None) -> dict:
     }
 
 
+#: 写命令的写入面（只读命令一律 read_only=True / writes=False）
+#: writes        会不会改动磁盘（计划文件 / 状态库 / 业务文件任一）
+#: writes_files  会不会改动业务文件（音频 / 歌词 / 目录结构）
+#: writes_state_db 会不会写 .soniccheck/library.db（journal / 批次 / 标记）
+#: writes_plan_file 会不会写 .soniccheck/ai/plans/*.json
+WRITE_SPECS = {
+    "plan": {"writes": True, "writes_files": False, "writes_state_db": False,
+             "writes_plan_file": True},
+    "apply": {"writes": True, "writes_files": True, "writes_state_db": True,
+              "writes_plan_file": True},
+    "undo": {"writes": True, "writes_files": True, "writes_state_db": True,
+             "writes_plan_file": False},
+    "cancel-plan": {"writes": True, "writes_files": False,
+                    "writes_state_db": False, "writes_plan_file": True},
+}
+
+
 def _command_entry(name: str) -> dict:
-    return {
+    spec = WRITE_SPECS.get(name, {})
+    writes = bool(spec.get("writes", False))
+    entry = {
         "name": name,
         "summary": cli_args.COMMAND_BRIEFS[name],
         "phase": cli_args.COMMAND_PHASES[name],
-        "read_only": True,
-        "writes": False,
+        "read_only": not writes,
+        "writes": writes,
+        "writes_files": bool(spec.get("writes_files", False)),
         # scan / sentinel --write 只刷新或补记状态库（与 GUI 同源），不改音频 / 标签 / 目录结构
-        "writes_state_db": name in ("scan", "sentinel"),
+        "writes_state_db": bool(spec.get("writes_state_db",
+                                        name in ("scan", "sentinel"))),
+        "writes_plan_file": bool(spec.get("writes_plan_file", False)),
         "params": cli_args.COMMAND_PARAMS.get(name, []),
         "output_schema": cli_args.COMMAND_OUTPUT_SCHEMAS[name],
         "exit_codes": list(COMMAND_EXIT_CODES[name]),
+        "subcommands": cli_args.subcommand_specs(name),
     }
+    return entry
 
 
 #: 各命令可能返回的退出码（成功 0 + 该命令可能触发的错误码对应值）
@@ -56,6 +85,15 @@ COMMAND_EXIT_CODES = {
     "verify": [0, 2, 5, 13, 20],
     "sentinel": [0, 2, 13, 20],
     "export": [0, 2, 3, 13, 20],
+    # Phase 3 写命令
+    "plan": [0, 2, 12, 13, 20],
+    "plans": [0, 2, 13, 20],
+    "show-plan": [0, 2, 10, 13, 20],
+    "apply": [0, 2, 6, 10, 11, 12, 13, 14, 20, 130],
+    # undo 另含 12：安全模式拒绝执行撤销（Q-07 拍板，E_STATE_CONFLICT）
+    "undo": [0, 2, 6, 10, 11, 12, 13, 14, 20, 130],
+    # cancel-plan 另含 12：计划已执行 / 已作废时拒绝取消（E_STATE_CONFLICT）
+    "cancel-plan": [0, 2, 10, 12, 13, 20],
 }
 
 
@@ -87,11 +125,26 @@ def run_capabilities(ctx, ns=None) -> dict:
                      "export 取 csv / html / md / json（必须配合 --out）",
             "state_db": "scan 复用并刷新 <dir>/.soniccheck 分析缓存（与 GUI 同源）；"
                         "sentinel 默认 dry-run 只读，仅 --write 时补记「新歌」标记与哨兵快照；"
-                        "query / report / duplicates / receipts / advise / verify / export 只读打开"
-                        "（不建文件、不写库）；均不改音频 / 标签 / 目录结构",
+                        "query / report / duplicates / receipts / advise / verify / export / "
+                        "plans / show-plan 只读打开（不建文件、不写库）；"
+                        "apply / undo 会写 journal 与整库 .bak；均不改音频 / 标签 / 目录结构"
+                        "（apply / undo 执行除外，见 write_ops）",
+            "write_ops": "写操作一律 plan → show-plan 复核 → apply --confirm；"
+                         "apply 前做设置 / 计划状态 / 确认 / 写锁 / 指纹全量校验，"
+                         "任一不过即零写入（计划只会被置为 conflict）；"
+                         "undo 执行需 --confirm，--dry-run 为只读预览；"
+                         "plan 只写 <dir>/.soniccheck/ai/plans/，不改任何音频",
+            "lock": "apply / undo 取 <dir>/.soniccheck/write.lock 写锁；"
+                    "被占用报 E_LIB_LOCKED（14，retryable=true）；"
+                    "doctor 用非破坏性探测报告锁状态（不取锁、不建文件）",
+            "safe_mode": "安全模式（用户设置或 --safe-mode on）：rename 复制到 "
+                         "<曲库父>/<曲库名>_安全输出，源文件零改动、记 copy、"
+                         "不可自动撤销；organize 与 undo 执行直接拒绝（12）",
             "exit_codes": "0 成功 / 2 参数 / 3 无音频或无可导出结果 / 4 全部失败 / "
-                          "5 校验不一致 / 6 部分失败 / "
-                          "10 计划或回执批次不存在 / 13 路径或清单或 ffmpeg / 20 内部 / 130 中断",
+                          "5 校验不一致 / 6 部分失败 / 10 计划或回执批次不存在、"
+                          "已过期或已取消 / 11 缺少 --confirm 或摘要不符 / "
+                          "12 状态冲突 / 13 路径、计划文件或环境缺失 / 14 曲库被占用 / "
+                          "20 内部 / 21 可选 LLM 不可用 / 130 中断",
             "redact_paths": "--redact-paths 把输出里的曲库根路径替换为 <ROOT>"
                             "（data / warnings / error.details / report 与 export 正文 / jsonl 事件；"
                             "meta.out 保留实际路径）",
@@ -99,16 +152,28 @@ def run_capabilities(ctx, ns=None) -> dict:
         "global_params": cli_args.GLOBAL_OPTIONS,
         "commands": [_command_entry(name) for name in cli_args.IMPLEMENTED],
         "planned": [dict(item) for item in cli_args.PLANNED.values()],
+        "planned_subcommands": {name: list(subs) for name, subs
+                                in cli_args.PLANNED_SUBCOMMANDS.items()},
         "write_operations": {
-            "available": [],
-            "planned": ["rename", "organize"],
-            "policy": "plan → apply --confirm；全程可撤销；不提供删除命令",
+            "available": ["rename", "organize"],
+            "planned": [],
+            "policy": "plan → show-plan → apply --confirm；全程可撤销"
+                      "（安全模式副本除外）；不提供删除命令",
+            "commands": {
+                "plan": "plan rename|organize <dir>（只写计划文件）",
+                "apply": "apply <dir> <plan_id> --confirm",
+                "undo": "undo <dir> <batch_id> --confirm（--dry-run 预览）",
+                "cancel-plan": "cancel-plan <dir> <plan_id>",
+            },
+            "not_implemented": ["plan dedupe", "plan tag-write"],
         },
         "exit_codes": exit_code_table(),
         "error_codes": error_catalog(),
         "safety": {
             "read_only_default": True,
             "plan_then_confirm": True,
+            "write_requires_confirm": True,
+            "lock_before_write": True,
             "undoable": True,
             "no_delete": True,
             "no_telemetry": True,

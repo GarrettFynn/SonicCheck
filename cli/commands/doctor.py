@@ -7,6 +7,8 @@
 - 状态库一律用 sqlite3 只读 URI（``mode=ro``，必要时退回 ``immutable=1``）检查，
   **不调用** ``LibraryDB.open()``——它会建目录、建表并对坏库隔离重建；
 - 权限与磁盘只做探测（``os.access`` / ``shutil.disk_usage``）；
+- 曲库写锁只做**非破坏性探测**（``core.wlock.probe_write_lock``：读锁文件里的
+  持有者诊断 JSON + 判 pid 存活，不取锁、不建文件、不写任何内容）；
 - ffmpeg / ffprobe 会试跑 ``-version``，确认「找到」不等于「可用」；
 - ``ai_config.json`` 只报告是否存在 / 是否启用，**绝不输出任何凭据**。
 
@@ -236,6 +238,40 @@ def _state_db_check(root: Path, ctx) -> dict:
                   hint="状态库损坏或不可读；先备份 .soniccheck 再让 GUI 打开重建")
 
 
+def _lock_check(root: Path) -> dict:
+    """曲库写锁体检（Phase 3 / DEP-03）：**非破坏性探测**，不取锁、不建文件。
+
+    ``probe_write_lock`` 只读锁文件里的持有者诊断 JSON 并判 pid 是否存活：
+    「锁文件在但没有持有者记录」= 空闲（放锁后会清空记录）。占用本身是瞬时状态，
+    不算环境不健康（``ok`` 仍为 True），但会给出 ``writes_blocked`` 与 hint。
+    """
+    from core.wlock import probe_write_lock
+    try:
+        info = probe_write_lock(str(root))
+    except Exception as exc:  # noqa: BLE001 —— 体检要把原因报出来，不抛
+        return _check("lock", False, "unavailable",
+                      detail=f"{type(exc).__name__}: {exc}",
+                      hint="写锁探测失败；apply / undo 可能报 E_PATH_NOT_WRITABLE")
+    path = str(info.get("lock_path") or "")
+    if not info.get("checked"):
+        return _check("lock", False, "unavailable", path=path,
+                      detail=str(info.get("error") or ""),
+                      hint="写锁不可用（非 Windows）；apply / undo 会报 E_PATH_NOT_WRITABLE")
+    holder = info.get("holder") or {}
+    if info.get("locked"):
+        return _check(
+            "lock", True, "held", path=path, locked=True, writes_blocked=True,
+            lock_file=bool(info.get("lock_file")), holder=holder,
+            hint="曲库正被另一个写操作占用：apply / undo 会报 E_LIB_LOCKED"
+                 "（14，retryable=true），稍后重试")
+    status = "free" if info.get("lock_file") else "absent"
+    return _check("lock", True, status, path=path, locked=False,
+                  writes_blocked=False, lock_file=bool(info.get("lock_file")),
+                  holder=holder, error=str(info.get("error") or ""),
+                  hint="" if not info.get("error")
+                  else "锁文件异常但按空闲处理；如写入异常请先备份 .soniccheck")
+
+
 def _check_library(root: Path, ctx) -> list:
     from core.library_db import DB_DIR_NAME
     checks = []
@@ -258,11 +294,7 @@ def _check_library(root: Path, ctx) -> list:
         hint="" if writable else "曲库不可写：只读命令可用，写操作会失败"))
 
     checks.append(_state_db_check(root, ctx))
-
-    checks.append(_check(
-        "lock", True, "not_implemented",
-        detail="曲库写锁计划在 Phase 3（DEP-03）实现；"
-               "当前仅 SQLite timeout=30 + WAL"))
+    checks.append(_lock_check(root))
     return checks
 
 

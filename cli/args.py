@@ -15,7 +15,10 @@ argparse 默认出错会直接 ``exit(2)`` 并把 usage 打到 stderr；这里�
   ``--out`` / ``--pretty`` / ``--quiet`` / ``--log-file``，后写的覆盖先写的）；
 - ``--format`` 的合法取值按命令区分（见 ``FORMAT_CHOICES``）：
   ``scan`` 额外支持 ``jsonl`` 事件流，``report`` 用 ``json`` / ``md`` / ``html``；
-- 每个命令的参数表 ``COMMAND_PARAMS`` 同时是解析器与 ``capabilities`` 的唯一来源。
+- 每个命令的参数表 ``COMMAND_PARAMS`` 同时是解析器与 ``capabilities`` 的唯一来源；
+- Phase 3 起 ``plan`` 带二级子命令（``plan rename`` / ``plan organize``）：
+  参数表在 ``COMMAND_PARAMS["plan.<子命令>"]``，未实现的子命令（``dedupe`` /
+  ``tag-write``）返回 ``E_NOT_IMPLEMENTED``。
 """
 
 import argparse
@@ -23,6 +26,7 @@ from typing import Dict, List, Tuple
 
 from cli.errors import CliError
 from core import marks as _marks
+from core.organizer import DEFAULT_TEMPLATE
 from core.verdicts import ALL_VERDICT_KEYS
 
 # query --mark 的合法取值：与核心标记模块同一份常量（单一来源）
@@ -48,6 +52,13 @@ FORMAT_CHOICES: Dict[str, Tuple[str, ...]] = {
     "verify": ("json", "text"),
     "sentinel": ("json", "text"),
     "export": ("csv", "html", "md", "json"),
+    # Phase 3 受控写命令：一律 json / text（写结果只落 envelope，计划与回执走文件）
+    "plan": ("json", "text"),
+    "plans": ("json", "text"),
+    "show-plan": ("json", "text"),
+    "apply": ("json", "text"),
+    "undo": ("json", "text"),
+    "cancel-plan": ("json", "text"),
 }
 
 # 供 capabilities 输出的全局参数表（与 build_global_parser 保持一致）
@@ -85,7 +96,8 @@ _SHARED_GLOBAL_OPTIONS = ("--format", "--out", "--pretty", "--log-file",
 
 IMPLEMENTED = ("capabilities", "version", "doctor", "scan", "query", "report",
                "duplicates", "receipts", "advise",
-               "verify", "sentinel", "export")
+               "verify", "sentinel", "export",
+               "plan", "plans", "show-plan", "apply", "undo", "cancel-plan")
 
 #: 各已实现命令所属阶段（capabilities.commands[].phase）
 COMMAND_PHASES: Dict[str, int] = {
@@ -93,6 +105,8 @@ COMMAND_PHASES: Dict[str, int] = {
     "scan": 1, "query": 1, "report": 1,
     "duplicates": 2, "receipts": 2, "advise": 2,
     "verify": 2, "sentinel": 2, "export": 2,
+    "plan": 3, "plans": 3, "show-plan": 3,
+    "apply": 3, "undo": 3, "cancel-plan": 3,
 }
 
 #: 各命令的输出 schema 标识（cli_schema_version 1.0 内稳定）
@@ -109,6 +123,12 @@ COMMAND_OUTPUT_SCHEMAS: Dict[str, str] = {
     "verify": "cli.verify/1.0",
     "sentinel": "cli.sentinel/1.0",
     "export": "cli.export/1.0",
+    "plan": "cli.plan/1.0",
+    "plans": "cli.plans/1.0",
+    "show-plan": "cli.show-plan/1.0",
+    "apply": "cli.apply/1.0",
+    "undo": "cli.undo/1.0",
+    "cancel-plan": "cli.cancel-plan/1.0",
 }
 
 COMMAND_BRIEFS: Dict[str, str] = {
@@ -127,6 +147,12 @@ COMMAND_BRIEFS: Dict[str, str] = {
     "verify": "拿传输清单逐文件校验目标目录，输出结构化差异（只读；不一致退出码 5）",
     "sentinel": "新歌哨兵：默认 dry-run 只读检查新增 / 变化文件；--write 才写「新歌」标记与快照",
     "export": "把已扫描结果导出到指定文件（csv / html / md / json；--out 必填、原子写）",
+    "plan": "生成写操作计划（plan rename / plan organize），只写 .soniccheck/ai/plans/ 计划文件",
+    "plans": "列出未过期未执行的计划摘要（--all 连同终态一起列；只读）",
+    "show-plan": "查看单个计划的参数、状态与影响清单（只读；items 给相对路径）",
+    "apply": "校验计划后执行写操作（必须 --confirm；指纹冲突 / 锁占用零写入）",
+    "undo": "按回执批次撤销（--dry-run 只读预览；执行需 --confirm）",
+    "cancel-plan": "把未执行计划置为 cancelled（文件保留，审计链不丢）",
 }
 
 _DIR_PARAM = {
@@ -247,20 +273,133 @@ COMMAND_PARAMS: Dict[str, List[dict]] = {
 }
 
 
-# 已规划未实现的命令：capabilities.planned 与 E_NOT_IMPLEMENTED 共用同一份表。
-# Phase 0–2B 的只读命令已全部落地，这里只剩 Phase 3 的受控写命令。
-PLANNED: Dict[str, dict] = {
-    "plan": {"name": "plan", "phase": "3",
-             "summary": "生成写操作计划（rename / organize），只写计划文件"},
-    "plans": {"name": "plans", "phase": "3", "summary": "查看未过期计划"},
-    "show-plan": {"name": "show-plan", "phase": "3",
-                  "summary": "查看计划详情与影响清单"},
-    "apply": {"name": "apply", "phase": "3",
-              "summary": "校验计划后执行，必须 --confirm"},
-    "undo": {"name": "undo", "phase": "3", "summary": "按批次撤销"},
-    "cancel-plan": {"name": "cancel-plan", "phase": "3",
-                    "summary": "取消未执行计划"},
+# ---------------------------------------------------------------- Phase 3 写命令参数表
+# 计划文件与 journal 都在具体曲库内，所以六个写命令一律带 <dir> 位置参数
+# （与只读命令同惯例；见 docs/design/WRITE_SERVICE.md §4 偏差 1）。
+
+_PLAN_ID_PARAM = {
+    "name": "plan_id", "type": "string", "positional": True, "required": True,
+    "metavar": "PLAN_ID",
+    "description": "计划 id（pln_<14 位时间>_<8 位 hex>；用 plans / show-plan 获取）",
 }
+
+_SAFE_MODE_PARAM = {
+    "name": "--safe-mode", "type": "choice", "choices": ["auto", "on", "off"],
+    "default": "auto",
+    "description": "安全模式：auto 按用户设置 / on 强制（rename 复制到 "
+                   "<曲库父>/<曲库名>_安全输出，源文件零改动、不可自动撤销；"
+                   "organize 与 undo 执行直接拒绝）/ off 强制按原路径执行",
+}
+
+#: plan 的范围参数（替代语义未定义的 --select；见设计书 §4 偏差 6）
+_PLAN_RANGE_PARAMS: List[dict] = [
+    {"name": "--verdict", "type": "multi", "choices": list(ALL_VERDICT_KEYS),
+     "default": [],
+     "description": "只把六态为这些机器键的行纳入计划（可重复或逗号分隔，"
+                    "与 query 同口径）；默认全部"},
+    {"name": "--rel-path", "type": "string_list", "default": [],
+     "description": "只纳入指定相对路径（可重复）：精确匹配或目录前缀"
+                    "（如 Album A 或 Album A/01.flac）；默认全部"},
+    {"name": "--search", "type": "string", "default": "",
+     "description": "按相对路径 / 文件名子串过滤（不区分大小写，与 query 同口径）"},
+    {"name": "--ttl-minutes", "type": "int", "min": 5, "max": 10080,
+     "default": 1440,
+     "description": "计划有效期 5~10080 分钟（默认 1440 = 24 小时）；"
+                    "过期计划不可 apply / cancel（E_PLAN_EXPIRED=10）"},
+]
+
+#: 二级子命令（仅 plan）：解析器按 ``plan.<子命令>`` 的参数表建，capabilities 输出 subcommands
+COMMAND_SUBCOMMANDS: Dict[str, Tuple[str, ...]] = {
+    "plan": ("rename", "organize"),
+}
+
+#: 已规划未实现的二级子命令：调用它们返回 E_NOT_IMPLEMENTED（BL-005 后置）
+PLANNED_SUBCOMMANDS: Dict[str, Tuple[str, ...]] = {
+    "plan": ("dedupe", "tag-write"),
+}
+
+SUBCOMMAND_BRIEFS: Dict[str, Dict[str, str]] = {
+    "plan": {
+        "rename": "按命名策略生成重命名计划（只写计划文件）",
+        "organize": "按目录模板生成归整计划（只写计划文件；安全模式直接拒绝）",
+        "dedupe": "重复组处理计划（BL-005 后置，未实现）",
+        "tag-write": "标签写入计划（BL-005 后置，未实现）",
+    },
+}
+
+COMMAND_PARAMS.update({
+    # plan 本身没有参数：参数在二级子命令表里（plan.rename / plan.organize）
+    "plan": [],
+    "plan.rename": [
+        dict(_DIR_PARAM),
+        {"name": "--policy", "type": "choice",
+         "choices": ["quality", "title-artist", "artist-title"],
+         "default": "quality",
+         "description": "命名策略：quality（按本次判定加质量标记）/ "
+                        "title-artist（歌名-歌手）/ artist-title（歌手-歌名）"},
+        *[dict(spec) for spec in _PLAN_RANGE_PARAMS],
+    ],
+    "plan.organize": [
+        dict(_DIR_PARAM),
+        {"name": "--template", "type": "string", "default": DEFAULT_TEMPLATE,
+         "description": "目录模板（占位符 artist / album / title / track / "
+                        "track2 / year；默认 {artist}/{album}/{track2}{title}）"},
+        *[dict(spec) for spec in _PLAN_RANGE_PARAMS],
+    ],
+    "plans": [
+        dict(_DIR_PARAM),
+        {"name": "--limit", "type": "int", "min": 1, "max": 500, "default": 50,
+         "description": "最多返回计划数 1~500（默认 50，按 created_at 倒序；"
+                        "损坏文件如实列出并占名额）"},
+        {"name": "--all", "type": "flag", "default": False,
+         "description": "连同 applied / cancelled / conflict / 已过期一起列；"
+                        "默认只列未过期且仍为 created 的计划"},
+    ],
+    "show-plan": [
+        dict(_DIR_PARAM),
+        dict(_PLAN_ID_PARAM),
+        {"name": "--items-limit", "type": "int", "min": 1, "max": 10000,
+         "default": 500,
+         "description": "影响清单最多返回条数 1~10000（默认 500；total 始终给全量）"},
+    ],
+    "apply": [
+        dict(_DIR_PARAM),
+        dict(_PLAN_ID_PARAM),
+        {"name": "--confirm", "type": "flag", "default": False,
+         "description": "显式确认执行（必填；缺失报 E_CONFIRM_REQUIRED=11，零写入）"},
+        {"name": "--expect-digest", "type": "string", "default": "",
+         "description": "计划摘要（show-plan 的 plan_digest）；与当前计划不符报 "
+                        "E_CONFIRM_MISMATCH=11（零写入）"},
+        dict(_SAFE_MODE_PARAM),
+    ],
+    "undo": [
+        dict(_DIR_PARAM),
+        {"name": "batch_id", "type": "int", "positional": True, "required": True,
+         "metavar": "BATCH_ID", "min": 1, "max": 2147483647,
+         "description": "回执批次号（用 receipts <dir> 查看；不存在报 "
+                        "E_BATCH_NOT_FOUND=10）"},
+        {"name": "--confirm", "type": "flag", "default": False,
+         "description": "显式确认执行撤销（必填；缺失报 E_CONFIRM_REQUIRED=11，"
+                        "零写入）"},
+        {"name": "--dry-run", "type": "flag", "default": False,
+         "description": "只读预览：列出将撤销与将跳过的条目，不加锁、不写任何东西"
+                        "（与 --confirm 同时给出时以预览为准）"},
+        {"name": "--entry", "type": "string_list", "default": [],
+         "description": "只撤销指定条目（可重复），格式 <source>:<id>，"
+                        "source ∈ journal / decision；不给则整批"},
+        dict(_SAFE_MODE_PARAM),
+    ],
+    "cancel-plan": [
+        dict(_DIR_PARAM),
+        dict(_PLAN_ID_PARAM),
+    ],
+})
+
+
+# 已规划未实现的命令：capabilities.planned 与 E_NOT_IMPLEMENTED 共用同一份表。
+# Phase 0–2B 的只读命令与 Phase 3 的六个写命令都已落地，这里清空；
+# 只剩 plan 的两个后置子命令（见 PLANNED_SUBCOMMANDS）。
+PLANNED: Dict[str, dict] = {}
 
 
 class _Parser(argparse.ArgumentParser):
@@ -360,7 +499,12 @@ def _add_shared_globals(parser: argparse.ArgumentParser) -> None:
 
 
 def build_command_parser(command: str) -> argparse.ArgumentParser:
-    parser = _Parser(prog=f"{PROG} {command}", add_help=False,
+    """建某个命令（或 ``plan.<子命令>``）的参数解析器。
+
+    ``command`` 可以是 ``plan.rename`` 这样的二级键：参数表取
+    ``COMMAND_PARAMS[command]``，prog 里把点换成空格。
+    """
+    parser = _Parser(prog=f"{PROG} {command.replace('.', ' ')}", add_help=False,
                      allow_abbrev=False)
     _add_shared_globals(parser)
     specs = COMMAND_PARAMS.get(command, [])
@@ -368,8 +512,13 @@ def build_command_parser(command: str) -> argparse.ArgumentParser:
     for spec in specs:
         if not spec.get("positional"):
             continue
-        parser.add_argument(spec["name"], nargs="?", default="",
-                            metavar="DIR")
+        kwargs = {"nargs": "?", "default": "",
+                  "metavar": spec.get("metavar", "DIR")}
+        if spec["type"] == "int":
+            # 位置整数（如 undo 的 batch_id）：默认 None，缺失由 parse_command 报「缺少必填」
+            kwargs["type"] = _int_type(spec)
+            kwargs["default"] = None
+        parser.add_argument(spec["name"], **kwargs)
     for spec in specs:
         if spec.get("positional") or spec.get("shared_global"):
             continue
@@ -397,6 +546,11 @@ def build_command_parser(command: str) -> argparse.ArgumentParser:
             parser.add_argument(spec["name"], type=_multi_type(spec),
                                 action="extend", default=[],
                                 metavar="KEY")
+        elif kind == "string_list":
+            # 可重复的自由文本（如 --rel-path / --entry）：每次出现追加一项
+            parser.add_argument(spec["name"], action="append",
+                                default=list(spec.get("default") or []),
+                                metavar="TEXT")
         else:  # string / path
             parser.add_argument(spec["name"], default=spec.get("default", ""),
                                 metavar="TEXT")
@@ -437,9 +591,61 @@ def split_argv(argv: List[str]) -> Tuple[argparse.Namespace, str, List[str]]:
     return globals_ns, "", []
 
 
+def _split_subcommand(command: str, rest: List[str]) -> Tuple[str, List[str]]:
+    """从命令参数里取出二级子命令 token（仅 ``plan``）。
+
+    允许子命令之前出现共享全局选项（``--format`` / ``--out`` / ``--log-file``
+    带值，``--pretty`` / ``--quiet`` / ``--redact-paths`` 不带值）；其它选项出现在
+    子命令之前一律 ``E_BAD_ARGS``（无法判断它是否带值，避免把值当成子命令）。
+    """
+    value_opts = {"--format", "--out", "--log-file"}
+    flag_opts = {"--pretty", "--quiet", "--redact-paths"}
+    tokens = list(rest or [])
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if not token.startswith("-"):
+            return token, tokens[:index] + tokens[index + 1:]
+        name = token.split("=", 1)[0]
+        if name in value_opts:
+            index += 1 if "=" in token else 2
+            continue
+        if name in flag_opts:
+            index += 1
+            continue
+        raise CliError(
+            "E_BAD_ARGS",
+            f"{command} 的子命令必须紧跟命令名（其前只允许全局选项），收到：{token}",
+            {"command": command, "token": token,
+             "available": list(COMMAND_SUBCOMMANDS.get(command, ()))})
+    return "", tokens
+
+
 def parse_command(command: str, rest: List[str],
                   globals_ns=None) -> argparse.Namespace:
-    parser = build_command_parser(command)
+    subcommand = ""
+    if command in COMMAND_SUBCOMMANDS or command in PLANNED_SUBCOMMANDS:
+        subcommand, rest = _split_subcommand(command, rest)
+        available = list(COMMAND_SUBCOMMANDS.get(command, ()))
+        planned = list(PLANNED_SUBCOMMANDS.get(command, ()))
+        if not subcommand:
+            raise CliError(
+                "E_BAD_ARGS", f"命令 {command} 缺少子命令",
+                {"command": command, "available": available, "planned": planned,
+                 "usage": f"{PROG} {command} <{'|'.join(available)}> <dir> [选项]"})
+        if subcommand in planned:
+            raise CliError(
+                "E_NOT_IMPLEMENTED",
+                f"{command} {subcommand} 计划在后续批次实现（BL-005）",
+                {"command": command, "subcommand": subcommand, "phase": "3",
+                 "available": available, "planned": planned})
+        if subcommand not in available:
+            raise CliError(
+                "E_BAD_ARGS", f"未知子命令：{command} {subcommand}",
+                {"command": command, "subcommand": subcommand,
+                 "available": available, "planned": planned})
+    spec_key = f"{command}.{subcommand}" if subcommand else command
+    parser = build_command_parser(spec_key)
     ns, unknown = parser.parse_known_args(list(rest))
     if unknown:
         raise CliError("E_BAD_ARGS", f"未知参数：{' '.join(unknown)}",
@@ -450,28 +656,56 @@ def parse_command(command: str, rest: List[str],
         for key, value in vars(ns).items():
             setattr(globals_ns, key, value)
         ns = globals_ns
-    for spec in COMMAND_PARAMS.get(command, []):
+    for spec in COMMAND_PARAMS.get(spec_key, []):
         if spec.get("positional") and spec.get("required"):
             if not getattr(ns, spec["name"], ""):
                 raise CliError(
                     "E_BAD_ARGS", f"缺少必填参数 <{spec['name']}>",
                     {"param": spec["name"], "command": command,
                      "usage": parser.format_usage().strip()})
+    if subcommand:
+        setattr(ns, "subcommand", subcommand)
     return ns
 
 
+def subcommand_specs(command: str) -> List[dict]:
+    """给 capabilities 用的二级子命令表（含未实现的 planned）。"""
+    briefs = SUBCOMMAND_BRIEFS.get(command, {})
+    out = []
+    for name in COMMAND_SUBCOMMANDS.get(command, ()):
+        out.append({"name": name, "implemented": True,
+                    "summary": briefs.get(name, ""),
+                    "params": COMMAND_PARAMS.get(f"{command}.{name}", [])})
+    for name in PLANNED_SUBCOMMANDS.get(command, ()):
+        out.append({"name": name, "implemented": False,
+                    "summary": briefs.get(name, ""), "params": []})
+    return out
+
+
 def usage_text() -> str:
-    return (build_global_parser().format_usage().strip()
+    text = (build_global_parser().format_usage().strip()
             + "\n子命令：" + "、".join(IMPLEMENTED))
+    for command, subs in COMMAND_SUBCOMMANDS.items():
+        text += f"\n{command} 子命令：" + "、".join(subs)
+    return text
 
 
 def help_text() -> str:
     lines = [build_global_parser().format_help().strip(), "", "子命令："]
     for name in IMPLEMENTED:
         lines.append(f"  {name}  {COMMAND_BRIEFS[name]}")
+    for command, subs in COMMAND_SUBCOMMANDS.items():
+        lines.append(f"  {command} 子命令：" + "、".join(subs))
     return "\n".join(lines)
 
 
 def command_briefs() -> List[dict]:
-    return [{"name": name, "summary": COMMAND_BRIEFS[name]}
-            for name in IMPLEMENTED]
+    out = []
+    for name in IMPLEMENTED:
+        item = {"name": name, "summary": COMMAND_BRIEFS[name]}
+        if name in COMMAND_SUBCOMMANDS:
+            item["subcommands"] = list(COMMAND_SUBCOMMANDS[name])
+            item["planned_subcommands"] = list(
+                PLANNED_SUBCOMMANDS.get(name, ()))
+        out.append(item)
+    return out

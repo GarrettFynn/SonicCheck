@@ -17,8 +17,10 @@
 5. AC-P2B-5 export：csv / md / json / html 四格式 + 默认 json，原子写（无残留
    临时文件）、rows_exported / verdict_counts / meta.out，空库或未扫描 →
    E_NOTHING_TO_EXPORT（3）且不写 --out，缺 --out → 2，父目录不存在 → 13；
-6. AC-P2B-6 capabilities：十二命令、writes_state_db=["scan","sentinel"]、
-   verify / sentinel / export 的 schema 与退出码；planned 只剩 Phase 3 六项；
+6. AC-P2B-6 capabilities：十八命令（Phase 3 六写命令落地后）、
+   writes_state_db=["scan","sentinel","apply","undo"]、
+   verify / sentinel / export 的 schema 与退出码；planned 已清空、
+   plan 声明 rename / organize + 两个未实现子命令；
 7. 只读红线：verify / export / sentinel(dry-run) 前后音频与状态库快照一致。
 
 素材在临时目录合成，配置目录隔离；不触碰用户真实配置与真实曲库。
@@ -666,21 +668,25 @@ def t_export_errors(lib: Path):
 
 # ---------------------------------------------------------------- §7 capabilities
 def t_capabilities():
-    print("\n[§7] AC-P2B-6 capabilities：十二命令 / planned / 退出码")
+    print("\n[§7] AC-P2B-6 capabilities：十八命令 / planned / 退出码")
     rc, env, _ = run_json(["capabilities"])
     data = env.get("data") or {}
     names = [c.get("name") for c in data.get("commands") or []]
-    check("capabilities：列出十二个已实现命令（固定顺序）",
+    check("capabilities：列出十八个已实现命令（固定顺序）",
           rc == 0 and names == ["capabilities", "version", "doctor", "scan",
                                 "query", "report", "duplicates", "receipts",
-                                "advise", "verify", "sentinel", "export"],
+                                "advise", "verify", "sentinel", "export",
+                                "plan", "plans", "show-plan", "apply", "undo",
+                                "cancel-plan"],
           str(names))
     by_name = {c["name"]: c for c in data.get("commands") or []}
-    check("capabilities：writes_state_db 仅 scan / sentinel；其余全只读",
+    check("capabilities：writes_state_db 为 scan / sentinel / apply / undo；其余只读",
           [n for n, c in by_name.items() if c.get("writes_state_db")]
-          == ["scan", "sentinel"]
+          == ["scan", "sentinel", "apply", "undo"]
           and all(c.get("read_only") and not c.get("writes")
-                  for c in data.get("commands") or []),
+                  and not c.get("writes_files")
+                  for c in data.get("commands") or []
+                  if c["name"] not in ("plan", "apply", "undo", "cancel-plan")),
           str([n for n, c in by_name.items() if c.get("writes_state_db")]))
     check("capabilities：verify / sentinel / export 的 schema 与退出码",
           by_name["verify"]["output_schema"] == "cli.verify/1.0"
@@ -708,11 +714,15 @@ def t_capabilities():
           and set(pe.get("--format", {}).get("choices") or [])
           == {"json", "md", "html", "csv"}, str(pe.get("--format")))
     planned = {p.get("name"): p for p in data.get("planned") or []}
-    check("capabilities：planned 只剩 Phase 3 六项",
-          set(planned) == {"plan", "plans", "show-plan", "apply", "undo",
-                           "cancel-plan"}
-          and all(str(p.get("phase")) == "3" for p in planned.values()),
+    check("capabilities：planned 已清空（六命令落地）",
+          data.get("planned") == [] and not planned,
           str(sorted(planned)))
+    check("capabilities：plan 声明 rename / organize + 两个未实现子命令",
+          [s.get("name") for s in by_name["plan"].get("subcommands") or []]
+          == ["rename", "organize", "dedupe", "tag-write"]
+          and data.get("planned_subcommands")
+          == {"plan": ["dedupe", "tag-write"]},
+          str(by_name["plan"].get("subcommands"))[:160])
     errs = {e["code"]: e for e in data.get("error_codes") or []}
     check("capabilities：错误码表含 E_NOTHING_TO_EXPORT(3) / E_MANIFEST_INVALID(13)",
           errs.get("E_NOTHING_TO_EXPORT", {}).get("exit_code") == 3
@@ -725,12 +735,13 @@ def t_capabilities():
           and "export" in conv.get("jsonl", "")
           and "校验不一致" in conv.get("exit_codes", ""),
           str(conv.get("state_db"))[:80])
-    rc2, env2, _ = run_json(["plan", str(TMP_ROOT)])
-    expect_error(rc2, env2, 2, "E_NOT_IMPLEMENTED", "planned 命令 plan")
+    rc2, env2, _ = run_json(["plan", "dedupe", str(TMP_ROOT)])
+    expect_error(rc2, env2, 2, "E_NOT_IMPLEMENTED", "未实现子命令 plan dedupe")
     det2 = (env2.get("error") or {}).get("details") or {}
-    check("plan → E_NOT_IMPLEMENTED：phase=3 / available 含 verify",
+    check("plan dedupe → E_NOT_IMPLEMENTED：phase=3 / available 含 rename",
           str(det2.get("phase")) == "3"
-          and {"verify", "sentinel", "export"} <= set(det2.get("available") or []),
+          and det2.get("subcommand") == "dedupe"
+          and {"rename", "organize"} <= set(det2.get("available") or []),
           str(det2))
 
 

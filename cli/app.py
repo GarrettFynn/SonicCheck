@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""命令注册与调度（协议骨架 Phase 0 → Phase 1 只读命令）。
+"""命令注册与调度（协议骨架 Phase 0 → Phase 1/2/2B 只读命令 → Phase 3 受控写命令）。
 
 保证：
 
@@ -10,10 +10,12 @@
 - 所有失败都走 envelope（``ok:false`` + ``error.code/message/details/retryable``），
   未预期异常兜底为 ``E_INTERNAL``（退出码 20，traceback 只落 stderr）；
 - 退出码由 ``cli.errors.ERROR_SPECS`` 决定，成功恒为 0；
-- 已规划未实现的命令返回 ``E_NOT_IMPLEMENTED``（退出码 2），
-  并在 ``capabilities.planned`` 里单列，不静默假装成功；
+- 已规划未实现的命令返回 ``E_NOT_IMPLEMENTED``（退出码 2），并在 ``capabilities.planned``
+  / ``planned_subcommands`` 里单列，不静默假装成功；
 - ``--format`` 按命令白名单校验（``cli.args.FORMAT_CHOICES``）；``--out``
-  一律原子写（临时文件 + rename）。
+  一律原子写（临时文件 + rename）；
+- 写命令（``plan`` / ``apply`` / ``undo`` / ``cancel-plan``）自己把曲库根登记进
+  ``ctx.redact_roots``，这样**失败路径**（``_fail``）也能按 ``--redact-paths`` 脱敏。
 """
 
 import sys
@@ -23,15 +25,21 @@ from typing import Callable, Dict, Optional
 
 from cli import args as cli_args
 from cli.commands import advise as cmd_advise
+from cli.commands import apply as cmd_apply
+from cli.commands import cancel_plan as cmd_cancel_plan
 from cli.commands import capabilities as cmd_capabilities
 from cli.commands import doctor as cmd_doctor
 from cli.commands import duplicates as cmd_duplicates
 from cli.commands import export as cmd_export
+from cli.commands import plan as cmd_plan
+from cli.commands import plans as cmd_plans
 from cli.commands import query as cmd_query
 from cli.commands import receipts as cmd_receipts
 from cli.commands import report as cmd_report
 from cli.commands import scan as cmd_scan
 from cli.commands import sentinel as cmd_sentinel
+from cli.commands import show_plan as cmd_show_plan
+from cli.commands import undo as cmd_undo
 from cli.commands import verify as cmd_verify
 from cli.errors import EXIT_OK, CliError
 from cli.protocol import (build_envelope, dumps, jsonl_line, redact_paths,
@@ -51,6 +59,13 @@ COMMANDS: Dict[str, Callable[["Context", Optional[object]], object]] = {
     "verify": cmd_verify.run_verify,
     "sentinel": cmd_sentinel.run_sentinel_cli,
     "export": cmd_export.run_export,
+    # Phase 3 受控写命令（plan 走二级子命令）
+    "plan": cmd_plan.run_plan,
+    "plans": cmd_plans.run_plans,
+    "show-plan": cmd_show_plan.run_show_plan,
+    "apply": cmd_apply.run_apply,
+    "undo": cmd_undo.run_undo,
+    "cancel-plan": cmd_cancel_plan.run_cancel_plan,
 }
 
 
@@ -123,7 +138,9 @@ def _run(argv, out_stream, commands) -> int:
         if globals_ns.help:
             data = {"usage": cli_args.help_text(),
                     "commands": cli_args.command_briefs(),
-                    "planned": [dict(item) for item in cli_args.PLANNED.values()]}
+                    "planned": [dict(item) for item in cli_args.PLANNED.values()],
+                    "planned_subcommands": {name: list(subs) for name, subs
+                                            in cli_args.PLANNED_SUBCOMMANDS.items()}}
             return _emit(build_envelope("help", data, meta=rt.meta()),
                          globals_ns, out_stream)
 

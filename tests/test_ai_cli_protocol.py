@@ -184,21 +184,36 @@ def t_capabilities_content(env):
     data = parse_envelope(proc.stdout)["data"]
 
     names = [item["name"] for item in data["commands"]]
-    check("列出十二个已实现命令",
+    check("列出十八个已实现命令（12 只读 + 6 写命令）",
           names == ["capabilities", "version", "doctor", "scan", "query",
                     "report", "duplicates", "receipts", "advise",
-                    "verify", "sentinel", "export"], str(names))
+                    "verify", "sentinel", "export",
+                    "plan", "plans", "show-plan", "apply", "undo",
+                    "cancel-plan"], str(names))
     check("每个命令声明 params/output_schema/read_only/writes/exit_codes",
           all({"params", "output_schema", "read_only", "writes", "exit_codes"}
               <= set(item) for item in data["commands"]))
     doctor = next(item for item in data["commands"] if item["name"] == "doctor")
     check("doctor 声明 --dir 参数",
           any(param["name"] == "--dir" for param in doctor["params"]))
-    check("十二个命令均不改业务文件；仅 scan / sentinel 可写状态库（sentinel 需 --write）",
+    check("只读命令不改任何东西；写命令按写入面标记",
           all(item["read_only"] and not item["writes"]
-              for item in data["commands"])
+              and not item.get("writes_files")
+              and not item.get("writes_plan_file")
+              for item in data["commands"]
+              if item["name"] not in ("plan", "apply", "undo", "cancel-plan"))
           and [item["name"] for item in data["commands"]
-               if item.get("writes_state_db")] == ["scan", "sentinel"])
+               if item.get("writes_state_db")] == ["scan", "sentinel",
+                                                   "apply", "undo"]
+          and [item["name"] for item in data["commands"]
+               if item.get("writes_plan_file")] == ["plan", "apply",
+                                                    "cancel-plan"]
+          and [item["name"] for item in data["commands"]
+               if item.get("writes_files")] == ["apply", "undo"],
+          str({item["name"]: (item.get("writes_state_db"),
+                              item.get("writes_plan_file"),
+                              item.get("writes_files"))
+               for item in data["commands"]}))
     by_name = {item["name"]: item for item in data["commands"]}
     check("scan/query/report 属 phase 1 且带输出 schema",
           all(by_name[name]["phase"] == 1
@@ -230,19 +245,65 @@ def t_capabilities_content(env):
           str(scan["exit_codes"]))
 
     planned = {item["name"]: item for item in data["planned"]}
-    check("planned 只剩 Phase 3 六项（只读命令已全部移出）",
-          set(planned) == {"plan", "plans", "show-plan", "apply", "undo",
-                           "cancel-plan"}
-          and not ({"scan", "query", "report", "duplicates", "receipts",
-                    "advise", "verify", "sentinel", "export"} & set(planned))
-          and all(str(item.get("phase")) == "3" for item in planned.values()),
-          str(sorted(planned)))
-    check("写操作本期为空、仅计划 rename/organize",
-          data["write_operations"]["available"] == []
-          and data["write_operations"]["planned"] == ["rename", "organize"])
-    check("安全红线：默认只读 / 无删除 / 无遥测 / 可撤销",
+    check("planned 为空（六命令已全部落地）",
+          data["planned"] == [], str(sorted(planned)))
+    check("planned_subcommands 只剩 plan dedupe / tag-write",
+          data.get("planned_subcommands") == {"plan": ["dedupe", "tag-write"]},
+          str(data.get("planned_subcommands")))
+    plan_entry = by_name["plan"]
+    check("plan 声明二级子命令 rename / organize（+ 两个未实现）",
+          [s["name"] for s in plan_entry["subcommands"]]
+          == ["rename", "organize", "dedupe", "tag-write"]
+          and [s["name"] for s in plan_entry["subcommands"]
+               if s["implemented"]] == ["rename", "organize"],
+          str([s["name"] for s in plan_entry["subcommands"]]))
+    check("写操作已开放 rename / organize",
+          data["write_operations"]["available"] == ["rename", "organize"]
+          and data["write_operations"]["planned"] == [])
+    apply_params = {p["name"]: p for p in by_name["apply"]["params"]}
+    undo_params = {p["name"]: p for p in by_name["undo"]["params"]}
+    rename_params = {p["name"]: p for s in plan_entry["subcommands"]
+                     if s["name"] == "rename" for p in s["params"]}
+    check("apply 声明 --confirm / --expect-digest / --safe-mode 与 plan_id 位置参数",
+          apply_params.get("--confirm", {}).get("type") == "flag"
+          and apply_params.get("--safe-mode", {}).get("choices")
+          == ["auto", "on", "off"]
+          and apply_params.get("plan_id", {}).get("positional") is True
+          and apply_params.get("dir", {}).get("positional") is True,
+          str(sorted(apply_params)))
+    check("undo 声明 --confirm / --dry-run / --entry 与 batch_id 位置参数",
+          undo_params.get("--dry-run", {}).get("type") == "flag"
+          and undo_params.get("--entry", {}).get("type") == "string_list"
+          and undo_params.get("batch_id", {}).get("positional") is True,
+          str(sorted(undo_params)))
+    check("plan rename 声明 --policy / 范围参数 / --ttl-minutes",
+          rename_params.get("--policy", {}).get("choices")
+          == ["quality", "title-artist", "artist-title"]
+          and rename_params.get("--ttl-minutes", {}).get("min") == 5
+          and rename_params.get("--ttl-minutes", {}).get("max") == 10080
+          and {"--verdict", "--rel-path", "--search"} <= set(rename_params),
+          str(sorted(rename_params)))
+    check("写命令属 phase 3 且带输出 schema",
+          all(by_name[name]["phase"] == 3
+              and by_name[name]["output_schema"] == f"cli.{name}/1.0"
+              for name in ("plan", "plans", "show-plan", "apply", "undo",
+                           "cancel-plan")))
+    check("写命令退出码矩阵",
+          by_name["plan"]["exit_codes"] == [0, 2, 12, 13, 20]
+          and by_name["plans"]["exit_codes"] == [0, 2, 13, 20]
+          and by_name["show-plan"]["exit_codes"] == [0, 2, 10, 13, 20]
+          and by_name["apply"]["exit_codes"]
+          == [0, 2, 6, 10, 11, 12, 13, 14, 20, 130]
+          and by_name["undo"]["exit_codes"]
+          == [0, 2, 6, 10, 11, 12, 13, 14, 20, 130]
+          and by_name["cancel-plan"]["exit_codes"] == [0, 2, 10, 12, 13, 20],
+          str({k: by_name[k]["exit_codes"] for k in
+               ("plan", "plans", "show-plan", "apply", "undo", "cancel-plan")}))
+    check("安全红线：默认只读 / 无删除 / 无遥测 / 可撤销 / 写需确认",
           data["safety"]["read_only_default"] and data["safety"]["no_delete"]
-          and data["safety"]["no_telemetry"] and data["safety"]["undoable"])
+          and data["safety"]["no_telemetry"] and data["safety"]["undoable"]
+          and data["safety"]["write_requires_confirm"]
+          and data["safety"]["lock_before_write"])
 
     exit_codes = {item["code"] for item in data["exit_codes"]}
     check("退出码表含 0/2/3/4/5/6/10/11/12/13/14/20/21/130",
@@ -272,6 +333,9 @@ def t_capabilities_content(env):
           and errors["E_INTERRUPTED"]["exit_code"] == 130,
           str({k: errors[k]["exit_code"] for k in
                ("E_PARTIAL_FAILED", "E_FFMPEG_MISSING", "E_INTERRUPTED")}))
+    check("Phase 3 新错误码：E_PLAN_INVALID=13",
+          errors.get("E_PLAN_INVALID", {}).get("exit_code") == 13,
+          str(errors.get("E_PLAN_INVALID")))
 
     global_params = {item["name"] for item in data["global_params"]}
     check("全局参数表含 --format/--pretty/--out/--log-file/--quiet/--version/--redact-paths",
@@ -293,8 +357,12 @@ def t_error_paths(env, tmp):
     cases = [
         ([], 2, "E_BAD_ARGS", "缺少子命令"),
         (["bogus"], 2, "E_BAD_ARGS", "未知子命令"),
-        (["plan", str(tmp)], 2, "E_NOT_IMPLEMENTED", "计划中命令"),
-        (["apply", "--confirm", "x"], 2, "E_NOT_IMPLEMENTED", "计划中写命令"),
+        (["plan"], 2, "E_BAD_ARGS", "plan 缺子命令"),
+        (["plan", "bogus", str(tmp)], 2, "E_BAD_ARGS", "plan 未知子命令"),
+        (["plan", "dedupe", str(tmp)], 2, "E_NOT_IMPLEMENTED",
+         "plan dedupe 未实现"),
+        (["apply", "--confirm", "x"], 2, "E_BAD_ARGS", "apply 缺 plan_id"),
+        (["undo", str(tmp)], 2, "E_BAD_ARGS", "undo 缺 batch_id"),
         (["--format", "jsonl", "capabilities"], 2, "E_BAD_ARGS", "jsonl 拒绝"),
         (["--bogus", "capabilities"], 2, "E_BAD_ARGS", "未知全局选项"),
         (["doctor", "--bogus"], 2, "E_BAD_ARGS", "未知子命令选项"),
@@ -318,7 +386,8 @@ def t_error_paths(env, tmp):
         check(f"{label} → ok:false + {err_code} + data:null",
               envelope["ok"] is False and error.get("code") == err_code
               and envelope["data"] is None
-              and envelope["command"] in ("cli", "doctor", "capabilities"),
+              and envelope["command"] in ("cli", "doctor", "capabilities",
+                                          "plan", "apply", "undo"),
               f"got={error.get('code')} command={envelope.get('command')}")
         check(f"{label} → retryable 是布尔、details 是对象",
               isinstance(error.get("retryable"), bool)
@@ -327,17 +396,18 @@ def t_error_paths(env, tmp):
         check(f"{label} → stdout 无日志行污染",
               LOG_LINE.search(proc.stdout) is None)
 
-    proc = run_cli(["plan", str(tmp)], env=env)
+    proc = run_cli(["plan", "dedupe", str(tmp)], env=env)
     details = parse_envelope(proc.stdout)["error"]["details"]
-    check("E_NOT_IMPLEMENTED 带 phase 与 available",
-          details.get("phase") == "3" and "capabilities" in details.get("available", ""),
-          str(details))
+    check("E_NOT_IMPLEMENTED（plan dedupe）带 subcommand / phase 与 available",
+          details.get("subcommand") == "dedupe"
+          and details.get("phase") == "3"
+          and "rename" in details.get("available", []), str(details))
     proc = run_cli(["bogus"], env=env)
     details = parse_envelope(proc.stdout)["error"]["details"]
-    check("未知子命令带 available 与 planned",
+    check("未知子命令带 available（planned 已清空）",
           "capabilities" in details.get("available", [])
-          and "scan" in details.get("available", [])
-          and "apply" in details.get("planned", []), str(details))
+          and "plan" in details.get("available", [])
+          and details.get("planned") == [], str(details))
 
 
 # ---------------------------------------------------------------- §6 通道隔离
@@ -488,8 +558,11 @@ def t_doctor_readonly(env, tmp):
           by_id["permissions"]["readable"] is True
           and by_id["permissions"]["writable"] is True
           and by_id["permissions"]["disk_free_bytes"] > 0)
-    check("lock 明确未实现（DEP-03）",
-          by_id["lock"]["status"] == "not_implemented")
+    check("lock 已接线（DEP-03）：非破坏性探测报未占用",
+          by_id["lock"]["status"] in ("absent", "free")
+          and by_id["lock"].get("locked") is False
+          and by_id["lock"].get("writes_blocked") is False,
+          str(by_id.get("lock")))
     check("ffmpeg / ffprobe 报绝对路径",
           all(Path(by_id[name]["path"]).is_absolute()
               for name in ("ffmpeg", "ffprobe")))
