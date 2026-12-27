@@ -1,6 +1,6 @@
 # AI CLI 实施（v3.2.0 Phase 3：受控写操作 `plan` / `plans` / `show-plan` / `apply` / `undo` / `cancel-plan`）
 
-状态：**待开工**（2026-12-27 拆出；前置设计书 [WRITE_SERVICE.md](../design/WRITE_SERVICE.md) v0.1 已定稿，Q-01~Q-06 待拍板）｜对应计划书 [TASK_AI_CLI接口.md](TASK_AI_CLI接口.md) §5.4、§七、§9.2｜PRD [PRD_v3.2.0_AI接入CLI.md](PRD_v3.2.0_AI接入CLI.md) US-09~US-11、F-2~F-4、EX-05~EX-09、EX-16、EX-17、AC-P3-1~7｜需求池 [BACKLOG.md](BACKLOG.md) BL-002 / BL-003 / BL-004｜排期 [ROADMAP_v3.1.1-v3.2.0.md](ROADMAP_v3.1.1-v3.2.0.md) §2.4 Phase 3
+状态：**Step 0 已完成（2026-12-27），Step 1 待开工**｜前置设计书 [WRITE_SERVICE.md](../design/WRITE_SERVICE.md) **v1.0 已定稿**，Q-01~Q-06 已按推荐拍板｜对应计划书 [TASK_AI_CLI接口.md](TASK_AI_CLI接口.md) §5.4、§七、§9.2｜PRD [PRD_v3.2.0_AI接入CLI.md](PRD_v3.2.0_AI接入CLI.md) US-09~US-11、F-2~F-4、EX-05~EX-09、EX-16、EX-17、AC-P3-1~7｜需求池 [BACKLOG.md](BACKLOG.md) BL-002 / BL-003 / BL-004｜排期 [ROADMAP_v3.1.1-v3.2.0.md](ROADMAP_v3.1.1-v3.2.0.md) §2.4 Phase 3
 
 ## 背景与目标
 
@@ -69,7 +69,7 @@ Phase 3 是 v3.2.0 风险最高的一批：它第一次让 CLI 真正改用户�
 
 | 步 | 内容 | 主要改动文件 | 验证 | 回退 |
 |---:|---|---|---|---|
-| 0 | **只读实测**：注册表布局（`HKCU\Software\SonicCheck\SonicCheck\settings` 与 `...\marks`）与便携 INI 复验；把结论回写设计书 §3.4（把「待实测」变事实） | 无代码改动（临时探针脚本放 `%TEMP%`） | 探针输出 + 设计书回写 | 无（只读） |
+| 0 | ✅ **已完成（2026-12-27）** 只读实测：注册表布局（`HKCU\Software\SonicCheck\SonicCheck\settings` 与 `...\settings\marks`）与便携 INI 复验；结论已回写设计书 §1.3 / §3.4 | 无代码改动（探针脚本放 `%TEMP%`） | 探针输出 + 设计书回写（见「实施记录」） | 无（只读；一次性测试键测完已删） |
 | 1 | 设置读取 + 写锁 + 计划存储三个 `core` 模块 | `core/settings_reader.py`、`core/wlock.py`、`core/plan_store.py`（新） | `tests/test_settings_reader.py`、`tests/test_wlock.py`、`tests/test_plan_store.py`；Qt-free 导入审计 | 删三个新文件（无既有文件改动） |
 | 2 | 写操作服务层 | `core/write_ops.py`（新） | `tests/test_write_ops_core.py`：计划与 core 原语等价、指纹 / 冲突分类、记账口径（`reversible` / `ACTION_COPY`）、undo 预览与执行 | 删新文件 |
 | 3 | CLI 接线（六命令 + 子命令 + 错误码 + capabilities + doctor 锁检查） | `cli/args.py`、`cli/errors.py`、`cli/library.py`、`cli/app.py`、`cli/commands/{plan,plans,show_plan,apply,undo,cancel_plan}.py`（新）、`cli/commands/capabilities.py`、`cli/commands/doctor.py` | `python -m cli capabilities`（18 命令、`planned` 为空、`subcommands`）；六命令 `--help` envelope；`tests/test_ai_cli_protocol.py` 更新后全绿 | `git revert`（Phase 1/2/2B 行为不受影响） |
@@ -77,7 +77,7 @@ Phase 3 是 v3.2.0 风险最高的一批：它第一次让 CLI 真正改用户�
 | 5 | **GUI 切到服务层（独立提交）**：四类写入口改调 `core.write_ops` 并加锁；对话框 / 日志 / 表格同步不变 | `app_controllers.py`（+ 必要的 `widgets/*` 适配） | 现有 GUI 套件全绿；`python dev/audit_slots_dynamic.py` 60 入口；同源一致性测试（同一临时库 GUI 路径与 CLI 路径计划一致） | 单独 `git revert`（不影响 CLI） |
 | 6 | 文档回写 + 本地提交 | `docs/design/AI_CLI.md`、本任务书、`ROADMAP_v3.1.1-v3.2.0.md`（v0.9）、`BACKLOG.md`、`docs/guide/ONBOARDING.md`、`docs/handoff/INDEX.md` | 文档自查 + 断链检查；`git status --short` 确认未把 `docs/skill/`、`ui-design-runs/` 加进暂存 | 文档提交单独 revert |
 
-**工期估算**：Step 0–2 约 1 天，Step 3–4 约 1.5–2.5 天，Step 5 约 0.5–1 天，Step 6 约 0.5 天（不含等待拍板时间）。
+**工期估算**：Step 0–2 约 1 天，Step 3–4 约 1.5–2.5 天，Step 5 约 0.5–1 天，Step 6 约 0.5 天（拍板已完成，Step 0 已实测）。
 
 ## 验收标准
 
@@ -122,15 +122,46 @@ $py = 'C:\Program Files\Python311\python.exe'
 | DEP-01 六态 Qt-free | ✅ 已完成（`core/verdicts.py`） | 计划构建吃 `core.incremental.item_from_cache` 的 ResultItem |
 | DEP-02 写操作服务层 | 📄 设计已定稿（本批 Step 2） | [WRITE_SERVICE.md](../design/WRITE_SERVICE.md) |
 | DEP-03 曲库写锁 | 📄 设计已定稿（本批 Step 1） | `core/wlock.py`；退出码 14 首次落地 |
-| DEP-04 无 Qt 读设置 | 📄 设计已定稿；注册表布局待 Step 0 实测 | `core/settings_reader.py` |
+| DEP-04 无 Qt 读设置 | ✅ 布局已实测（2026-12-27，Step 0）；Step 1 落地 `core/settings_reader.py` | 便携 INI 与注册表两条路径都已验证；本机无真实用户设置 → 读到的是「键不存在 → 默认」 |
 | DEP-05 冻结 console stdout | ✅ 已验证（AC-P0-4） | 写命令冻结冒烟沿用 |
 | DEP-06 门禁基线 | ✅ 55/55 | 每步收尾复跑 |
 | DEP-07 scanner 排除 `.soniccheck` | ✅ 满足 | 验收时顺带断言计划文件不被当音频枚举 |
-| 拍板 Q-01~Q-06 | ⏳ 待用户拍板 | 见设计书 §7；Q-04（`E_PLAN_INVALID`）与 Q-03（`undo --confirm`）影响 Step 1/3 的接口 |
+| 拍板 Q-01~Q-06 | ✅ 已拍板（2026-12-27，按推荐） | 见设计书 §7：cancel 标 `cancelled` 保留 / 其余 GUI 写入口同期不加锁 / `undo` 需 `--confirm` + `--dry-run` / 新增 `E_PLAN_INVALID`(13) / GUI 切换作 Step 5 独立提交 / TTL 默认 1440 分钟 |
 
-## 实施记录（待填）
+## 实施记录
 
-（开工后按 Phase 2B 的格式追加：新增 / 修改文件清单、与设计书的差异、测试口径备忘、踩坑与修法。）
+### Step 0：设置读取实测（2026-12-27，已完成）
+
+**做了什么**：验证「无 Qt 读用户设置」的两条路径布局，结论回写设计书 §1.3 / §3.4。**无代码改动**；探针脚本 `sc_step0_reg_probe.py` 放 `%TEMP%`，可弃。
+
+**便携 INI（临时文件，测完即删）**
+
+| 写入键 | INI 落点 | 实测值 |
+|---|---|---|
+| `settings/safe` = `True` | `[settings]` / `safe` | `true` |
+| `settings/marks/true` | `[settings]` / `marks\true` | `_真无损` |
+| `settings/marks/fake` | `[settings]` / `marks\fake` | `_假无损` |
+| `settings/marks/position` | `[settings]` / `marks\position` | `suffix` |
+| `settings/threads` = 8 | `[settings]` / `threads` | `8` |
+
+`configparser` 可直接读（需 `optionxform=str` 保留键大小写）；bool 存 `true` / `false`。
+
+**注册表（一次性测试组织名 `SonicCheckProbeTmp`，测完即删）**
+
+- `QSettings(ORG, APP)` → `\HKEY_CURRENT_USER\Software\<ORG>\<APP>`（与 `main.py` 的 `setOrganizationName(ORG_NAME)` / `setApplicationName(APP_NAME)` 一致，真实路径即 `HKCU\Software\SonicCheck\SonicCheck`）。
+- `settings/safe` → 子键 `settings` 的值 `safe`，**REG_SZ 字符串 `'true'`**（type=1）；`settings/threads` → REG_DWORD（type=4）值 `8`。
+- `settings/marks/true|fake|position` → 子键 `settings\marks` 下的值 `true` / `fake` / `position`（REG_SZ）。
+- `winreg` 无 Qt 回读与 QSettings 回读一致：`safe: True`、`position: 'suffix'`、`threads: 8`。
+- 清理确认：测试键 `Software\SonicCheckProbeTmp` 已删除；真实键 `HKCU\Software\SonicCheck` 未被触碰。
+
+**本机真实状态**：`HKCU\Software\SonicCheck` 存在但**为空**（无子键、无值）；`HKCU\Software\SonicCheck\SonicCheck`（实际设置键）**不存在** → 这台机没有 GUI 写过的用户设置，读取走「键不存在 → `source="default"`（`safe=False`、默认标记）」，不是 `source="error"`。
+
+**对 Step 1 的口径固化**
+
+1. bool 在注册表是 REG_SZ 字符串，判定统一 `str(raw).strip().lower() in {"true","1","yes","on"}`；
+2. `winreg` 走默认 64 位视图，**不要**加 `KEY_WOW64_32KEY`；
+3. `FileNotFoundError`（键 / 值不存在）→ 默认值；其他 `OSError` → `source="error"`（写命令拒绝执行）；
+4. 本批只读 `safe` 与 `marks/*`，`settings/threads` / `seconds` / `recent_folders` / `window_geometry` 等不读。
 
 ## 验收结果（待填）
 

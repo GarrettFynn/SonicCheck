@@ -1,6 +1,6 @@
 # SonicCheck 写操作服务层设计书（DEP-02 / DEP-03 / DEP-04）
 
-> 状态：设计稿 v0.1（2026-12-27，未实施；本文只定方案，不含代码改动）
+> 状态：设计稿 **v1.0（2026-12-27 定稿）**：Q-01~Q-06 已按推荐拍板（§7），Step 0「设置读取实测」已完成（§1.3 / §3.4）；本文只定方案，**未实施代码**
 > 对应：PRD [PRD_v3.2.0_AI接入CLI.md](../tasks/PRD_v3.2.0_AI接入CLI.md) §2.2 DEP-02 / DEP-03 / DEP-04、§5 F-2 / F-3 / F-4、§6 EX-05~EX-09 / EX-16 / EX-17；计划书 [TASK_AI_CLI接口.md](../tasks/TASK_AI_CLI接口.md) §5.4、§七、§9.2；需求池 [BACKLOG.md](../tasks/BACKLOG.md) BL-002 / BL-003 / BL-004；排期 [ROADMAP_v3.1.1-v3.2.0.md](../tasks/ROADMAP_v3.1.1-v3.2.0.md) §2.4 Phase 3
 > 落地任务书：[TASK_AI_CLI_Phase3.md](../tasks/TASK_AI_CLI_Phase3.md)（按本文拆步）
 > 一句话：把「计划 → 确认 → 执行 → 记账 → 撤销」这套写操作编排从 `app_controllers.py` 抽成 **Qt-free 的 `core/` 服务层**，CLI 只做参数解析与 envelope 封装；配套补三件 CLI 现在没有的东西——**计划文件存储（TTL + 指纹 + 状态机）**、**曲库写锁（退出码 14）**、**无 Qt 读取用户设置（安全模式 + 质量标记）**。
@@ -19,7 +19,7 @@
 | D-06 | 安全模式 | rename → 复制到 `<曲库父>/<曲库名>_安全输出/`（记账 `copy` / `reversible=0`）；**organize 直接拒绝**（exit 12），与 GUI 同口径；`--safe-mode auto\|on\|off` 可显式覆盖并在输出声明来源 | GUI 现在就是「改名复制、归整/写标签拒绝」，CLI 不能比 GUI 更敢动原文件 |
 | D-07 | 撤销路径 | 走 `core.receipts.execute_receipt_undo`（journal + decision 双覆盖，与 `receipts` 命令同源）；`undo` 先支持 `--dry-run` 预览，执行需 `--confirm` | 与回执中心同一条撤销路径，避免第三套撤销口径 |
 | D-08 | 写锁 | 新增 `core/wlock.py`：`<root>/.soniccheck/write.lock` + `msvcrt.locking(LK_NBLCK)`（Windows-only，进程退出自动释放、无陈旧锁），非阻塞失败 → `E_LIB_LOCKED`(14) | 无需 stale-lock 清理逻辑；与 B-13「仅 Windows」一致 |
-| D-09 | 设置读取 | 新增 `core/settings_reader.py`：便携读 `<portable_root>/.soniccheck/config/settings.ini`（**布局已实测**）、非便携读注册表（**布局待实测**）；读失败 ≠ 未设置 → 写命令拒绝执行 | 安全模式读错方向 = CLI 直接改原文件，必须保守 |
+| D-09 | 设置读取 | 新增 `core/settings_reader.py`：便携读 `<portable_root>/.soniccheck/config/settings.ini`、非便携读注册表 `HKCU\Software\SonicCheck\SonicCheck`（**两条布局均已实测**，§3.4）；读失败 ≠ 未设置 → 写命令拒绝执行 | 安全模式读错方向 = CLI 直接改原文件，必须保守 |
 | D-10 | GUI 是否切到服务层 | Phase 3 内作为**独立一步（Step 5）**把 `FileOpsController` 的改名 / 归整 / 写标签 / 撤销四类入口改调服务层；时间盒不够则留 v3.2.x 并在 handoff 写明「两套编排、同一批原语」 | BL-002 要求共用同一服务；但 GUI 回归面大，必须独立提交独立验收 |
 | D-11 | 错误码 | 复用已注册的 9 个（`E_PLAN_NOT_FOUND/EXPIRED/CANCELLED`、`E_BATCH_NOT_FOUND`、`E_CONFIRM_REQUIRED/MISMATCH`、`E_STATE_CONFLICT`、`E_LIB_LOCKED`、`E_PARTIAL_FAILED`）；**只新增 1 个** `E_PLAN_INVALID`(13) | AI 需要区分「计划文件坏了」与「状态冲突」；其余语义都已注册 |
 | D-12 | 嵌套子命令 | `cli/args.py` 增 `COMMAND_SUBCOMMANDS`（仅 `plan`）；`capabilities` 输出 `commands[].subcommands`；`plan dedupe` / `plan tag-write` 明确报 `E_NOT_IMPLEMENTED`（BL-005 后置） | 现有解析器不支持二级子命令，必须扩；后置子命令要说清是「没做」不是「拼错」 |
@@ -58,7 +58,7 @@
 | 缺口 | 实测（2026-12-27，只读） | 结论 |
 |---|---|---|
 | 曲库写锁（DEP-03） | `core/library_db.py` 只有 `sqlite3.connect(timeout=30)` + WAL；全仓无库级锁 / 单实例锁 | 必须新实现；`begin_batch` 的 `backup()` 会 `wal_checkpoint(TRUNCATE)` + 复制 `.bak`，并发写时更该先持锁 |
-| 设置读取（DEP-04） | 用 PyQt6 往**临时 INI** 写 `settings/safe`、`settings/marks/true|fake|position`、`settings/threads` 后回读：文件为 `[settings]` 段 + 键 `safe=true`、`marks\true=_真无损`、`marks\fake=_假无损`、`marks\position=suffix`、`threads=8`；bool 存 `true`/`false`；`configparser` 可直接读（需 `optionxform=str` 保留键大小写） | 便携路径的读取方案可定；**注册表路径本机无 `HKCU\Software\SonicCheck\SonicCheck` 键**（GUI 未在这台机写过设置），布局按 Qt 约定推导（`settings` 子键 + `marks` 子键，REG_SZ `"true"`/`"false"`），**列为待实测** |
+| 设置读取（DEP-04） | **Step 0 实测（2026-12-27）**：① 便携 INI：用 PyQt6 往**临时 INI** 写 `settings/safe`、`settings/marks/true\|fake\|position`、`settings/threads` 后回读 → `[settings]` 段 + 键 `safe=true`、`marks\true=_真无损`、`marks\fake=_假无损`、`marks\position=suffix`、`threads=8`，bool 存 `true`/`false`，`configparser` 可直接读（需 `optionxform=str`）。② 注册表：用**一次性测试组织名** `SonicCheckProbeTmp` 写同样五个键再回读（测完即删）→ `QSettings(ORG, APP)` 落在 `\HKEY_CURRENT_USER\Software\<ORG>\<APP>`；`settings/safe` → 子键 `settings` 的值 `safe`，**REG_SZ 字符串 `'true'`**（int 存 REG_DWORD=4，如 `threads=8`）；`settings/marks/true` → 子键 `settings\marks` 的值 `true`（REG_SZ）；`winreg` 无 Qt 回读与 QSettings 回读一致（`safe: True` / `position: 'suffix'` / `threads: 8`）。③ 本机真实键：`HKCU\Software\SonicCheck` **存在但为空**，`HKCU\Software\SonicCheck\SonicCheck`（实际设置键）**不存在** → 这台机没有 GUI 写过的用户设置 | 便携 INI 与注册表两条读取路径都可定稿；真实机读到的是「键不存在 → 默认值」，不是「读失败」 |
 | 质量标记注入 | `main_window._load_marks_config`(:150) 从 QSettings 读 `settings/marks/*` 注入 `core.quality_marks.set_config`；CLI 不注入 → 只会用默认 `_真无损` / `_假无损` 后缀 | CLI 必须读同一份设置再注入，否则「GUI 改过标记文本 → CLI 计划与 GUI 不一致」；`plan` 输出要声明 `marks_config` 与来源 |
 
 ---
@@ -170,9 +170,30 @@ def apply_marks_config(settings: dict) -> None   # 注入 core.quality_marks.set
 
 | 来源 | 读取方式 | 状态 |
 |---|---|---|
-| 便携（`core.user_paths.portable_root()` 非空） | `configparser` 读 `<portable_root>/.soniccheck/config/settings.ini`；`[settings]` 段，键 `safe` / `marks\true` / `marks\fake` / `marks\position`；`optionxform=str`；值去首尾引号；bool 认 `true/false/1/0/yes/no` | **布局已实测**（2026-12-27 临时 INI 探针） |
-| 非便携 | `winreg` 读 `HKCU\Software\SonicCheck\SonicCheck\settings`（`safe`）与 `...\settings\marks`（`true` / `fake` / `position`）；REG_SZ | **布局待实测**（本机无该键）→ Step 0 先验证 |
-| 读不到 | 键 / 文件不存在 → `source="default"`（`safe=False`、默认标记）；存在但读取或解析失败 → `source="error"` + `error` | 写命令见下 |
+| 便携（`core.user_paths.portable_root()` 非空） | `configparser` 读 `<portable_root>/.soniccheck/config/settings.ini`；`[settings]` 段，键 `safe` / `marks\true` / `marks\fake` / `marks\position`；`optionxform=str`；值去首尾引号；bool 认 `true/false/1/0/yes/no` | **布局已实测**（2026-12-27） |
+| 非便携 | `winreg` 读 `HKCU\Software\SonicCheck\SonicCheck\settings` 的 `safe`（REG_SZ `"true"`/`"false"`）与 `...\settings\marks` 的 `true` / `fake` / `position`（REG_SZ）；默认 64 位视图（**不要**加 `KEY_WOW64_32KEY`） | **布局已实测**（2026-12-27，一次性测试键，测完即删） |
+| 读不到 | 键 / 文件不存在 → `source="default"`（`safe=False`、默认标记）；键 / 文件存在但读取或解析失败 → `source="error"` + `error` | 写命令见下 |
+
+```python
+# Step 1 落地骨架（无 Qt；只读，不写设置）
+import winreg
+
+KEY = r"Software\SonicCheck\SonicCheck"
+
+def _read(subkey: str, name: str, default=None):
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, KEY + "\\" + subkey) as k:
+            return winreg.QueryValueEx(k, name)[0]          # ('true', 1) → REG_SZ
+    except FileNotFoundError:
+        return default                                      # 键/值不存在 → 默认
+    except OSError as exc:
+        raise SettingsReadError(str(exc))                   # 存在但读不了 → source="error"
+
+safe_raw = _read("settings", "safe")                        # 'true' / 'false' / None
+mark_true = _read(r"settings\marks", "true", DEFAULT_MARK_TRUE)
+```
+
+> 口径提醒：bool 在注册表里是 **REG_SZ 字符串**（`'true'` / `'false'`），int 是 REG_DWORD；判定统一走 `str(raw).strip().lower() in {"true","1","yes","on"}`。本批只读 `safe` 与 `marks/*`，`settings/threads`、`settings/seconds`、`settings/recent_folders`、`window_geometry` 等不读。
 
 **安全口径（关键）**：`source == "error"`（能确认有设置但读不出来）时，`plan` / `apply` / `undo` **拒绝执行**（`E_STATE_CONFLICT`(12) + `details.reason="settings_unreadable"`，零写入），并提示可用 `--safe-mode on|off` 显式覆盖。理由：把「读不到」当成「安全模式关」会让 CLI 在用户以为开着安全模式时直接改原文件。
 
@@ -281,16 +302,24 @@ def apply_marks_config(settings: dict) -> None   # 注入 core.quality_marks.set
 
 ---
 
-## 7. 待拍板（Q-01~Q-06）
+## 7. 拍板记录（2026-12-27，按推荐定稿）
 
-| # | 问题 | 推荐 | 不拍板的后果 |
+六项全部按推荐定稿，本设计书与 [TASK_AI_CLI_Phase3.md](../tasks/TASK_AI_CLI_Phase3.md) 已按此写死；后续若改主意，改这里并同步任务书。
+
+| # | 问题 | **定稿** | 落地位置 |
 |---|---|---|---|
-| Q-01 | `cancel-plan` 是删文件还是标 `cancelled` | **标 `cancelled` 并保留**（可审计） | 按 PRD 字面删文件会丢审计链；AI 误取消后无法复盘 |
-| Q-02 | 其余 GUI 写入口（去重 / 隔离 / 还原 / 歌单 / 解锁）是否同期加锁 | **同期不加**：首批只锁 CLI `apply` / `undo` + GUI 五入口，其余登记为已知边界（靠指纹 + TTL 兜底），Phase 3 收尾评估 | 全加会让 Step 5 回归面翻倍；不加则并发窗口残留（已写明） |
-| Q-03 | `undo` 是否要求 `--confirm` | **要求**（并提供 `--dry-run`） | 与「写操作必须显式确认」红线不一致；AI 误撤销同样会动文件 |
-| Q-04 | 是否新增 `E_PLAN_INVALID`(13) | **新增**（计划文件损坏 / 版本不符） | 只能复用 `E_STATE_CONFLICT` 或 `E_MANIFEST_INVALID`，AI 分不清「计划坏了」与「状态冲突 / 清单坏了」 |
-| Q-05 | GUI 切到服务层（Step 5）是否放进 Phase 3 | **放进 Phase 3 但独立提交、独立验收**；时间盒不够就留 v3.2.x 并在 handoff 写明 | 不切 = CLI 与 GUI 两套编排（同一批原语），BL-002 的「共用同一服务」只做到一半 |
-| Q-06 | 计划 TTL 默认值 | **1440 分钟（24h）**，`--ttl-minutes 5..10080` 可调 | 太短会让 AI 排队执行时频繁过期；太长会降低「计划反映当前状态」的意义 |
+| Q-01 | `cancel-plan` 是删文件还是标 `cancelled` | **标 `cancelled` 并保留文件**（可审计、`show-plan` 仍可查） | §3.2 状态机；PRD F-2 字面「删除计划记录」按 §4 偏差 #3 回写 |
+| Q-02 | 其余 GUI 写入口（去重 / 隔离 / 还原 / 歌单 / 解锁）是否同期加锁 | **同期不加**：首批只锁 CLI `apply` / `undo` + GUI 五入口，其余登记为已知边界，靠指纹 + TTL 兜底，Phase 3 收尾再评估 | §3.3 锁覆盖矩阵；handoff 续八要写明这条边界 |
+| Q-03 | `undo` 是否要求 `--confirm` | **要求**，并提供 `--dry-run` 只读预览 | §3.5 命令面、`tests/test_ai_cli_phase3.py`（AC-P3-14 / AC-P3-15） |
+| Q-04 | 是否新增 `E_PLAN_INVALID`(13) | **新增**（计划文件损坏 / schema 版本不符） | §3.2、任务书范围 6；同步 `cli/errors.py` + `capabilities` + 协议套件 + `AI_CLI.md` 错误码表 |
+| Q-05 | GUI 切到服务层（Step 5）是否放进 Phase 3 | **放进 Phase 3，但独立提交、独立验收**；时间盒不够就留 v3.2.x 并在 handoff 写明「两套编排、同一批原语」 | 任务书 Step 5；Step 6 文档回写 |
+| Q-06 | 计划 TTL 默认值 | **1440 分钟（24h）**，`--ttl-minutes 5..10080` 可调 | §3.2、§3.5 参数表 |
+
+**拍板带来的连带动作**（已并入任务书，不额外开条目）：
+
+1. PRD / 计划书的 7 处偏差（§4）需要在 Phase 3 文档回写时一并修订 PRD 对应条目（US-09~US-11、EX-17、F-2、§5.4）。
+2. Q-02 的已知边界要写进 `docs/handoff/INDEX.md` 续八的「未做」栏。
+3. Q-04 新增错误码要同步 `cli/errors.py`、`cli/commands/capabilities.py`、`tests/test_ai_cli_protocol.py`、`docs/design/AI_CLI.md`。
 
 ---
 
@@ -299,7 +328,7 @@ def apply_marks_config(settings: dict) -> None   # 注入 core.quality_marks.set
 | 风险 | 影响 | 缓解 | 回退 |
 |---|---|---|---|
 | Step 5 触碰 GUI 写入口 | 回归面大（重命名 / 归整 / 写标签 / 撤销） | 逐入口切换、每步全量门禁 + `audit_slots_dynamic.py`；服务层与旧逻辑产出对比测试 | 每入口独立提交，可只回退单个入口 |
-| 设置读错方向（把「读不到」当「安全模式关」） | CLI 直接改原文件 | `source="error"` 一律拒绝写；`--safe-mode` 显式兜底；注册表布局 Step 0 实测后再定稿 | 只回退 `settings_reader.py`，写命令回到「必须 `--safe-mode` 显式传」 |
+| 设置读错方向（把「读不到」当「安全模式关」） | CLI 直接改原文件 | `source="error"` 一律拒绝写；`--safe-mode` 显式兜底；注册表 / INI 布局已实测（§3.4），「键不存在」按默认、「读取异常」按 error | 只回退 `settings_reader.py`，写命令回到「必须 `--safe-mode` 显式传」 |
 | 锁只覆盖部分入口 | GUI 其他写动作与 CLI `apply` 并发 | 指纹 + TTL 整批拒绝；锁覆盖矩阵写进 handoff | `git revert` 锁模块，apply 退回「无锁 + 指纹校验」 |
 | `begin_batch` 每次整库 `.bak` | 万首库每次 apply 多几十 MB IO | 输出披露 `db_backup:true`；不改既有行为 | 无（既有行为） |
 | 计划文件含绝对路径 | 隐私 | stdout 用 `--redact-paths` 脱敏（`data` 给 `rel_path`）；计划文件必须保留真实路径才能执行 | 无 |
