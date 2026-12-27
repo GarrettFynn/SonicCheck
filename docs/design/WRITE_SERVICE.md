@@ -1,6 +1,6 @@
 # SonicCheck 写操作服务层设计书（DEP-02 / DEP-03 / DEP-04）
 
-> 状态：设计稿 **v1.4（2026-12-27，Step 1 / Step 2 / Step 3 / Step 4 已实施）**：Q-01~Q-06 已按推荐拍板（§7），**Q-07 / Q-08 已按推荐拍板**（§10.4），Step 0「设置读取实测」已完成（§1.3 / §3.4），**Step 1 三个模块 + 三套单测已落地并本地提交 `216cca6`**（实施偏离与门禁见 §9），**Step 2 服务层 `core/write_ops.py` + `tests/test_write_ops_core.py` 已落地并本地提交 `9bbb78f`**（实施记录见 §10），**Step 3 CLI 六命令接线已落地**（`plan rename|organize` / `plans` / `show-plan` / `apply --confirm` / `undo` / `cancel-plan`，实施记录与 7 项偏离见 §11），**Step 4 验收套件 `tests/test_ai_cli_phase3.py`（313 项）+ 冻结包重打包 + 全量门禁已落地**（实施记录、三处 AC 驱动的代码改动与 AC-P3-11 口径澄清见 §12）；Step 5 GUI 切服务层、Step 6 文档收尾**未实施**
+> 状态：设计稿 **v1.5（2026-12-27，Step 1 ~ Step 5 已实施）**：Q-01~Q-06 已按推荐拍板（§7），**Q-07 / Q-08 已按推荐拍板**（§10.4），Step 0「设置读取实测」已完成（§1.3 / §3.4），**Step 1 三个模块 + 三套单测已落地并本地提交 `216cca6`**（实施偏离与门禁见 §9），**Step 2 服务层 `core/write_ops.py` + `tests/test_write_ops_core.py` 已落地并本地提交 `9bbb78f`**（实施记录见 §10），**Step 3 CLI 六命令接线已落地**（`plan rename|organize` / `plans` / `show-plan` / `apply --confirm` / `undo` / `cancel-plan`，实施记录与 7 项偏离见 §11），**Step 4 验收套件 `tests/test_ai_cli_phase3.py`（313 项）+ 冻结包重打包 + 全量门禁已落地**（实施记录、三处 AC 驱动的代码改动与 AC-P3-11 口径澄清见 §12）；**Step 5 GUI 五处写入口切服务层 + 加锁已落地**（`tests/test_gui_write_ops.py` 42 项、实施口径与行为差异见 §13）；Step 6 文档收尾**未实施**
 > 对应：PRD [PRD_v3.2.0_AI接入CLI.md](../tasks/PRD_v3.2.0_AI接入CLI.md) §2.2 DEP-02 / DEP-03 / DEP-04、§5 F-2 / F-3 / F-4、§6 EX-05~EX-09 / EX-16 / EX-17；计划书 [TASK_AI_CLI接口.md](../tasks/TASK_AI_CLI接口.md) §5.4、§七、§9.2；需求池 [BACKLOG.md](../tasks/BACKLOG.md) BL-002 / BL-003 / BL-004；排期 [ROADMAP_v3.1.1-v3.2.0.md](../tasks/ROADMAP_v3.1.1-v3.2.0.md) §2.4 Phase 3
 > 落地任务书：[TASK_AI_CLI_Phase3.md](../tasks/TASK_AI_CLI_Phase3.md)（按本文拆步）
 > 一句话：把「计划 → 确认 → 执行 → 记账 → 撤销」这套写操作编排从 `app_controllers.py` 抽成 **Qt-free 的 `core/` 服务层**，CLI 只做参数解析与 envelope 封装；配套补三件 CLI 现在没有的东西——**计划文件存储（TTL + 指纹 + 状态机）**、**曲库写锁（退出码 14）**、**无 Qt 读取用户设置（安全模式 + 质量标记）**。
@@ -174,7 +174,7 @@ def read_holder(path) -> dict
 | 写者 | 入口 | 首批是否加锁 |
 |---|---|---|
 | CLI | `apply` / `undo`（`--dry-run` 不加） | ✅ |
-| GUI | `_run_rename_plan`(:2481)、`_organize_move`(:2670)、`_organize_tag_write`(:2615)、`on_undo_batch`(:3211)、`_apply_receipt_undo`(:3322) | ✅（Step 5） |
+| GUI | `_run_rename_plan`(:2481)、`_organize_move`(:2670)、`_organize_tag_write`(:2615)、`on_undo_batch`(:3211)、`_apply_receipt_undo`(:3322) | ✅（Step 5 已落地，见 §13） |
 | GUI | `on_dedupe` / `_run_dedupe`、`_run_quarantine`、`_apply_cross_dup_quarantine`、`on_restore`(:3069)、`on_playlist`(:3116)、格式解锁产出 | ❌ 登记为已知边界（这些动作 CLI Phase 3 不暴露） |
 
 > 未加锁的 GUI 入口与 CLI `apply` 并发时，靠「计划指纹 + TTL」兜底：GUI 动过的文件在 `apply` 前会被判 `src_changed` / `src_missing` 而整批拒绝。→ 见 §7 Q-02（是否把其余 GUI 入口也补上锁）。
@@ -497,10 +497,10 @@ Step 3 交付 CLI 六命令接线（`plan rename|organize` / `plans` / `show-pla
 - 安全模式：rename 复制到 `<曲库父>/<曲库名>_安全输出`、源零改动、`reversible=false`、`journal_action="copy"`；organize 与 undo 执行拒绝（12）；`--dry-run` 预览不受限。
 - `plans` / `show-plan` 只读打开状态库，不建 `.soniccheck`、不 checkpoint。
 
-### 11.5 Step 5 起待办（未实施）
+### 11.5 Step 5 / Step 6 待办（Step 5 已完成）
 
-- Step 5：GUI 四类写入口切服务层 + 加锁（独立提交、独立验收；逐入口切换，每步全量门禁）；
-- Step 6：文档收尾（`docs/design/AI_CLI.md` as-built、`docs/guide/ONBOARDING.md`、handoff 归档）。
+- ~~Step 5：GUI 四类写入口切服务层 + 加锁~~ → **已完成**（2026-12-27，见 §13）。实际覆盖**五处**入口：改名 / 归整切 `apply_plan`，回执撤销切 `preview_undo` + `undo_batch`，写标签与「撤销上一批」因服务层无对应入口 / 语义不同**只加锁**；
+- Step 6：文档收尾（`docs/design/AI_CLI.md` as-built、`docs/guide/ONBOARDING.md`、handoff 归档）—— **未开工**。
 
 ---
 
@@ -573,8 +573,72 @@ Step 3 交付 CLI 六命令接线（`plan rename|organize` / `plans` / `show-pla
 
 ### 12.6 未决 / 挂账
 
-- Step 5（GUI 四类写入口切服务层 + 加锁）、Step 6（文档收尾）未开工；
+- （Step 4 当时）Step 5（GUI 四类写入口切服务层 + 加锁）、Step 6（文档收尾）未开工 → Step 5 已于同日完成，见 §13；
 - 推送、v3.1.1 / v3.2.0 发版未获批准；`docs/skill/`、`ui-design-runs/` 未入库；
 - BL-027（`test_theme_p2d.py` 偶发退出崩溃）、BL-008（二态→六态）、BL-022 仍挂账；与 PRD / 计划书的 7 处偏差待回写 PRD（US-09~US-11、EX-17、F-2、计划书 §5.4）。
+
+---
+
+## 13. Step 5 实施记录（2026-12-27）
+
+### 13.1 交付物
+
+| 产物 | 说明 |
+|---|---|
+| `core/write_ops.py`（改） | 追加 `ops_to_items()`（已进 `__all__`）与 `apply_plan()` 四个**可选**参数 `journal_action` / `begin_note` / `end_summary` / `with_results`；**默认值与 CLI 行为完全一致**（`tests/test_write_ops_core.py` 新增 J 节 8 项，96 → **104/104**） |
+| `app_controllers.py`（改） | 新增模块级 `_GuiWriteLock` + 控制器 `_write_root()` / `_write_lock()`；五处写入口切换 / 加锁（见 §13.2） |
+| `tests/test_gui_write_ops.py`（新） | GUI 写入口回归 **42/42**：A 改名（标签改名 / 一键重命名 / 安全模式）、B 归整、C 写标签、D 撤销上一批、E 回执条目 / 整批撤销、F 五入口锁互斥零写入、G GUI 计划与 CLI 草稿同源、H 无状态库降级 |
+| `tests/test_slot_refs.py`（改） | 登记新类 `_GuiWriteLock`（静态槽链审计 51 类 / 561 方法全绿） |
+
+### 13.2 五处入口的切换口径（逐条）
+
+| 入口 | Step 5 做法 | 保持不变 |
+|---|---|---|
+| `_run_rename_plan`（一键重命名 / 标签改名 / AI 命名建议） | 计划构建与确认对话框仍在 GUI；**执行 + 记账改调 `write_ops.apply_plan`**（`kind="rename"`、`journal_action=_JOURNAL_BY_NAME`、`begin_note=""`、`end_summary=lambda`、`with_results=True`），外层加锁 | 逐条日志、表格 / `_results` 同步、安全模式复制到 `<曲库名>_安全输出`、AI 命名的自定义 `stem_fn` |
+| `_organize_move` | 同上，`kind="organize"`、`journal_action=ACTION_ORGANIZE` | 模板校验、预览对话框、相对路径日志、表格同步 |
+| `_organize_tag_write` | **只加锁**（服务层无 tag-write 入口，编排仍是 `core.tag_writer` 原语） | 备份目录、`record_tag_writes`、日志与缓存刷新 |
+| `on_undo_batch` | **只加锁**（journal 反向操作语义与服务层 receipt 路径不同） | `build_undo_plan` / `execute_undo`、确认弹窗、撤销副作用 |
+| `_apply_receipt_undo` | 预览与执行改调 `write_ops.preview_undo` / `undo_batch`（与 CLI `undo` 同一服务层），执行阶段加锁 | 确认弹窗文案结构、`_finish_undo_side_effects`、日志 |
+
+### 13.3 锁包装 `_GuiWriteLock`
+
+- 与 CLI `apply` / `undo` 共用 `core.wlock.library_write_lock`；`command="GUI <动作>"` 写进持有者诊断，CLI / `doctor` 能看到是谁占着。
+- 四类拒绝（`LockBusy` / `LockUnavailable` / 锁层其他异常 / 曲库根为空）一律 **日志 + `QMessageBox.warning` + 零写入返回**，**绝不静默降级成无锁写**。
+- 确认对话框一律在锁外（不占着锁等用户）；写阶段才取锁，`execute_undo` / `execute_receipt_undo` 逐条校验，绝不覆盖。
+- 同进程第二个句柄也会 `EACCES`，因此五处入口**互不嵌套**（`run_all` 61 套件 + `audit_slots_dynamic` 60 入口已验证无死锁 / 无重入）。
+
+### 13.4 有意的行为差异（需知情）
+
+1. **状态库可用但 `begin_batch` 失败**：旧 GUI 降级为「不记账继续改名」，新路径由 `apply_plan` 抛 `E_INTERNAL` → 整体拒绝并提示（避免产生无 journal 的孤儿改名，视为更安全的有意变更）。**无状态库**（`db is None`）仍保留旧降级路径（不记账直接执行，仍持锁）。
+2. **整批回执撤销的跳过明细变多**：服务层 `preview_undo` / `undo_batch` 会补齐「已撤销 / 原条目失败 / 不可逆 / 当前无法撤销」四类明细，确认弹窗「另有 N 项将被跳过」与末尾「跳过 N」计数可能比旧 GUI 大。
+3. **GUI 不加指纹校验门**：CLI 的 `verify_plan` 是因为由 AI 驱动；GUI 行为不变优先，登记为边界。
+
+### 13.5 门禁实测（2026-12-27）
+
+| 门禁 | 结果 |
+|---|---|
+| `tests/test_gui_write_ops.py`（新） | **42/42** |
+| `tests/test_write_ops_core.py` | **104/104**（96 + J 节 8） |
+| `tests/test_rename_flow.py`（端到端改名） | 6/6 |
+| `tests/test_receipts.py` / `test_receipts_ui.py` / `test_workbench_ui.py` | 63/63、32/32、33/33 |
+| `tests/test_journal_undo.py` / `test_organizer.py` / `test_tag_writer.py` / `test_file_ops.py` | 20 项、33/33、31/31、全绿 |
+| `tests/test_wlock.py` / `tests/test_slot_refs.py` | 32/32；静态审计 51 类 561 方法 |
+| `tests/test_ai_cli_phase3.py` / `test_ai_cli_frozen.py` / `test_ai_cli_protocol.py` | 313/313、41/41、156/156（服务层扩展对 CLI 零影响） |
+| `tests/run_all.py` | **61 套件全绿**（BL-027 `test_theme_p2d.py` 本轮未复现，22/22） |
+| `dev/audit_slots_dynamic.py` | **60 入口**无异常 |
+
+### 13.6 落地确认的不变量（Step 5 追加）
+
+- 五类 GUI 写入口与 CLI `apply` / `undo` 互斥：外部持锁时 GUI **零写入**（业务文件与状态库快照不变），且必定给出提示。
+- 改名 / 归整的记账口径与 Step 4 之前逐字一致（batch kind = `rename` / `tag_rename` / `organize` / `copy`，摘要文案不变，条目可撤销性不变；安全模式仍强制 `copy` + `reversible=false`）。
+- 服务层扩展对 CLI 零影响：默认参数下 `apply_plan` 不返回 `results`、批次文案仍为 `CLI <kind>：成功 N，失败 M`。
+- GUI 计划与 CLI 草稿同源：`ops_to_items(build_*(...))` 与 `plan_rename` / `plan_organize` 的 items 逐条一致（`src` / `dst` / `kind` / `reason`）。
+- 写锁不泄漏：每次写操作后 `probe_write_lock` 报 `locked=false`（放锁清空持有者）。
+
+### 13.7 未决 / 挂账
+
+- Step 6（文档收尾：`docs/design/AI_CLI.md` as-built、ONBOARDING、handoff 归档）未开工；
+- Q-02 登记的「其余 GUI 写入口不加锁」仍是已知边界（去重 / 隔离 / 还原 / 歌单 / 格式解锁）；
+- 推送、v3.1.1 / v3.2.0 发版未获批准；`docs/skill/`、`ui-design-runs/` 未入库；BL-027 / BL-008 / BL-022 仍挂账；与 PRD / 计划书的 7 处偏差待回写。
 
 

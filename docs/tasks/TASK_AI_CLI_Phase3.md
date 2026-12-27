@@ -1,6 +1,6 @@
 # AI CLI 实施（v3.2.0 Phase 3：受控写操作 `plan` / `plans` / `show-plan` / `apply` / `undo` / `cancel-plan`）
 
-状态：**Step 0、Step 1、Step 2、Step 3、Step 4 已完成（2026-12-27），Step 5（GUI 切服务层）待开工**｜前置设计书 [WRITE_SERVICE.md](../design/WRITE_SERVICE.md) **v1.4（Step 1 / Step 2 / Step 3 / Step 4 已实施）**，Q-01~Q-06 与 Q-07 / Q-08 均已按推荐拍板｜对应计划书 [TASK_AI_CLI接口.md](TASK_AI_CLI接口.md) §5.4、§七、§9.2｜PRD [PRD_v3.2.0_AI接入CLI.md](PRD_v3.2.0_AI接入CLI.md) US-09~US-11、F-2~F-4、EX-05~EX-09、EX-16、EX-17、AC-P3-1~7｜需求池 [BACKLOG.md](BACKLOG.md) BL-002 / BL-003 / BL-004｜排期 [ROADMAP_v3.1.1-v3.2.0.md](ROADMAP_v3.1.1-v3.2.0.md) §2.4 Phase 3
+状态：**Step 0、Step 1、Step 2、Step 3、Step 4、Step 5 已完成（2026-12-27），Step 6（文档收尾）待开工**｜前置设计书 [WRITE_SERVICE.md](../design/WRITE_SERVICE.md) **v1.5（Step 1 ~ Step 5 已实施）**，Q-01~Q-06 与 Q-07 / Q-08 均已按推荐拍板｜对应计划书 [TASK_AI_CLI接口.md](TASK_AI_CLI接口.md) §5.4、§七、§9.2｜PRD [PRD_v3.2.0_AI接入CLI.md](PRD_v3.2.0_AI接入CLI.md) US-09~US-11、F-2~F-4、EX-05~EX-09、EX-16、EX-17、AC-P3-1~7｜需求池 [BACKLOG.md](BACKLOG.md) BL-002 / BL-003 / BL-004｜排期 [ROADMAP_v3.1.1-v3.2.0.md](ROADMAP_v3.1.1-v3.2.0.md) §2.4 Phase 3
 
 ## 背景与目标
 
@@ -245,7 +245,21 @@ $py = 'C:\Program Files\Python311\python.exe'
 - **冻结包重打包**：`& $py -m PyInstaller --noconfirm SonicCheckCLI.spec` → `PYI_EXIT=0`；产物 `dist/SonicCheckCLI/` **51.2 MB / 113 文件 / ffmpeg_bundled=0**；冻结套件 **41/41，exit 0**。
 - **门禁**：`tests/test_ai_cli_phase3.py` 313/313；`tests/test_ai_cli_frozen.py` 41/41；`tests/test_ai_cli_protocol.py` 156/156；`tests/test_ai_cli_phase2b.py` 87/87；`tests/test_write_ops_core.py` 96/96；`tests/test_settings_reader.py` / `test_wlock.py` / `test_plan_store.py` 全绿；`dev/audit_slots_dynamic.py` **60 入口**无异常；`tests/run_all.py` **60 套件**（59 绿，唯一失败 `test_theme_p2d.py` 为已知 **BL-027** 解释器退出阶段偶发崩溃，单跑 22/22 全绿、断言无失败，非本步引入）。
 - **AC-P3-11 口径澄清（文档定稿，不改代码）**：设计书 §6 原文把 `show-plan` 与 `apply` 并列写成 exit 10，与任务书错误码矩阵（`show-plan` 只有 `E_PLAN_NOT_FOUND` / `E_PLAN_INVALID` 走 10 / 13）及 Q-01 冲突。定稿：`apply` / `cancel-plan` 严格 10；`show-plan` 是只读审计命令，已取消 / 已过期 / 已执行 / 已作废**照常 exit 0** + warning + `state` / `effective_state` / `expired`（套件与冻结冒烟均按此断言）。
-- **Step 5 / Step 6 未开工**；推送、v3.1.1 / v3.2.0 发版未获批准；`docs/skill/`、`ui-design-runs/` 未入库。
+- （Step 4 当时）**Step 5 / Step 6 未开工**；推送、v3.1.1 / v3.2.0 发版未获批准；`docs/skill/`、`ui-design-runs/` 未入库。
+
+### Step 5：GUI 五处写入口切服务层 + 加锁（2026-12-27，已完成）
+
+- **服务层增量扩展**（`core/write_ops.py`）：新增 `ops_to_items()`（已进 `__all__`）与 `apply_plan()` 四个**可选**参数 `journal_action` / `begin_note` / `end_summary` / `with_results`；默认值与 CLI 完全一致，CLI 六命令行为零变化（`test_ai_cli_phase3.py` 313/313、冻结冒烟 41/41 未变）。
+- **GUI 侧**（`app_controllers.py`）：新增模块级 `_GuiWriteLock` + 控制器 `_write_root()` / `_write_lock()`，五处入口逐条切换——
+  - `_run_rename_plan` / `_organize_move`：执行 + 记账改调 `write_ops.apply_plan`（`kind=rename` / `organize`，`journal_action` 显式给，`begin_note=""`，`end_summary` 复现旧中文摘要，`with_results=True` 供逐条日志与表格同步）；
+  - `_apply_receipt_undo`：预览 / 执行改调 `write_ops.preview_undo` / `undo_batch`；
+  - `_organize_tag_write` / `on_undo_batch`：**只加锁**（服务层无对应入口 / 语义不同）。
+- **锁语义**：与 CLI 共用 `core.wlock`；`LockBusy` / `LockUnavailable` / 锁层异常 / 曲库根为空 → 日志 + 弹窗 + **零写入**，绝不静默降级；确认对话框在锁外，写阶段才取锁；五处入口互不嵌套。
+- **保留的旧路径**：无状态库（`db is None`）仍走「不记账直接执行」降级路径（仍持锁）；`_begin` / `_record` / `_end` 三个记账 helper 保留（去重 / 隔离 / 还原 / 歌单 / 解锁仍在用）。
+- **新增 `tests/test_gui_write_ops.py`（42/42）** + `tests/test_write_ops_core.py` J 节（104/104）+ `tests/test_slot_refs.py` 登记新类 `_GuiWriteLock`。
+- **门禁**：`tests/run_all.py` **61 套件全绿**（BL-027 本轮未复现，`test_theme_p2d.py` 22/22）；`dev/audit_slots_dynamic.py` **60 入口**；`test_rename_flow.py` 6/6、`test_receipts.py` 63/63、`test_receipts_ui.py` 32/32、`test_workbench_ui.py` 33/33、`test_wlock.py` 32/32。
+- **行为差异**（详见设计书 §13.4）：状态库可用但 `begin_batch` 失败 → 整体拒绝（旧为不记账继续）；整批回执撤销的跳过明细变多；GUI 不加指纹校验门。
+- **Step 6（文档收尾）未开工**；推送、v3.1.1 / v3.2.0 发版未获批准；`docs/skill/`、`ui-design-runs/` 未入库。
 
 ## 验收结果（Step 4 已填，AC-P3-1~20 全绿）
 

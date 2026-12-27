@@ -211,7 +211,7 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | 未做 | Step 4~6 未开工（`tests/test_ai_cli_phase3.py` 验收套件、冻结包重打包 + `tests/test_ai_cli_frozen.py` 扩到 18 命令、GUI 切服务层、文档收尾）；**当前 `dist/SonicCheckCLI` 仍是 Step 3 之前的构建**（冻结套件仍按 12 命令断言，Step 4 需同步）；与 PRD / 计划书的 7 处偏差待回写 PRD（US-09~US-11、EX-17、F-2、计划书 §5.4）；`../guide/ONBOARDING.md` 未提 Phase 3（留 Step 6）；BL-002 / BL-003 / BL-004 仍标「待办」（CLI 侧已接线，待 Step 4 验收固化与 Step 5 GUI 切换）；BL-008 未动；BL-027 仍挂；BL-022 仍挂；`docs/skill/`、`ui-design-runs/` 仍未入库；不推送、不发版 |
 | 下一批 | **Step 4**：新增 `tests/test_ai_cli_phase3.py`（把两份临时冒烟固化为仓库内套件，逐条覆盖 AC-P3-1~20 命令面侧）+ 重新 PyInstaller 打包 + `tests/test_ai_cli_frozen.py` 扩到 18 命令与写命令冒烟 + 全量门禁；随后 Step 5 GUI 切换（独立提交）、Step 6 文档回写；推送 / v3.1.1 发版 / v3.2.0 发版均待用户批准 |
 
-## 四（续十二）、v3.2.0 Phase 3 Step 4 状态（2026-12-27，验收套件 + 冻结包 + 全量门禁已落地）
+## 四（续十二）、v3.2.0 Phase 3 Step 4 状态（2026-12-27，验收套件 + 冻结包 + 全量门禁已落地；**已被续十三更新**）
 
 | 项 | 状态 |
 |---|---|
@@ -226,5 +226,22 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | 不变量 | `APP_VERSION` 仍 `3.1.0`；`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 未变；`core/analyzer.py` 零改动；`cli/` 无 Qt import；服务层对外接口未破坏（`test_write_ops_core.py` 96/96） |
 | 未做 | Step 5（GUI 四类写入口切服务层 + 加锁）与 Step 6（`../design/AI_CLI.md` as-built、`../guide/ONBOARDING.md`、handoff 归档）未开工；与 PRD / 计划书的 7 处偏差待回写 PRD（US-09~US-11、EX-17、F-2、计划书 §5.4）；BL-002 / BL-003 / BL-004 仍标「待办」（CLI 侧已验收固化，待 Step 5 GUI 切换后闭环）；BL-008 未动；BL-027 仍挂；BL-022 仍挂；`docs/skill/`、`ui-design-runs/` 仍未入库；不推送、不发版 |
 | 下一批 | **Step 5**：GUI 四类写入口改调 `core.write_ops` 并加锁（独立提交、独立验收；逐入口切换 + 每步全量门禁 + 同源一致性测试）；随后 Step 6 文档收尾；推送 / v3.1.1 发版 / v3.2.0 发版均待用户批准 |
+
+## 四（续十三）、v3.2.0 Phase 3 Step 5 状态（2026-12-27，GUI 五处写入口切服务层 + 曲库写锁已落地）
+
+| 项 | 状态 |
+|---|---|
+| 在办批次 | v3.2.0 AI 接入 CLI **Phase 3 Step 5**：GUI 五处写入口切服务层 + 加锁（独立提交、独立验收）；设计书 `../design/WRITE_SERVICE.md` 升 **v1.5**（新增 §13 Step 5 实施记录、§3.3 锁覆盖矩阵 GUI 行、§11.5 收口）、任务书 `../tasks/TASK_AI_CLI_Phase3.md`（Step 0~5 已完成、Step 6 待开工 + Step 5 实施记录）、`../tasks/ROADMAP_v3.1.1-v3.2.0.md` 升 **v0.14**、`../tasks/BACKLOG.md`（BL-002 / BL-003 / BL-004 闭环） |
+| 提交 | 代码 + 测试一个本地提交、文档一个本地提交（均未推送、未发版） |
+| 代码改动 | 改 `core/write_ops.py`（新增 `ops_to_items()` 并进 `__all__`；`apply_plan()` 追加四个**可选**参数 `journal_action` / `begin_note` / `end_summary` / `with_results`，默认值与 CLI 完全一致）；改 `app_controllers.py`（新增 `write_ops` / `wlock` import、模块级 `_GuiWriteLock`、控制器 `_write_root()` / `_write_lock()`；`_run_rename_plan` + 新增 `_run_rename_plan_untracked()`、`_organize_move`、`_organize_tag_write`、`on_undo_batch`、`_apply_receipt_undo` 五处入口）；改 `tests/test_write_ops_core.py`（新增 `section_j()` + `_SpyDB`，96 → **104**）、`tests/test_slot_refs.py`（`LOCAL_FILES['app_controllers.py']` 登记 `_GuiWriteLock`）；新增 `tests/test_gui_write_ops.py` |
+| 切换口径 | 改名（一键重命名 / 标签改名 / AI 命名建议）与归整的「执行 + 记账」统一到 `write_ops.apply_plan`；回执撤销的预览 / 执行改 `preview_undo` + `undo_batch`；写标签与「撤销上一批」**只加锁**（服务层无对应入口 / journal 反向语义与 receipt 路径不同）；计划构建、确认对话框、逐条日志、表格 / `_results` 同步留在 GUI 侧，行为不变；AI 命名流程仍用 `build_rename_plan(items, stem_fn=_stem_fn)`（服务层 `plan_rename` 不支持 `stem_fn`） |
+| 锁 | 与 CLI 共用 `core.wlock`（`command="GUI <动作>"`）；`LockBusy` / `LockUnavailable` / 锁层异常 / 曲库根为空 → `log_error` + `QMessageBox.warning` + **零写入**，绝不静默降级；确认对话框在锁外、写阶段才取锁；五处入口互不嵌套（同进程第二个句柄 `EACCES`）；无状态库降级路径仍持锁；`_begin` / `_record` / `_end` 三个记账 helper 保留（去重 / 隔离 / 还原 / 歌单 / 解锁仍在用） |
+| 三条有意行为差异 | ① 状态库可用但 `begin_batch` 失败 → `apply_plan` 抛 `E_INTERNAL` 整体拒绝（旧 GUI 为不记账继续）；无状态库（`db is None`）保留旧降级路径；② 整批回执撤销跳过明细变多（服务层补齐四类：已撤销 / 原条目失败 / 不可逆 / 当前无法撤销），确认弹窗「另有 N 项将被跳过」与末尾「跳过 N」计数可能变大；③ GUI 不加指纹校验门（CLI 的 `verify_plan` 是因为由 AI 驱动） |
+| 新套件 | `tests/test_gui_write_ops.py` **42/42**：A 改名（标签改名 / 一键重命名 / 安全模式）、B 归整、C 写标签、D 撤销上一批、E 回执条目 / 整批 / 取消、F 五入口锁互斥零写入、G GUI 计划与 `plan_rename` / `plan_organize` 草稿逐条同源、H 无状态库降级；首跑 40/42，两项失败全为断言写法（Windows 反斜杠 vs 正斜杠）→ `rel_files` / B4 改 `as_posix()` 后 42/42 |
+| 门禁 | `tests/test_gui_write_ops.py` **42/42**、`tests/test_write_ops_core.py` **104/104**、`test_rename_flow.py` 6/6、`test_receipts.py` 63/63、`test_receipts_ui.py` 32/32、`test_workbench_ui.py` 33/33、`test_journal_undo.py` 20 项、`test_organizer.py` 33/33、`test_tag_writer.py` 31/31、`test_file_ops.py` 全绿、`test_wlock.py` 32/32、`test_slot_refs.py` 通过；`test_ai_cli_phase3.py` 313/313、`test_ai_cli_frozen.py` 41/41、`test_ai_cli_protocol.py` 156/156 未变；`tests/run_all.py` **61 套件全绿**（已知 BL-027 `test_theme_p2d.py` 本轮未复现，22/22）；`dev/audit_slots_dynamic.py` **60 入口**无异常 |
+| 坑（已修） | `tests/test_slot_refs.py` 静态槽链审计遍历 `app_controllers.py` 全部 `ClassDef`，新类 `_GuiWriteLock` 未登记 → `KeyError: '_GuiWriteLock'`；登记进 `LOCAL_FILES['app_controllers.py']` 后通过（51 类 / 561 方法） |
+| 不变量 | `APP_VERSION` 仍 `3.1.0`；`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 未变；`core/analyzer.py` 零改动；`cli/` 无 Qt import；服务层仍 Qt-free 且不 import `cli/`（`test_write_ops_core.py` A6 / A8 审计通过）；记账口径不变（batch kind `rename` / `tag_rename` / `organize` / `copy`，安全模式强制 `copy` + `reversible=false`，摘要文案与 Step 4 之前逐字一致）；冻结包未重打包（Step 5 不涉及打包） |
+| 未做 | Step 6（`../design/AI_CLI.md` as-built、`../guide/ONBOARDING.md`、handoff 归档）未开工；与 PRD / 计划书的 7 处偏差待回写 PRD（US-09~US-11、EX-17、F-2、计划书 §5.4）；Q-02 登记的「其余 GUI 写入口不加锁」仍是已知边界（去重 / 隔离 / 还原 / 歌单 / 格式解锁）；BL-008 未动；BL-027 仍挂（本轮未复现）；BL-022 仍挂；`docs/skill/`、`ui-design-runs/` 仍未入库；不推送、不发版 |
+| 下一批 | **Step 6**：文档收尾（`../design/AI_CLI.md` as-built、`../guide/ONBOARDING.md` 补 Phase 3、handoff 归档）+ PRD 7 处偏差回写；推送 / v3.1.1 发版 / v3.2.0 发版均待用户批准 |
 
 代码事实以 `git log` 与源码为准。
