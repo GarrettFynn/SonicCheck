@@ -194,7 +194,7 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | 未做 | Step 3~6 未开工（CLI 六命令 + `COMMAND_SUBCOMMANDS` + 注册 `E_PLAN_INVALID`(13) + `capabilities` 写命令标记 + `doctor` 锁检查、验收套件、冻结包冒烟、GUI 切服务层、文档收尾）；与 PRD / 计划书的 7 处偏差待回写 PRD；`../guide/ONBOARDING.md` 未提 Phase 3（留 Step 6）；BL-002 / BL-003 / BL-004 仍标「待办」（服务层已落地、待 CLI 接线与 GUI 切换）；BL-008 未动；BL-027 仍挂；BL-022 仍挂；`docs/skill/`、`ui-design-runs/` 仍未入库；不推送、不发版 |
 | 下一批 | **Step 3**：CLI 六命令接线（`plan rename|organize` / `plans` / `show-plan` / `apply --confirm` / `undo` / `cancel-plan`），错误码注册 `E_PLAN_INVALID`(13)，`capabilities` 写命令标记，`doctor` 锁检查；随后 Step 4 验收与门禁、Step 5 GUI 切换（独立提交）、Step 6 文档回写；推送 / v3.1.1 发版 / v3.2.0 发版均待用户批准 |
 
-## 四（续十一）、v3.2.0 Phase 3 Step 3 状态（2026-12-27，CLI 六命令接线已落地）
+## 四（续十一）、v3.2.0 Phase 3 Step 3 状态（2026-12-27，CLI 六命令接线已落地；**已被续十二更新**）
 
 | 项 | 状态 |
 |---|---|
@@ -210,5 +210,21 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | 不变量 | `APP_VERSION` 仍 `3.1.0`；`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 未变；`core/analyzer.py` 零改动；服务层零改动；`cli/` 无 Qt import |
 | 未做 | Step 4~6 未开工（`tests/test_ai_cli_phase3.py` 验收套件、冻结包重打包 + `tests/test_ai_cli_frozen.py` 扩到 18 命令、GUI 切服务层、文档收尾）；**当前 `dist/SonicCheckCLI` 仍是 Step 3 之前的构建**（冻结套件仍按 12 命令断言，Step 4 需同步）；与 PRD / 计划书的 7 处偏差待回写 PRD（US-09~US-11、EX-17、F-2、计划书 §5.4）；`../guide/ONBOARDING.md` 未提 Phase 3（留 Step 6）；BL-002 / BL-003 / BL-004 仍标「待办」（CLI 侧已接线，待 Step 4 验收固化与 Step 5 GUI 切换）；BL-008 未动；BL-027 仍挂；BL-022 仍挂；`docs/skill/`、`ui-design-runs/` 仍未入库；不推送、不发版 |
 | 下一批 | **Step 4**：新增 `tests/test_ai_cli_phase3.py`（把两份临时冒烟固化为仓库内套件，逐条覆盖 AC-P3-1~20 命令面侧）+ 重新 PyInstaller 打包 + `tests/test_ai_cli_frozen.py` 扩到 18 命令与写命令冒烟 + 全量门禁；随后 Step 5 GUI 切换（独立提交）、Step 6 文档回写；推送 / v3.1.1 发版 / v3.2.0 发版均待用户批准 |
+
+## 四（续十二）、v3.2.0 Phase 3 Step 4 状态（2026-12-27，验收套件 + 冻结包 + 全量门禁已落地）
+
+| 项 | 状态 |
+|---|---|
+| 在办批次 | v3.2.0 AI 接入 CLI **Phase 3 Step 4**：正式验收套件 + 冻结包重打包 + 全量门禁 + 三处 AC 驱动代码改动；设计书 `../design/WRITE_SERVICE.md` 升 **v1.4**（新增 §12 实施记录、§5 门禁表更新、§6 AC-P3-11 澄清注、AC-P3-19 补字段、§11.5 改「Step 5 起待办」）、任务书 `../tasks/TASK_AI_CLI_Phase3.md`（Step 0~4 已完成、Step 5 待开工 + §验收结果逐条填毕）、`../tasks/ROADMAP_v3.1.1-v3.2.0.md` 升 **v0.13** |
+| 提交 | 代码 + 测试一个本地提交、文档一个本地提交（均未推送、未发版） |
+| 代码改动 | 新增 `tests/test_ai_cli_phase3.py`（约 1300 行、12 个分节 + main）；改 `tests/test_ai_cli_frozen.py`（18 命令 + `planned` 清空 + 写命令面 + 模块级 `parse` / `biz_names` / `enable_portable` / `build_scanned_lib`）；**三处 AC 驱动改动**：`core/write_ops.py::_draft()` 与 `cli/commands/plan.py` 的 `data` 补 `settings_source` / `settings_path` / `settings_error`（AC-P3-19）、`cli/commands/plan.py` 未扫描库追加「先运行 scan <dir> 再生成计划」warning（AC-P3-9）、`cli/commands/apply.py` 新增 `_relativize_details()` 使 `E_STATE_CONFLICT` 的 `details.conflicts[]` 给 `path_rel` / `dst_rel` 与 `show-plan` 同口径（AC-P3-20） |
+| 验收 | **AC-P3-1~20 命令面侧逐条全绿（313/313）**；零写入实测面：缺 `--confirm`(11) / 摘要不符(11) / 锁占用(14) / 指纹冲突四类 `src_changed`·`src_missing`·`dst_exists`·`parent_conflict`(12) / 已执行(12) / 已取消(10) / 已过期(10) / 计划损坏四形态(13) / 设置读不到(12) / 安全模式 organize 与 undo 拒绝(12)；`undo --dry-run` 只读、条目级 `--entry`、Q-08 重复撤销全跳过；并发（父进程持锁 → 14 + `doctor` `held`；两进程竞争恰好一个 exit 0、文件各改名一次、只记一批）；执行期单条失败 `E_PARTIAL_FAILED`(6) 已成功条目不回滚 |
+| 首跑与修正 | 首跑 299 通过 / 8 失败，**8 项全为测试设计问题、非产品缺陷**：① 冲突场景 `.soniccheck/write.lock` 被算作写入（取锁必然创建）→ 快照排除锁文件与 sqlite 边车并新增「失败后锁已释放」断言（`probe_write_lock`）；② 安全模式 apply 会记账 `copy` 批次并留整库 `.bak` → 快照改 `include_state=False`，AC-P3-17 与显式 `--safe-mode on` 只断言业务文件零改动；③ `apply` 冲突明细给绝对路径 → 落到代码改动 ③。复跑 **313/313，exit 0** |
+| 冻结包 | 重新 PyInstaller 打包 `dist/SonicCheckCLI/` **51.2MB / 113 文件 / 不带 ffmpeg**；`tests/test_ai_cli_frozen.py` **41/41**（写命令冻结冒烟：源解释器造已扫描曲库 → 冻结 exe 走 `plan rename --redact-paths` → `plans` → `show-plan` → `apply` 缺 `--confirm`(11 零写入) → `apply --confirm --expect-digest`(0) → `undo --dry-run`(0) → `undo --confirm`(0 文件复原) → `plan organize`(0) → `cancel-plan`(0) → `plan dedupe`(2)） |
+| 门禁 | phase3 **313/313**、frozen **41/41**、protocol 156/156、phase2b 87/87、write_ops_core 96/96、Step 1 三套单测全绿（46 / 32 / 81）；`tests/run_all.py` **60 套件**（59 绿，唯一失败 `test_theme_p2d.py` 为已知 BL-027 解释器退出阶段偶发崩溃，单跑 22/22 全绿、断言无失败，非本步引入）；`dev/audit_slots_dynamic.py` **60 入口**无异常 |
+| 口径定稿（勿推翻） | **AC-P3-11**：设计书 §6 原文把 `show-plan` 与 `apply` 并列写成 exit 10，与任务书错误码矩阵及 Q-01 冲突 → 定稿 `apply` / `cancel-plan` 严格 10、`show-plan` 作为只读审计命令对已取消 / 已过期 / 已执行 / 已作废计划**照常 exit 0** + warning + `state` / `effective_state` / `expired`（文档澄清，不改代码）。另确认：`plan_digest` 不含 `created_at` / `expires_at` / 指纹；`.soniccheck/write.lock` 属协调产物不计入零写入；`capabilities.conventions.paths` 仍写「一律绝对路径」而写命令 envelope 给相对路径（§11.2 偏离 ①，本轮未改该字符串）；**本机注册表现已有真实设置**（`HKCU\Software\SonicCheck\SonicCheck`，读取走 `source="registry"`），套件一律用 `SONICCHECK_CONFIG_DIR` + 便携 INI 隔离 |
+| 不变量 | `APP_VERSION` 仍 `3.1.0`；`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 未变；`core/analyzer.py` 零改动；`cli/` 无 Qt import；服务层对外接口未破坏（`test_write_ops_core.py` 96/96） |
+| 未做 | Step 5（GUI 四类写入口切服务层 + 加锁）与 Step 6（`../design/AI_CLI.md` as-built、`../guide/ONBOARDING.md`、handoff 归档）未开工；与 PRD / 计划书的 7 处偏差待回写 PRD（US-09~US-11、EX-17、F-2、计划书 §5.4）；BL-002 / BL-003 / BL-004 仍标「待办」（CLI 侧已验收固化，待 Step 5 GUI 切换后闭环）；BL-008 未动；BL-027 仍挂；BL-022 仍挂；`docs/skill/`、`ui-design-runs/` 仍未入库；不推送、不发版 |
+| 下一批 | **Step 5**：GUI 四类写入口改调 `core.write_ops` 并加锁（独立提交、独立验收；逐入口切换 + 每步全量门禁 + 同源一致性测试）；随后 Step 6 文档收尾；推送 / v3.1.1 发版 / v3.2.0 发版均待用户批准 |
 
 代码事实以 `git log` 与源码为准。
