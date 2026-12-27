@@ -11,6 +11,11 @@ venv/
 dist/
 build/
 *.spec
+# 打包脚本入库（2026-12-27）：tests/test_ai_cli_protocol.py §9 断言仓库根存在
+# SonicCheck.spec / SonicCheckCLI.spec，且发布包构建配方必须随版本库保存，
+# 否则全新检出必然门禁失败、发布包不可复现。其余 *.spec 仍忽略。
+!SonicCheck.spec
+!SonicCheckCLI.spec
 
 # IDE
 .vscode/

@@ -11,13 +11,13 @@
 > 六个写命令（`PLANNED` 清空，只剩 `plan dedupe` / `plan tag-write` 两个后置子命令），底层是四个新 Qt-free `core` 模块
 > （`write_ops.py` / `plan_store.py` / `wlock.py` / `settings_reader.py`）；**GUI 五处写入口已切到同一服务层并共用同一把曲库写锁**。
 
-状态（2026-12-27）：Phase 0 + Phase 1 + Phase 2 + Phase 2B + Phase 3（Step 0 ~ Step 5）已完工并本地提交（未推送、未发版）。
+状态（2026-12-27）：Phase 0 + Phase 1 + Phase 2 + Phase 2B + Phase 3（Step 0 ~ Step 6）已完工，**已随 v3.2.0 发布**（2026-12-27 推送 origin / GitHub 并发布；GitHub Release id `499497430`、AtomGit attach id `499677`）。
 验收：`tests/test_ai_cli_protocol.py` 156 项、`tests/test_ai_cli_phase1.py` 174 项、
 `tests/test_ai_cli_phase2.py` 87 项、`tests/test_ai_cli_phase2b.py` 87 项、`tests/test_ai_cli_phase3.py` 313 项、
 `tests/test_ai_cli_frozen.py` 41 项全过；服务层单测 `tests/test_write_ops_core.py` 104 项、
 `tests/test_settings_reader.py` 46 项、`tests/test_wlock.py` 32 项、`tests/test_plan_store.py` 81 项、
 `tests/test_gui_write_ops.py` 42 项；全量门禁 **61 套件全绿**、`dev/audit_slots_dynamic.py` 60 入口无异常。
-`APP_VERSION` 仍 `3.1.0`，`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 未变，`core/analyzer.py` 零改动。
+`APP_VERSION` = `3.2.0`（v3.2.0 已发布），`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 未变，`core/analyzer.py` 零改动。
 
 配套设计书：[WRITE_SERVICE.md](WRITE_SERVICE.md)（写操作服务层 DEP-02 / DEP-03 / DEP-04，v1.5）；
 实施任务书：[TASK_AI_CLI_Phase3.md](../tasks/TASK_AI_CLI_Phase3.md)（Step 0~6）。
