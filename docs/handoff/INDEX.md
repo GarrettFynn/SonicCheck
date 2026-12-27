@@ -164,7 +164,7 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | 未做 | Step 1~6 全部未开工；与 PRD / 计划书的 7 处偏差待回写 PRD（US-09~US-11、EX-17、F-2、计划书 §5.4）；`../guide/ONBOARDING.md` 未提 Phase 3 前置（留到 Step 6 一并回写）；BL-002 / BL-003 / BL-004 仍是「待办」（设计已定稿、代码未开工）；BL-008 未动；BL-027 仍挂；BL-022 仍挂；`docs/skill/`、`ui-design-runs/` 仍未入库；不推送、不发版 |
 | 下一批 | **Step 1**：`core/settings_reader.py` + `core/wlock.py` + `core/plan_store.py` 三个新模块 + `tests/test_settings_reader.py` / `test_wlock.py` / `test_plan_store.py`（全是新增文件、零回归面）；随后 Step 2 服务层、Step 3 CLI 接线、Step 4 验收与门禁、Step 5 GUI 切换（独立提交）、Step 6 文档回写；推送 / v3.1.1 发版 / v3.2.0 发版均待用户批准 |
 
-## 四（续九）、v3.2.0 Phase 3 Step 1 状态（2026-12-27，三个 core 模块 + 三套单测已落地）
+## 四（续九）、v3.2.0 Phase 3 Step 1 状态（2026-12-27，三个 core 模块 + 三套单测已落地；**已被续十更新**）
 
 | 项 | 状态 |
 |---|---|
@@ -177,5 +177,21 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | 不变量 | `APP_VERSION` 仍 `3.1.0`；`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 未变；`core/analyzer.py` 零改动；`cli/` 仍 12 命令、无 Qt import；三个新模块导入后 `sys.modules` 无 `PyQt6` / `widgets` |
 | 未做 | Step 2~6 未开工（服务层 `core/write_ops.py`、CLI 六命令、验收套件、GUI 切换、文档收尾）；与 PRD / 计划书的 7 处偏差待回写 PRD；`../guide/ONBOARDING.md` 未提 Phase 3（留 Step 6）；BL-002 / BL-003 / BL-004 仍是「待办」（BL-003 / BL-004 的模块已落地、待服务层接线）；BL-008 未动；BL-027 仍挂；BL-022 仍挂；`docs/skill/`、`ui-design-runs/` 仍未入库；不推送、不发版 |
 | 下一批 | **Step 2**：新增 `core/write_ops.py`（只做编排，文件动作仍调既有 `core` 原语；统一 `WriteOpError` 包装）+ `tests/test_write_ops_core.py`；随后 Step 3 CLI 接线、Step 4 验收与门禁、Step 5 GUI 切换（独立提交）、Step 6 文档回写；推送 / v3.1.1 发版 / v3.2.0 发版均待用户批准 |
+
+## 四（续十）、v3.2.0 Phase 3 Step 2 状态（2026-12-27，写操作服务层 + 单测已落地）
+
+| 项 | 状态 |
+|---|---|
+| 在办批次 | v3.2.0 AI 接入 CLI **Phase 3 Step 2**：写操作服务层；设计书 `../design/WRITE_SERVICE.md` 升 **v1.2**（Step 1 / Step 2 已实施，含 §10 实施记录与 §10.4 待拍板）、任务书 `../tasks/TASK_AI_CLI_Phase3.md`（Step 0/1/2 已完成、Step 3 待开工） |
+| 提交 | 代码 + 测试一个本地提交 `9bbb78f`（未推送、未发版）；文档指针与实施记录另行一个文档提交 |
+| 代码改动 | **全部为新增文件，零既有文件改动**：`core/write_ops.py`、`tests/test_write_ops_core.py` |
+| 交付要点 | 服务层 Qt-free、不 import `cli/`、只做编排、异常统一 `WriteOpError`；入口 `plan_rename` / `plan_organize` / `create_plan` / `fingerprint_ops` / `verify_plan` / `apply_plan` / `run_apply` / `preview_undo` / `undo_batch` / `run_undo` / `readonly_db` / `safe_output_root` / `safe_map`；记账口径 rename 可逆、安全模式 `copy` 不可逆且原文件零改动、organize 记 `organize`；单条失败不中断 |
+| 零写入保证 | 草稿阶段不建 `.soniccheck`、不碰业务文件；`run_apply` 前置任一失败都不 `begin_batch`、不建状态库、不碰业务文件（冲突时只写「计划置 `conflict`」这一处元数据） |
+| 扩展与偏离 | ① 服务层补全流程入口 `run_apply` / `run_undo` / `create_plan` / `readonly_db`（CLI 只做参数解析与 envelope）；② `plan_*` 增加 `settings` / `safe_mode_override` 关键字；③ 设置读不到时显式 `--safe-mode on\|off` 放行；④ 安全模式拒绝执行 `undo`；⑤ 整批 `undo` 补齐跳过明细；⑥ 记账 / 收尾 `sqlite3.Error` 记 `notes` 不抛；⑦ 缺指纹按冲突处理 |
+| **新增待拍板** | **Q-07** 安全模式下 `undo` 是否拒绝执行（现拒绝，`--safe-mode off` 放行）；**Q-08** 整批 `undo` 是否补齐「已撤销 / 原条目失败 / 不可逆」跳过明细（现已补，只影响 `skipped`，不改 `ok` / `failed`）——Step 3 接线前需用户确认（设计书 §10.4） |
+| 门禁 | `tests/test_write_ops_core.py` **96/96**；`tests/run_all.py` **59 套件**（基线 58 + 新增 1；唯一失败为已知 BL-027 `test_theme_p2d.py` 解释器退出阶段偶发 access violation，单跑 22/22、断言全绿）；`dev/audit_slots_dynamic.py` 60 入口无异常 |
+| 不变量 | `APP_VERSION` 仍 `3.1.0`；`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 未变；`core/analyzer.py` 零改动；`cli/` 仍 12 命令、无 Qt import；`core/write_ops.py` 经 AST 审计无 `cli` / `PySide*` / `PyQt*` 导入、无 Qt 符号 |
+| 未做 | Step 3~6 未开工（CLI 六命令 + `COMMAND_SUBCOMMANDS` + 注册 `E_PLAN_INVALID`(13) + `capabilities` 写命令标记 + `doctor` 锁检查、验收套件、冻结包冒烟、GUI 切服务层、文档收尾）；与 PRD / 计划书的 7 处偏差待回写 PRD；`../guide/ONBOARDING.md` 未提 Phase 3（留 Step 6）；BL-002 / BL-003 / BL-004 仍标「待办」（服务层已落地、待 CLI 接线与 GUI 切换）；BL-008 未动；BL-027 仍挂；BL-022 仍挂；`docs/skill/`、`ui-design-runs/` 仍未入库；不推送、不发版 |
+| 下一批 | **Step 3**：CLI 六命令接线（`plan rename|organize` / `plans` / `show-plan` / `apply --confirm` / `undo` / `cancel-plan`），错误码注册 `E_PLAN_INVALID`(13)，`capabilities` 写命令标记，`doctor` 锁检查；随后 Step 4 验收与门禁、Step 5 GUI 切换（独立提交）、Step 6 文档回写；推送 / v3.1.1 发版 / v3.2.0 发版均待用户批准 |
 
 代码事实以 `git log` 与源码为准。

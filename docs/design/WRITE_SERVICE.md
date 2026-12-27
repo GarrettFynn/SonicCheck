@@ -1,6 +1,6 @@
 # SonicCheck 写操作服务层设计书（DEP-02 / DEP-03 / DEP-04）
 
-> 状态：设计稿 **v1.1（2026-12-27，Step 1 已实施）**：Q-01~Q-06 已按推荐拍板（§7），Step 0「设置读取实测」已完成（§1.3 / §3.4），**Step 1 三个模块 + 三套单测已落地并本地提交 `216cca6`**（实施偏离与门禁见 §9）；Step 2 服务层及以后**未实施**
+> 状态：设计稿 **v1.2（2026-12-27，Step 1 / Step 2 已实施）**：Q-01~Q-06 已按推荐拍板（§7），Step 0「设置读取实测」已完成（§1.3 / §3.4），**Step 1 三个模块 + 三套单测已落地并本地提交 `216cca6`**（实施偏离与门禁见 §9），**Step 2 服务层 `core/write_ops.py` + `tests/test_write_ops_core.py` 已落地并本地提交 `9bbb78f`**（实施记录、扩展入口与新增待拍板项见 §10）；Step 3 CLI 接线及以后**未实施**
 > 对应：PRD [PRD_v3.2.0_AI接入CLI.md](../tasks/PRD_v3.2.0_AI接入CLI.md) §2.2 DEP-02 / DEP-03 / DEP-04、§5 F-2 / F-3 / F-4、§6 EX-05~EX-09 / EX-16 / EX-17；计划书 [TASK_AI_CLI接口.md](../tasks/TASK_AI_CLI接口.md) §5.4、§七、§9.2；需求池 [BACKLOG.md](../tasks/BACKLOG.md) BL-002 / BL-003 / BL-004；排期 [ROADMAP_v3.1.1-v3.2.0.md](../tasks/ROADMAP_v3.1.1-v3.2.0.md) §2.4 Phase 3
 > 落地任务书：[TASK_AI_CLI_Phase3.md](../tasks/TASK_AI_CLI_Phase3.md)（按本文拆步）
 > 一句话：把「计划 → 确认 → 执行 → 记账 → 撤销」这套写操作编排从 `app_controllers.py` 抽成 **Qt-free 的 `core/` 服务层**，CLI 只做参数解析与 envelope 封装；配套补三件 CLI 现在没有的东西——**计划文件存储（TTL + 指纹 + 状态机）**、**曲库写锁（退出码 14）**、**无 Qt 读取用户设置（安全模式 + 质量标记）**。
@@ -382,4 +382,58 @@ Step 1 交付三个 Qt-free 模块 + 三套单测，**未改任何既有代码**
 - 三个新模块 Qt-free（导入后 `sys.modules` 无 `PyQt6` / `widgets`；源码不 import Qt / GUI 模块、不出现 `QSettings`）；`settings_reader` 只读（不写注册表、不写设置文件）。
 - 计划文件只落在 `<root>/.soniccheck/ai/plans/`，`core.scanner` 已排除 `.soniccheck`（计划不会被当音频枚举）。
 - `wlock` 只在持锁期间写锁文件前部的诊断 JSON；`probe_write_lock` 全程零写入。
+
+---
+
+## 10. Step 2 实施记录（2026-12-27）
+
+Step 2 交付 `core/write_ops.py`（Qt-free、不 import `cli/`）+ `tests/test_write_ops_core.py`，**零既有文件改动**；
+代码与测试一个本地提交 `9bbb78f`（未推送、未发版）。
+
+| 交付 | 实测结果 |
+|---|---|
+| `core/write_ops.py` | 计划构建 / 前置校验 / 执行 / 撤销四组入口 + `WriteOpError` 统一出口 |
+| `tests/test_write_ops_core.py` | **96/96**（A~I 九组：常量与 Qt-free 审计、草稿、落盘、指纹与冲突、记账口径、零写入门禁、undo、安全映射） |
+| 门禁 | `tests/run_all.py` **59 套件**（基线 58 + 新增 1；唯一失败为已知 **BL-027** `test_theme_p2d.py` 解释器退出阶段偶发 access violation，单跑 22/22）；`dev/audit_slots_dynamic.py` 60 入口无异常 |
+
+### 10.1 实际落地的服务层入口（§3.1 的超集）
+
+| 入口 | 作用 |
+|---|---|
+| `plan_rename(root, items, policy="quality", *, settings=None, safe_mode_override="auto")` | 重命名草稿（`quality` / `title-artist` / `artist-title`），与 `build_rename_plan` / `build_tag_rename_plan` 等价 |
+| `plan_organize(root, items, template, *, settings=None, safe_mode_override="auto")` | 归整草稿；安全模式直接拒绝 |
+| `create_plan(root, draft, *, ttl_minutes=1440, versions=None)` | 草稿 → 计划文件（空计划不落盘） |
+| `fingerprint_ops(ops)` / `verify_plan(plan, *, safe_mode=False, safe_root="", root="")` | 指纹采集与全量前置校验（纯只读） |
+| `apply_plan(db, plan, *, safe_mode=False, safe_root="")` | 执行 + 记账（调用方保证已持锁、已过指纹校验） |
+| `run_apply(root, plan_id, *, confirm=False, expect_digest="", safe_mode_override="auto", settings=None, db=None)` | 按 §3.6 零写入顺序跑完整流程 |
+| `preview_undo(db, batch_id, entry_ids=None)` / `undo_batch(db, batch_id, entry_ids=None)` | 撤销预览 / 执行（调用方保证已持锁） |
+| `run_undo(root, batch_id, *, dry_run=False, entry_ids=None, safe_mode_override="auto", settings=None, db=None)` | 撤销入口；`dry_run` 只读、不加锁 |
+| `readonly_db(root)` | 只读状态库句柄（`undo --dry-run` 用，不建库、不 checkpoint） |
+| `safe_output_root(root)` / `safe_map(path, root, safe_root="")` | 安全输出目录与映射（与 GUI `_safe_root` / `_safe_map` 同口径） |
+
+### 10.2 实施中对本设计书的扩展与偏离
+
+| # | 原设计 | 实际落地 | 理由 |
+|---|---|---|---|
+| ① | §3.1 只列最小签名（`apply_plan` / `undo_batch` 等），零写入顺序由 CLI 编排 | 服务层**补了全流程入口** `run_apply` / `run_undo` / `create_plan` / `readonly_db` | 「服务层只负责按什么顺序、调哪个原语」应落在 `core/`；CLI（Step 3）只做参数解析与 envelope，避免零写入顺序在两处各写一遍 |
+| ② | `plan_*` 不带设置入参 | 增加关键字 `settings` / `safe_mode_override` | 测试与 CLI 都能显式注入设置，避免读真实注册表；默认仍走 `read_user_settings()` |
+| ③ | §3.4 只写 `plan` / `apply` / `undo` 在设置读不到时拒绝 | 落地一致，并补一条：**显式 `--safe-mode on\|off` 可放行**（`safe_mode_source="override"`） | §3.4 原文已写「提示可用 `--safe-mode on\|off` 显式覆盖」，落到代码即此口径 |
+| ④ | 未定义安全模式下的 `undo` | **安全模式拒绝执行撤销**（`E_STATE_CONFLICT` + `reason="safe_mode_blocks_undo"`），`--safe-mode off` 显式放行；`--dry-run` 预览不受限 | 撤销会把文件移回原位 = 改曲库原文件，与 D-06「CLI 不能比 GUI 更敢动原文件」同向；**新增待拍板项 Q-07** |
+| ⑤ | 未定义整批 `undo` 时「已撤销 / 原条目失败 / 不可逆」条目的呈现 | 服务层补齐跳过明细（预览四类全补；执行只补注定撤不了的三类，避免与 `failed` 重复计数） | `build_receipt_undo_plan` 整批路径会静默丢掉这些条目，命令会输出「0 成功 0 失败 0 跳过」，用户看不出原因；**新增待拍板项 Q-08** |
+| ⑥ | 记账失败未定义 | `record_ops` / `end_batch` 抛 `sqlite3.Error` 时**记 `notes` + `journal_error` 并照常返回**，不抛 | 文件此时已移动完成，抛错会让命令看起来像「没执行」；批次已开，必须收口 |
+| ⑦ | 指纹缺失未定义 | 计划条目缺 `src_size` / `src_mtime` 时按 `src_changed` 冲突处理（fail-closed） | 指纹缺失就无法证明「文件未变」，宁可整批拒绝 |
+
+### 10.3 落地确认的不变量
+
+- 零既有文件改动（`core/analyzer.py`、`cli/`、GUI 全部未动）；`APP_VERSION=3.1.0`、`ENGINE_VERSION=1`、`SCHEMA_VERSION=6`。
+- `core/write_ops.py` Qt-free（AST 审计：无 `cli` / `PySide*` / `PyQt*` 导入、无 Qt 符号；导入后 `sys.modules` 无 `PySide*`）。
+- 计划草稿阶段零写入（不建 `.soniccheck`、不碰业务文件）；`apply` 前置任一失败都不 `begin_batch`、不建状态库、不碰业务文件（冲突时只允许「计划置 `conflict`」这一处元数据写入）。
+- 安全模式：rename 记 `ACTION_COPY` + `reversible=False`，原文件零改动；organize 与 undo 执行拒绝。
+
+### 10.4 新增待拍板项（Step 2 引入，Step 3 接线前确认）
+
+| # | 问题 | 服务层现状 | 建议 |
+|---|---|---|---|
+| Q-07 | 安全模式下 `undo` 是否拒绝执行 | 拒绝（`safe_mode_blocks_undo`），`--safe-mode off` 放行 | **保留**：撤销本质是改原文件，与 organize 拒绝同向；若要放开，改 `run_undo` 一处即可 |
+| Q-08 | `undo` 是否对整批补齐「已撤销 / 原条目失败 / 不可逆」跳过明细 | 已补（预览四类、执行三类） | **保留**：只影响 `skipped` 明细，不改 `ok` / `failed` 计数 |
 
