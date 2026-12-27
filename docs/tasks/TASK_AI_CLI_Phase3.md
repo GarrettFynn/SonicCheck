@@ -1,6 +1,6 @@
 # AI CLI 实施（v3.2.0 Phase 3：受控写操作 `plan` / `plans` / `show-plan` / `apply` / `undo` / `cancel-plan`）
 
-状态：**Step 0、Step 1、Step 2 已完成（2026-12-27），Step 3 待开工**｜前置设计书 [WRITE_SERVICE.md](../design/WRITE_SERVICE.md) **v1.2（Step 1 / Step 2 已实施）**，Q-01~Q-06 已按推荐拍板，Step 2 新增 Q-07 / Q-08 待确认｜对应计划书 [TASK_AI_CLI接口.md](TASK_AI_CLI接口.md) §5.4、§七、§9.2｜PRD [PRD_v3.2.0_AI接入CLI.md](PRD_v3.2.0_AI接入CLI.md) US-09~US-11、F-2~F-4、EX-05~EX-09、EX-16、EX-17、AC-P3-1~7｜需求池 [BACKLOG.md](BACKLOG.md) BL-002 / BL-003 / BL-004｜排期 [ROADMAP_v3.1.1-v3.2.0.md](ROADMAP_v3.1.1-v3.2.0.md) §2.4 Phase 3
+状态：**Step 0、Step 1、Step 2、Step 3 已完成（2026-12-27），Step 4 待开工**｜前置设计书 [WRITE_SERVICE.md](../design/WRITE_SERVICE.md) **v1.3（Step 1 / Step 2 / Step 3 已实施）**，Q-01~Q-06 与 Q-07 / Q-08 均已按推荐拍板｜对应计划书 [TASK_AI_CLI接口.md](TASK_AI_CLI接口.md) §5.4、§七、§9.2｜PRD [PRD_v3.2.0_AI接入CLI.md](PRD_v3.2.0_AI接入CLI.md) US-09~US-11、F-2~F-4、EX-05~EX-09、EX-16、EX-17、AC-P3-1~7｜需求池 [BACKLOG.md](BACKLOG.md) BL-002 / BL-003 / BL-004｜排期 [ROADMAP_v3.1.1-v3.2.0.md](ROADMAP_v3.1.1-v3.2.0.md) §2.4 Phase 3
 
 ## 背景与目标
 
@@ -72,7 +72,7 @@ Phase 3 是 v3.2.0 风险最高的一批：它第一次让 CLI 真正改用户�
 | 0 | ✅ **已完成（2026-12-27）** 只读实测：注册表布局（`HKCU\Software\SonicCheck\SonicCheck\settings` 与 `...\settings\marks`）与便携 INI 复验；结论已回写设计书 §1.3 / §3.4 | 无代码改动（探针脚本放 `%TEMP%`） | 探针输出 + 设计书回写（见「实施记录」） | 无（只读；一次性测试键测完已删） |
 | 1 | ✅ **已完成（2026-12-27）** 设置读取 + 写锁 + 计划存储三个 `core` 模块 | `core/settings_reader.py`、`core/wlock.py`、`core/plan_store.py`（新，零既有文件改动） | `tests/test_settings_reader.py` 46/46、`tests/test_wlock.py` 32/32、`tests/test_plan_store.py` 81/81；`run_all.py` 58/58；`audit_slots_dynamic.py` 60 入口 | 删三个新文件（无既有文件改动） |
 | 2 | ✅ **已完成（2026-12-27）** 写操作服务层 | `core/write_ops.py`（新，零既有文件改动） | `tests/test_write_ops_core.py` **96/96**；`run_all.py` 59 套件（唯一失败为已知 BL-027）；`audit_slots_dynamic.py` 60 入口 | 删新文件 |
-| 3 | CLI 接线（六命令 + 子命令 + 错误码 + capabilities + doctor 锁检查） | `cli/args.py`、`cli/errors.py`、`cli/library.py`、`cli/app.py`、`cli/commands/{plan,plans,show_plan,apply,undo,cancel_plan}.py`（新）、`cli/commands/capabilities.py`、`cli/commands/doctor.py` | `python -m cli capabilities`（18 命令、`planned` 为空、`subcommands`）；六命令 `--help` envelope；`tests/test_ai_cli_protocol.py` 更新后全绿 | `git revert`（Phase 1/2/2B 行为不受影响） |
+| 3 | ✅ **已完成（2026-12-27）** CLI 接线（六命令 + 子命令 + 错误码 + capabilities + doctor 锁检查） | `cli/args.py`、`cli/errors.py`、`cli/app.py`、`cli/commands/{_write,plan,plans,show_plan,apply,undo,cancel_plan}.py`（新）、`cli/commands/capabilities.py`、`cli/commands/doctor.py`（服务层零改动） | `python -m cli capabilities`（18 命令、`planned` 为空、`subcommands`）；六命令 `--help` envelope；`tests/test_ai_cli_protocol.py` 156/156、`tests/test_ai_cli_phase2b.py` 87/87；端到端冒烟 47/47 + 12/12；`run_all.py` 59 套件全绿 | `git revert`（Phase 1/2/2B 行为不受影响） |
 | 4 | Phase 3 验收套件 + 打包 + 全量门禁 | `tests/test_ai_cli_phase3.py`（新）、`tests/test_ai_cli_protocol.py`、`tests/test_ai_cli_frozen.py` | 见「门禁」 | `git revert` |
 | 5 | **GUI 切到服务层（独立提交）**：四类写入口改调 `core.write_ops` 并加锁；对话框 / 日志 / 表格同步不变 | `app_controllers.py`（+ 必要的 `widgets/*` 适配） | 现有 GUI 套件全绿；`python dev/audit_slots_dynamic.py` 60 入口；同源一致性测试（同一临时库 GUI 路径与 CLI 路径计划一致） | 单独 `git revert`（不影响 CLI） |
 | 6 | 文档回写 + 本地提交 | `docs/design/AI_CLI.md`、本任务书、`ROADMAP_v3.1.1-v3.2.0.md`（v0.9）、`BACKLOG.md`、`docs/guide/ONBOARDING.md`、`docs/handoff/INDEX.md` | 文档自查 + 断链检查；`git status --short` 确认未把 `docs/skill/`、`ui-design-runs/` 加进暂存 | 文档提交单独 revert |
@@ -120,13 +120,14 @@ $py = 'C:\Program Files\Python311\python.exe'
 | 依赖 | 状态 | 说明 |
 |---|---|---|
 | DEP-01 六态 Qt-free | ✅ 已完成（`core/verdicts.py`） | 计划构建吃 `core.incremental.item_from_cache` 的 ResultItem |
-| DEP-02 写操作服务层 | ✅ **Step 2 已落地（2026-12-27，`core/write_ops.py`）** | [WRITE_SERVICE.md](../design/WRITE_SERVICE.md) v1.2；服务层只做编排、统一 `WriteOpError`；Step 3 CLI 接线后闭环 |
-| DEP-03 曲库写锁 | ✅ Step 1 已落地（`core/wlock.py`） | 退出码 14 首次落地；锁区在 EOF 之外（`LOCK_OFFSET=65536`），`probe` 非破坏性 |
+| DEP-02 写操作服务层 | ✅ **Step 2 已落地（2026-12-27，`core/write_ops.py`），Step 3 CLI 接线后已闭环** | [WRITE_SERVICE.md](../design/WRITE_SERVICE.md) v1.3；服务层只做编排、统一 `WriteOpError`；六命令只做参数解析与 envelope |
+| DEP-03 曲库写锁 | ✅ Step 1 已落地（`core/wlock.py`），Step 3 已在 `apply` / `undo` / `doctor` 接线 | 退出码 14 首次落地；锁区在 EOF 之外（`LOCK_OFFSET=65536`），`probe` 非破坏性 |
 | DEP-04 无 Qt 读设置 | ✅ Step 0 布局实测 + Step 1 已落地（`core/settings_reader.py`） | 便携 INI 与注册表两条路径都已验证；本机无真实用户设置 → 读到的是「键不存在 → 默认」 |
-| DEP-05 冻结 console stdout | ✅ 已验证（AC-P0-4） | 写命令冻结冒烟沿用 |
-| DEP-06 门禁基线 | ✅ 55/55 → Step 1 后 58/58 → **Step 2 后 59 套件** | 每步收尾复跑；Step 2 唯一失败为已知 BL-027（`test_theme_p2d.py` 退出阶段偶发崩溃，单跑 22/22） |
+| DEP-05 冻结 console stdout | ✅ 已验证（AC-P0-4） | 写命令冻结冒烟留 Step 4（当前 `dist/` 仍是 Step 3 之前的构建） |
+| DEP-06 门禁基线 | ✅ 55/55 → Step 1 后 58/58 → **Step 2 后 59 套件 → Step 3 后 59 套件全绿** | 每步收尾复跑；Step 3 本次全量 59/59（已知 BL-027 未复现） |
 | DEP-07 scanner 排除 `.soniccheck` | ✅ 满足 | 验收时顺带断言计划文件不被当音频枚举 |
 | 拍板 Q-01~Q-06 | ✅ 已拍板（2026-12-27，按推荐） | 见设计书 §7：cancel 标 `cancelled` 保留 / 其余 GUI 写入口同期不加锁 / `undo` 需 `--confirm` + `--dry-run` / 新增 `E_PLAN_INVALID`(13) / GUI 切换作 Step 5 独立提交 / TTL 默认 1440 分钟 |
+| 拍板 Q-07 / Q-08 | ✅ 已拍板（2026-12-27，按推荐） | 见设计书 §10.4：安全模式 `undo` 拒绝执行（12 + `safe_mode_blocks_undo`，`--safe-mode off` 放行、`--dry-run` 不受限）/ 整批 `undo` 补齐跳过明细 |
 
 ## 实施记录
 
@@ -215,7 +216,25 @@ $py = 'C:\Program Files\Python311\python.exe'
 - 错误映射：`WriteOpError.code` 与 `cli/errors.py` 同名；**Step 3 需在 `cli/errors.py` 注册 `E_PLAN_INVALID`(13)**（Q-04），其余码已注册。
 - `apply` 失败语义：`result["failed"] > 0` → `E_PARTIAL_FAILED`(6)，`data` 为 null，失败清单与 `batch_id` 放 `error.details`（`failed_items` + `failed_truncated` + `undo_hint`）。
 - `run_apply` / `run_undo` 的 `settings` 参数留给 CLI 注入（默认不传即读真实设置）；`--safe-mode` 对应 `safe_mode_override`。
-- **待确认**：Q-07（安全模式下 `undo` 是否拒绝执行）、Q-08（整批 `undo` 是否补齐跳过明细）—— 服务层按「拒绝 / 补齐」实现，Step 3 接线前请确认（设计书 §10.4）。
+- **已拍板（2026-12-27，按推荐）**：Q-07 安全模式下 `undo` 拒绝执行、Q-08 整批 `undo` 补齐跳过明细 —— 服务层实现保留不变，设计书 §10.4 已改为拍板记录。
+
+### Step 3：CLI 六命令接线（2026-12-27，已完成）
+
+**做了什么**：`cli/args.py`（18 命令 + `plan` 二级子命令 + 六命令参数面）、`cli/errors.py`（注册 `E_PLAN_INVALID`=13）、`cli/app.py`（注册 18 命令）、新增 `cli/commands/{_write,plan,plans,show_plan,apply,undo,cancel_plan}.py`、`cli/commands/capabilities.py`（写入面 + `subcommands` + 退出码 + `write_operations` / `conventions` / `safety`）、`cli/commands/doctor.py`（锁检查改用 `probe_write_lock`）；**服务层四个模块零改动**。代码 + 测试一个本地提交、文档一个本地提交（未推送、未发版）。
+
+**落地要点**：
+
+- `plan rename|organize`：只写计划文件；空计划 → `plan_id:null` / `saved:false` + 「空计划」warning（exit 0，不落盘）；未扫描曲库沿用 `connect_readonly` 的 warning；状态库里磁盘已不存在的行被剔除并给 `missing_on_disk` warning。
+- `plans` / `show-plan`：只读（`--all` 含终态；`--items-limit` 截断 + `items_truncated`；过期 / 已取消 / 已执行 / 已作废照常展示 + warning）。
+- `apply`：缺 `--confirm` → 11、`--expect-digest` 不符 → 11、锁占用 → 14、指纹冲突 → 12（计划置 `conflict`），四类前置失败均**零写入**；成功返回 `batch_id` / `applied` / `journal_action` / `reversible` / `undo_hint`；`failed>0` → `E_PARTIAL_FAILED`(6) 且 `data=null`。
+- `undo`：`--dry-run` 走服务层只读预览（零写入、不加锁）；执行需 `--confirm`；`--entry <source>:<id>`（source ∈ journal/decision，格式非法 → 2）；安全模式拒绝（12 + `safe_mode_blocks_undo`）。
+- `cancel-plan`：`mark_cancelled`，`state=cancelled`；重复取消 / 已取消计划 apply → 10。
+- 六个写命令自己登记脱敏根（`ctx.add_redact_root`），因此**失败路径**的 `--redact-paths` 也生效。
+- envelope 条目 / 跳过 / 冲突一律给相对路径（`src_rel` / `dst_rel` / `path_rel`），计划文件内仍存绝对路径。
+
+**门禁**：`tests/test_ai_cli_protocol.py` **156/156**、`tests/test_ai_cli_phase2b.py` **87/87**（已按 18 命令 / `planned` 清空 / 写命令标记 / `plan` 二级子命令 / doctor 锁接线同步）；`tests/run_all.py` **59 套件全绿**（本次已知 BL-027 未复现）；`dev/audit_slots_dynamic.py` **60 入口**无异常；端到端冒烟 47/47 + 12/12（临时脚本，Step 4 固化为仓库内套件）。
+
+**实施偏离**（7 项，已同步设计书 §11.2）：相对路径 envelope、剔除磁盘不存在的状态库行、`undo` / `cancel-plan` 退出码含 12、计划文件 `params` 不存范围过滤、`--rel-path` = 精确路径或目录前缀、`--dry-run` 与 `--confirm` 同给以预览为准、`doctor` 锁被占用时 `ok` 仍为 true 并给 `writes_blocked`。
 
 ## 验收结果（待填）
 
@@ -224,3 +243,6 @@ $py = 'C:\Program Files\Python311\python.exe'
 Step 1 局部结果：三套新单测全绿（46/46、32/32、81/81），`run_all.py` 58/58，`audit_slots_dynamic.py` 60 入口；AC-P3-1~20 属 Step 3 / Step 4 验收范围，尚未开始。
 
 Step 2 局部结果：`tests/test_write_ops_core.py` 96/96，`run_all.py` 59 套件（唯一失败为已知 BL-027 偶发退出崩溃，非本步引入），`audit_slots_dynamic.py` 60 入口；服务层已覆盖 AC-P3-8~20 的**服务层侧**行为（空计划不落盘、已 applied / cancelled / 过期 / 损坏、digest 不符、undo 预览零写入、安全模式 organize 拒绝与 rename 复制、设置读不到拒绝、标记一致性、冲突整批拒绝 + 计划置 `conflict`），但**命令面与 envelope 仍属 Step 3 / Step 4**。
+
+Step 3 局部结果（命令面侧，临时冒烟证据，**正式逐条验收在 Step 4**）：AC-P3-1 计划落盘 + 业务零改动 ✅、AC-P3-2 缺 `--confirm` → 11 零写入 ✅、AC-P3-3 改目标后 apply → 12 零写入 + 计划置 `conflict` ✅、AC-P3-4 正常 apply → 0 + `batch_id` + 文件已改名 ✅、AC-P3-5 undo `--confirm` → 文件复原 + ok/failed/skipped ✅、AC-P3-6 持锁并发 → 14 `E_LIB_LOCKED` + 零写入 ✅、AC-P3-7 安全模式 rename → 安全输出目录 + 源零改动 + `reversible:false` ✅；AC-P3-8~20 的命令面表现（空计划、未扫描库、已 applied / cancelled / 过期、计划损坏、`--expect-digest`、`undo --dry-run`、缺 `--confirm` 的 undo、安全模式 organize / undo 拒绝、锁占用）均已在冒烟中实测通过，待 Step 4 套件固化。
+

@@ -1,6 +1,6 @@
 # SonicCheck 写操作服务层设计书（DEP-02 / DEP-03 / DEP-04）
 
-> 状态：设计稿 **v1.2（2026-12-27，Step 1 / Step 2 已实施）**：Q-01~Q-06 已按推荐拍板（§7），Step 0「设置读取实测」已完成（§1.3 / §3.4），**Step 1 三个模块 + 三套单测已落地并本地提交 `216cca6`**（实施偏离与门禁见 §9），**Step 2 服务层 `core/write_ops.py` + `tests/test_write_ops_core.py` 已落地并本地提交 `9bbb78f`**（实施记录、扩展入口与新增待拍板项见 §10）；Step 3 CLI 接线及以后**未实施**
+> 状态：设计稿 **v1.3（2026-12-27，Step 1 / Step 2 / Step 3 已实施）**：Q-01~Q-06 已按推荐拍板（§7），**Q-07 / Q-08 已按推荐拍板**（§10.4），Step 0「设置读取实测」已完成（§1.3 / §3.4），**Step 1 三个模块 + 三套单测已落地并本地提交 `216cca6`**（实施偏离与门禁见 §9），**Step 2 服务层 `core/write_ops.py` + `tests/test_write_ops_core.py` 已落地并本地提交 `9bbb78f`**（实施记录见 §10），**Step 3 CLI 六命令接线已落地**（`plan rename|organize` / `plans` / `show-plan` / `apply --confirm` / `undo` / `cancel-plan`，实施记录与 7 项偏离见 §11；代码提交见 §11.1）；Step 4 验收套件与冻结包、Step 5 GUI 切服务层、Step 6 文档收尾**未实施**
 > 对应：PRD [PRD_v3.2.0_AI接入CLI.md](../tasks/PRD_v3.2.0_AI接入CLI.md) §2.2 DEP-02 / DEP-03 / DEP-04、§5 F-2 / F-3 / F-4、§6 EX-05~EX-09 / EX-16 / EX-17；计划书 [TASK_AI_CLI接口.md](../tasks/TASK_AI_CLI接口.md) §5.4、§七、§9.2；需求池 [BACKLOG.md](../tasks/BACKLOG.md) BL-002 / BL-003 / BL-004；排期 [ROADMAP_v3.1.1-v3.2.0.md](../tasks/ROADMAP_v3.1.1-v3.2.0.md) §2.4 Phase 3
 > 落地任务书：[TASK_AI_CLI_Phase3.md](../tasks/TASK_AI_CLI_Phase3.md)（按本文拆步）
 > 一句话：把「计划 → 确认 → 执行 → 记账 → 撤销」这套写操作编排从 `app_controllers.py` 抽成 **Qt-free 的 `core/` 服务层**，CLI 只做参数解析与 envelope 封装；配套补三件 CLI 现在没有的东西——**计划文件存储（TTL + 指纹 + 状态机）**、**曲库写锁（退出码 14）**、**无 Qt 读取用户设置（安全模式 + 质量标记）**。
@@ -430,10 +430,75 @@ Step 2 交付 `core/write_ops.py`（Qt-free、不 import `cli/`）+ `tests/test_
 - 计划草稿阶段零写入（不建 `.soniccheck`、不碰业务文件）；`apply` 前置任一失败都不 `begin_batch`、不建状态库、不碰业务文件（冲突时只允许「计划置 `conflict`」这一处元数据写入）。
 - 安全模式：rename 记 `ACTION_COPY` + `reversible=False`，原文件零改动；organize 与 undo 执行拒绝。
 
-### 10.4 新增待拍板项（Step 2 引入，Step 3 接线前确认）
+### 10.4 新增拍板项（Step 2 引入，2026-12-27 按推荐拍板）
 
-| # | 问题 | 服务层现状 | 建议 |
+| # | 问题 | 服务层现状 | 拍板 |
 |---|---|---|---|
-| Q-07 | 安全模式下 `undo` 是否拒绝执行 | 拒绝（`safe_mode_blocks_undo`），`--safe-mode off` 放行 | **保留**：撤销本质是改原文件，与 organize 拒绝同向；若要放开，改 `run_undo` 一处即可 |
-| Q-08 | `undo` 是否对整批补齐「已撤销 / 原条目失败 / 不可逆」跳过明细 | 已补（预览四类、执行三类） | **保留**：只影响 `skipped` 明细，不改 `ok` / `failed` 计数 |
+| Q-07 | 安全模式下 `undo` 是否拒绝执行 | 拒绝（`E_STATE_CONFLICT` + `reason="safe_mode_blocks_undo"`），`--safe-mode off` 放行，`--dry-run` 不受限 | **已拍板：保留拒绝**。撤销本质是改原文件，与 organize 拒绝同向；Step 3 已在 `undo` 退出码矩阵登记 12，并在 `capabilities.conventions.safe_mode` 写明「organize 与 undo 执行直接拒绝（12）」 |
+| Q-08 | `undo` 是否对整批补齐「已撤销 / 原条目失败 / 不可逆」跳过明细 | 已补（预览四类、执行三类） | **已拍板：保留补齐**。只影响 `skipped` 明细，不改 `ok` / `failed` 计数；Step 3 `undo` envelope 已透出 `skipped[]` |
+
+---
+
+## 11. Step 3 实施记录（2026-12-27）
+
+Step 3 交付 CLI 六命令接线（`plan rename|organize` / `plans` / `show-plan` / `apply` / `undo` / `cancel-plan`），**服务层四个模块零改动**；
+代码与测试一个本地提交、文档一个本地提交（未推送、未发版）。
+
+| 交付 | 实测结果 |
+|---|---|
+| `cli/args.py` | 18 个 `IMPLEMENTED`；六命令参数面；`COMMAND_SUBCOMMANDS={"plan":("rename","organize")}` / `PLANNED_SUBCOMMANDS` / `SUBCOMMAND_BRIEFS` / `subcommand_specs()`；`PLANNED={}`；位置参数支持 `type=int` 与 `metavar`；新增 spec 类型 `string_list`（`action="append"`，用于 `--rel-path` / `--entry`） |
+| `cli/errors.py` | 注册 `E_PLAN_INVALID`(13, retryable=False) |
+| `cli/app.py` | 注册 18 个命令；help envelope 增 `planned_subcommands` |
+| `cli/commands/{plan,plans,show_plan,apply,undo,cancel_plan}.py` + `cli/commands/_write.py` | 新增 7 个文件（`_write.py` 为 CLI 侧共用适配：`to_cli_error` / `rel_or_abs` / `item_dict` / `skip_dict` / `conflict_dict` / `load_items`） |
+| `cli/commands/capabilities.py` | 每个命令统一带 `read_only` / `writes` / `writes_files` / `writes_state_db` / `writes_plan_file` + `subcommands`；六命令退出码；`write_operations.available=["rename","organize"]`；`conventions` 补 `write_ops` / `lock` / `safe_mode`；`safety` 补 `write_requires_confirm` / `lock_before_write` |
+| `cli/commands/doctor.py` | `_lock_check` 改用 `core.wlock.probe_write_lock`（非破坏性），状态 `absent` / `free` / `held` / `unavailable` |
+| 端到端冒烟（临时脚本，可弃） | **47/47**（六命令全链路、零写入门禁、失败路径脱敏、doctor 锁）+ **12/12**（安全模式 apply / 安全模式 undo 拒绝 / 锁占用 / 指纹冲突） |
+| 既有测试同步 | `tests/test_ai_cli_protocol.py` **156/156**、`tests/test_ai_cli_phase2b.py` **87/87**（18 命令、`planned` 清空、写命令标记、`plan` 二级子命令、doctor 锁不再是 `not_implemented`） |
+| 门禁 | `tests/run_all.py` **59 套件全绿**（本次已知 BL-027 未复现）；`dev/audit_slots_dynamic.py` **60 入口**无异常 |
+
+### 11.1 命令面 as-built（与 §3.5 一致，补充 envelope 要点）
+
+| 命令 | 位置参数 | 选项 | 写入面 | 退出码 | `data` 关键字段 |
+|---|---|---|---|---|---|
+| `plan rename` | `<dir>` | `--policy quality\|title-artist\|artist-title`、`--verdict`（可重复）、`--rel-path`（可重复）、`--search`、`--ttl-minutes`（5~10080） | 只写计划文件 | 0 / 2 / 12 / 13 / 20 | `subcommand` / `plan_id` / `saved` / `state` / `plan_path_rel` / `ttl_minutes` / `filters` / `stats{has_db,scanned,matched,missing_on_disk}` / `total` / `items[]` / `skipped[]` / `notes[]` |
+| `plan organize` | `<dir>` | `--template`（默认 `DEFAULT_TEMPLATE`）、范围参数同上、`--ttl-minutes` | 只写计划文件 | 0 / 2 / 12 / 13 / 20 | 同上（`params.template`） |
+| `plans` | `<dir>` | `--all`（含终态） | 只读 | 0 / 2 / 13 / 20 | `plans[]{plan_id,kind,state,effective_state,expired,total,skipped,batch_id,plan_digest,path_rel}` |
+| `show-plan` | `<dir> <plan_id>` | `--items-limit` | 只读 | 0 / 2 / 10 / 13 / 20 | 计划全量 + `items[]`（可截断 `items_truncated`）+ `conflicts[]` |
+| `apply` | `<dir> <plan_id>` | `--confirm`（必填）、`--expect-digest`、`--safe-mode auto\|on\|off` | 业务文件 + 状态库 + 计划文件 | 0 / 2 / 6 / 10 / 11 / 12 / 13 / 14 / 20 / 130 | `batch_id` / `total` / `applied` / `failed` / `journal_action` / `reversible` / `db_backup` / `safe_mode` / `safe_root` / `undo_hint` / `notes[]`；`failed>0` → `E_PARTIAL_FAILED`(6) 且 `data=null`，明细在 `error.details` |
+| `undo` | `<dir> <batch_id>` | `--confirm`、`--dry-run`、`--entry <source>:<id>`（可重复，source ∈ journal/decision）、`--safe-mode` | 业务文件 + 状态库 | 0 / 2 / 6 / 10 / 11 / 12 / 13 / 14 / 20 / 130 | `undo_batch_id` / `dry_run` / `entry_ids[]` / `total` / `ok` / `failed` / `skipped[]` / `will_undo[]`（预览）/ `safe_mode` / `safe_mode_source` |
+| `cancel-plan` | `<dir> <plan_id>` | 无 | 只改计划文件状态 | 0 / 2 / 10 / 12 / 13 / 20 | `state="cancelled"` |
+
+### 11.2 实施中对本设计书的偏离（7 项）
+
+| # | 原设计 | 实际落地 | 理由 |
+|---|---|---|---|
+| ① | §3.5 未规定 envelope 里的路径形态 | 条目 / 跳过 / 冲突一律给**相对路径**（`src_rel` / `dst_rel` / `path_rel`）；计划文件内仍存绝对路径 | §8 隐私口径要求 stdout 不外泄曲库根；`--redact-paths` 之外再降一档暴露面 |
+| ② | §3.5 未规定状态库陈旧行 | `plan` 侧**剔除磁盘上已不存在的状态库行**并给 `missing_on_disk` warning | `core.renamer.build_rename_plan` 不校验源文件是否存在，陈旧行会生成必然冲突的计划 |
+| ③ | §3.5 退出码矩阵未含安全模式 undo 拒绝与「已执行 / 已作废计划」 | `undo` 声明含 12（Q-07）、`cancel-plan` 声明含 12 | 实际行为已如此，AI 需按声明判断 |
+| ④ | §3.2 计划文件 `params` 未限定内容 | 计划文件 `params` 只存 `policy` / `template`；范围过滤 `filters` 只进 envelope | 过滤条件是「这次查询」的语境，不是计划的执行前提 |
+| ⑤ | §3.5 `--rel-path` 未定义匹配语义 | **精确路径或目录前缀**（`sub` 命中 `sub/b.flac`） | 与 `--search`（子串、不区分大小写）分工明确 |
+| ⑥ | §3.5 未定义 `--dry-run` 与 `--confirm` 同给 | 以**预览为准**（不执行），`notes` 写明 | 预览是更弱的动作，不应因多给一个旗标而升级为执行 |
+| ⑦ | §3.3 未定义 `doctor` 锁被占用时的 `ok` | `held` 时 `ok` 仍为 `true`，另给 `writes_blocked:true` + hint | 锁占用是瞬时状态，不是环境故障 |
+
+### 11.3 读码结论（影响实现，勿在后续步骤里推翻）
+
+1. `build_rename_plan` 不校验源文件是否存在 → 见偏离 ②；`build_organize_plan` 会自行跳过「文件不存在」条目。
+2. 伴随 `.lrc` 会进同一份计划：`--search` 命中 1 行可能产出 2 条 item（音频 + 歌词）。
+3. `apply` 带正确 `--expect-digest` 即**真的执行**，不是门禁；`--expect-digest` 是「计划未被掉包」的校验。
+4. `cli/app.py` 只在成功路径按 `data["root"]` 自动登记脱敏根，**失败路径不会** → 六个写命令自己调 `ctx.add_redact_root(str(root))`。
+
+### 11.4 落地确认的不变量
+
+- `core/write_ops.py` / `core/plan_store.py` / `core/wlock.py` / `core/settings_reader.py` **零改动**；`cli/` 无 Qt import；`APP_VERSION=3.1.0`、`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 不变。
+- 零写入实测：缺 `--confirm`（11）、`--expect-digest` 不符（11）、锁占用（14）、指纹冲突（12）四类前置失败，业务文件与状态库快照均未变。
+- 计划状态机：`created` 才能 apply；重复 apply → 12 / 已取消 → 10 / 已执行 → 12；冲突时计划置 `conflict`（唯一允许的元数据写入）。
+- 安全模式：rename 复制到 `<曲库父>/<曲库名>_安全输出`、源零改动、`reversible=false`、`journal_action="copy"`；organize 与 undo 执行拒绝（12）；`--dry-run` 预览不受限。
+- `plans` / `show-plan` 只读打开状态库，不建 `.soniccheck`、不 checkpoint。
+
+### 11.5 Step 4 起待办（未实施）
+
+- `tests/test_ai_cli_phase3.py` 正式验收套件（AC-P3-1~20 的命令面侧），把两份临时冒烟固化为仓库内套件；
+- 冻结包重打包 + `tests/test_ai_cli_frozen.py` 扩到 18 命令与写命令冒烟（当前 `dist/` 仍是 Step 3 之前的构建）；
+- Step 5：GUI 四类写入口切服务层（独立提交、独立验收）；Step 6：文档收尾（`docs/design/AI_CLI.md` as-built、`ONBOARDING.md`、handoff）。
+
 

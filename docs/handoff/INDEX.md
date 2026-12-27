@@ -178,7 +178,7 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | 未做 | Step 2~6 未开工（服务层 `core/write_ops.py`、CLI 六命令、验收套件、GUI 切换、文档收尾）；与 PRD / 计划书的 7 处偏差待回写 PRD；`../guide/ONBOARDING.md` 未提 Phase 3（留 Step 6）；BL-002 / BL-003 / BL-004 仍是「待办」（BL-003 / BL-004 的模块已落地、待服务层接线）；BL-008 未动；BL-027 仍挂；BL-022 仍挂；`docs/skill/`、`ui-design-runs/` 仍未入库；不推送、不发版 |
 | 下一批 | **Step 2**：新增 `core/write_ops.py`（只做编排，文件动作仍调既有 `core` 原语；统一 `WriteOpError` 包装）+ `tests/test_write_ops_core.py`；随后 Step 3 CLI 接线、Step 4 验收与门禁、Step 5 GUI 切换（独立提交）、Step 6 文档回写；推送 / v3.1.1 发版 / v3.2.0 发版均待用户批准 |
 
-## 四（续十）、v3.2.0 Phase 3 Step 2 状态（2026-12-27，写操作服务层 + 单测已落地）
+## 四（续十）、v3.2.0 Phase 3 Step 2 状态（2026-12-27，写操作服务层 + 单测已落地；**已被续十一更新**）
 
 | 项 | 状态 |
 |---|---|
@@ -188,10 +188,27 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | 交付要点 | 服务层 Qt-free、不 import `cli/`、只做编排、异常统一 `WriteOpError`；入口 `plan_rename` / `plan_organize` / `create_plan` / `fingerprint_ops` / `verify_plan` / `apply_plan` / `run_apply` / `preview_undo` / `undo_batch` / `run_undo` / `readonly_db` / `safe_output_root` / `safe_map`；记账口径 rename 可逆、安全模式 `copy` 不可逆且原文件零改动、organize 记 `organize`；单条失败不中断 |
 | 零写入保证 | 草稿阶段不建 `.soniccheck`、不碰业务文件；`run_apply` 前置任一失败都不 `begin_batch`、不建状态库、不碰业务文件（冲突时只写「计划置 `conflict`」这一处元数据） |
 | 扩展与偏离 | ① 服务层补全流程入口 `run_apply` / `run_undo` / `create_plan` / `readonly_db`（CLI 只做参数解析与 envelope）；② `plan_*` 增加 `settings` / `safe_mode_override` 关键字；③ 设置读不到时显式 `--safe-mode on\|off` 放行；④ 安全模式拒绝执行 `undo`；⑤ 整批 `undo` 补齐跳过明细；⑥ 记账 / 收尾 `sqlite3.Error` 记 `notes` 不抛；⑦ 缺指纹按冲突处理 |
-| **新增待拍板** | **Q-07** 安全模式下 `undo` 是否拒绝执行（现拒绝，`--safe-mode off` 放行）；**Q-08** 整批 `undo` 是否补齐「已撤销 / 原条目失败 / 不可逆」跳过明细（现已补，只影响 `skipped`，不改 `ok` / `failed`）——Step 3 接线前需用户确认（设计书 §10.4） |
+| **新增待拍板** | **Q-07** 安全模式下 `undo` 是否拒绝执行（现拒绝，`--safe-mode off` 放行）；**Q-08** 整批 `undo` 是否补齐「已撤销 / 原条目失败 / 不可逆」跳过明细（现已补，只影响 `skipped`，不改 `ok` / `failed`）——**已于 2026-12-27 按推荐拍板（保留），见续十一** |
 | 门禁 | `tests/test_write_ops_core.py` **96/96**；`tests/run_all.py` **59 套件**（基线 58 + 新增 1；唯一失败为已知 BL-027 `test_theme_p2d.py` 解释器退出阶段偶发 access violation，单跑 22/22、断言全绿）；`dev/audit_slots_dynamic.py` 60 入口无异常 |
 | 不变量 | `APP_VERSION` 仍 `3.1.0`；`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 未变；`core/analyzer.py` 零改动；`cli/` 仍 12 命令、无 Qt import；`core/write_ops.py` 经 AST 审计无 `cli` / `PySide*` / `PyQt*` 导入、无 Qt 符号 |
 | 未做 | Step 3~6 未开工（CLI 六命令 + `COMMAND_SUBCOMMANDS` + 注册 `E_PLAN_INVALID`(13) + `capabilities` 写命令标记 + `doctor` 锁检查、验收套件、冻结包冒烟、GUI 切服务层、文档收尾）；与 PRD / 计划书的 7 处偏差待回写 PRD；`../guide/ONBOARDING.md` 未提 Phase 3（留 Step 6）；BL-002 / BL-003 / BL-004 仍标「待办」（服务层已落地、待 CLI 接线与 GUI 切换）；BL-008 未动；BL-027 仍挂；BL-022 仍挂；`docs/skill/`、`ui-design-runs/` 仍未入库；不推送、不发版 |
 | 下一批 | **Step 3**：CLI 六命令接线（`plan rename|organize` / `plans` / `show-plan` / `apply --confirm` / `undo` / `cancel-plan`），错误码注册 `E_PLAN_INVALID`(13)，`capabilities` 写命令标记，`doctor` 锁检查；随后 Step 4 验收与门禁、Step 5 GUI 切换（独立提交）、Step 6 文档回写；推送 / v3.1.1 发版 / v3.2.0 发版均待用户批准 |
+
+## 四（续十一）、v3.2.0 Phase 3 Step 3 状态（2026-12-27，CLI 六命令接线已落地）
+
+| 项 | 状态 |
+|---|---|
+| 在办批次 | v3.2.0 AI 接入 CLI **Phase 3 Step 3**：CLI 六命令接线；设计书 `../design/WRITE_SERVICE.md` 升 **v1.3**（§10.4 Q-07 / Q-08 改拍板记录 + 新增 §11 实施记录与 7 项偏离）、任务书 `../tasks/TASK_AI_CLI_Phase3.md`（Step 0/1/2/3 已完成、Step 4 待开工）、`../tasks/ROADMAP_v3.1.1-v3.2.0.md` 升 **v0.12** |
+| 提交 | 代码 + 测试一个本地提交、文档一个本地提交（均未推送、未发版） |
+| 代码改动 | 改 `cli/args.py`、`cli/errors.py`、`cli/app.py`、`cli/commands/capabilities.py`、`cli/commands/doctor.py`；新增 `cli/commands/_write.py`、`cli/commands/{plan,plans,show_plan,apply,undo,cancel_plan}.py`；**服务层四个模块（`core/write_ops.py` / `plan_store.py` / `wlock.py` / `settings_reader.py`）零改动**；同步 `tests/test_ai_cli_protocol.py`、`tests/test_ai_cli_phase2b.py` |
+| 交付要点 | `IMPLEMENTED` 18 命令、`PLANNED={}`；`COMMAND_SUBCOMMANDS={"plan":("rename","organize")}`、`PLANNED_SUBCOMMANDS={"plan":("dedupe","tag-write")}`、`subcommand_specs()`、`string_list` spec、位置参数 `type=int` / `metavar`；注册 `E_PLAN_INVALID`(13)；`capabilities` 每命令带 `read_only` / `writes` / `writes_files` / `writes_state_db` / `writes_plan_file` + `subcommands`、六命令退出码、`write_operations.available=["rename","organize"]`、`conventions`（`write_ops` / `lock` / `safe_mode`）、`safety`（`write_requires_confirm` / `lock_before_write`）；`doctor` 锁检查改用非破坏性 `probe_write_lock`；六个写命令自己登记脱敏根（失败路径 `--redact-paths` 也生效） |
+| 零写入实测 | 缺 `--confirm`（11）、`--expect-digest` 不符（11）、锁占用（14 / `E_LIB_LOCKED` / retryable）、指纹冲突（12，计划置 `conflict`）四类前置失败，业务文件与状态库快照均未变；`undo --dry-run` 只读预览零写入、不加锁 |
+| 拍板 | **Q-07 / Q-08 已按推荐拍板（2026-12-27）**：安全模式 `undo` 拒绝执行（12 + `safe_mode_blocks_undo`，`--safe-mode off` 放行、`--dry-run` 不受限）；整批 `undo` 补齐跳过明细 |
+| 实施偏离（7 项） | ① envelope 条目 / 跳过 / 冲突给相对路径（`src_rel` / `dst_rel` / `path_rel`），计划文件内仍存绝对路径；② `plan` 剔除磁盘上已不存在的状态库行并给 `missing_on_disk` warning（`build_rename_plan` 不校验源文件存在）；③ `undo` 退出码含 12（Q-07）、`cancel-plan` 含 12（已执行 / 已作废）；④ 计划文件 `params` 只存 `policy` / `template`，范围过滤 `filters` 只进 envelope；⑤ `--rel-path` = 精确路径或目录前缀；⑥ `--dry-run` 与 `--confirm` 同给以预览为准；⑦ `doctor` 锁被占用时 `ok` 仍为 true 并给 `writes_blocked` |
+| 读码结论（勿推翻） | `build_rename_plan` 不校验源存在；伴随 `.lrc` 会进同一份计划（命中 1 行可能产出 2 条 item）；`apply` 带正确 `--expect-digest` 即真的执行；`cli/app.py` 只在成功路径自动登记脱敏根 |
+| 门禁 | `tests/test_ai_cli_protocol.py` **156/156**、`tests/test_ai_cli_phase2b.py` **87/87**；端到端冒烟 **47/47 + 12/12**（临时脚本 `%TEMP%`，可弃）；`tests/run_all.py` **59 套件全绿**（本次已知 BL-027 未复现）；`dev/audit_slots_dynamic.py` **60 入口**无异常 |
+| 不变量 | `APP_VERSION` 仍 `3.1.0`；`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 未变；`core/analyzer.py` 零改动；服务层零改动；`cli/` 无 Qt import |
+| 未做 | Step 4~6 未开工（`tests/test_ai_cli_phase3.py` 验收套件、冻结包重打包 + `tests/test_ai_cli_frozen.py` 扩到 18 命令、GUI 切服务层、文档收尾）；**当前 `dist/SonicCheckCLI` 仍是 Step 3 之前的构建**（冻结套件仍按 12 命令断言，Step 4 需同步）；与 PRD / 计划书的 7 处偏差待回写 PRD（US-09~US-11、EX-17、F-2、计划书 §5.4）；`../guide/ONBOARDING.md` 未提 Phase 3（留 Step 6）；BL-002 / BL-003 / BL-004 仍标「待办」（CLI 侧已接线，待 Step 4 验收固化与 Step 5 GUI 切换）；BL-008 未动；BL-027 仍挂；BL-022 仍挂；`docs/skill/`、`ui-design-runs/` 仍未入库；不推送、不发版 |
+| 下一批 | **Step 4**：新增 `tests/test_ai_cli_phase3.py`（把两份临时冒烟固化为仓库内套件，逐条覆盖 AC-P3-1~20 命令面侧）+ 重新 PyInstaller 打包 + `tests/test_ai_cli_frozen.py` 扩到 18 命令与写命令冒烟 + 全量门禁；随后 Step 5 GUI 切换（独立提交）、Step 6 文档回写；推送 / v3.1.1 发版 / v3.2.0 发版均待用户批准 |
 
 代码事实以 `git log` 与源码为准。
