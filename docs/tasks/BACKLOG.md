@@ -3,6 +3,8 @@
 > 一句话：把各版发布说明的「已知问题与边界」、PRD 非目标/后置项、评审与测试未覆盖项汇到一张账上，方便阶段性总结和排期；**只做汇总，不新增需求**。
 >
 > 基线：v3.1.0（2026-12-24 发布，`APP_VERSION=3.1.0`、`SCHEMA_VERSION=6`、`ENGINE_VERSION=1`）；盘点日期 2026-12-27。来源：`docs/release/release_notes_*.md`、`docs/tasks/PRD_v3.2.0_AI接入CLI.md`、`docs/reviews/bench_cross_v3.0-5.md`、`docs/design/VERDICT_STATES.md`、`README.md`，以及当天的代码 / git 核对。
+> **v3.2.0 已发布增量（2026-12-27）**：v3.2.0 已发布——GitHub Release id `499497430`（`published_at 2026-12-27T11:57:10Z`，Latest/Immutable，tag `v3.2.0` → `3aebf91`，资产 `SonicCheck_v3.2.0_win64.zip` 209,517,983 bytes / SHA256 `B88E634DD3B9CBAD26C405D436266EA0151B2E03328D60EA306BCC13E67302B5`，asset id `951995632`，直链 HTTP 200 / Content-Length 209517983）；AtomGit 国内镜像 Release 与同名附件已上架（attach id `499677`，直链 HTTP 200 / Content-Length 209517983 / `application/zip`）；v3.1.1 并入 v3.2.0 一次发布（不打 `v3.1.1` tag）；**BL-009 / BL-026 状态改 `已闭环 @v3.2.0（已发布）`**。
+>
 >
 > **v3.2.0 P0 发版收尾增量（2026-12-27，Step 1 已落、未发版）**：用户「按推荐」拍板——**v3.1.1 并入 v3.2.0 一次发布**（不打 `v3.1.1` tag、不单独出包；`release_notes_v3.1.1.md` 标「已并入 v3.2.0」），发版 zip 同 v3.1.0 结构只加 `SonicCheckCLI/` 子目录（`使用说明.txt` 不打进包）；`APP_VERSION` / `_FALLBACK_APP_VERSION` 升 `3.2.0`；README 顶部版本块、下载区（`SonicCheck_v3.2.0_win64.zip`）、里程碑 M18 切到 v3.2.0 并新增「AI CLI（SonicCheckCLI）」整节（18 命令表 / 用法示例 / 退出码表）；`使用说明.txt` 标题升 v3.2.0 并补「命令行模式」（旧 `--scan` / `--sentinel` 保留 + AI CLI 用法与退出码表，对齐 PRD AC-P4-2）；新建 `docs/release/release_notes_v3.2.0.md`（草稿）；`tests/test_theme_review_fixes.py` 的 README 版本断言同步到 v3.2.0；BL-009 / BL-026 状态改 `已闭环 @v3.2.0（并入 v3.2.0，代码已落、未发版）`。下一批 = Step 2 门禁复跑、Step 3 重打包 + 冻结冒烟、Step 4-5 推送与发布（待用户再批准）。
 >
@@ -76,7 +78,7 @@
 | 编号 | 事项 | 优先级 | 规模 | 状态 | 关联 | 来源 / 备注 |
 |---|---|---|---|---|---|---|
 | BL-008 | 二态 → 六态契约迁移：结果模型 `DisplayRole` / 排序筛选 / 旧控制器筛选 / 导出范围（仅真无损 / 仅假无损）/ CSV / HTML 报告 / 查询过滤 / AI 指标行 | P1 | L | 候选 | `VERDICT_STATES.md` §边界 | v3.1.0 已知边界：目前只有绘制、Inspector、汇总卡、日志、查询明细用六态 `verdict_for`；模型字段迁移「留待后续版本评估」。**建议与 BL-001 合并设计**，避免同一套口径抽两遍。**BL-001 已落地（2026-12-27）**：六态单一实现在 `core/verdicts.py`，本条的模型字段 / 排序筛选 / 导出范围迁移仍未做，按 Q5「实施分开」留 v3.2.x 评估 |
-| BL-009 | 主题对比度体系统一：`TEXT_MUTED` 对卡片底约 3.76:1；主按钮 13px 白字对 accent 渐变约 3.17–3.69:1（< 4.5:1） | P1 | S | 已闭环 @v3.2.0（并入 v3.2.0，代码已落、未发版） | `UI_SHELL.md` §边界 | v3.1.0 已知边界：「留待后续主题对比度体系统一打磨」。**结论**：`TEXT_MUTED` → `#8A8FA1`（卡片 5.77:1 / 选中行 4.73:1）；新增主按钮专用渐变 `BTN_PRIMARY_*`（`#6F52E0→#3570E0`，hover `#7858E4→#3871E2`，pressed `#5F4BCE→#2A62D0`，白字 4.54–6.21:1），`#StartButton` / `#btn_adopt` 改用，全局 accent 不动；防回退门禁 `tests/test_theme_p0.py` §2b |
+| BL-009 | 主题对比度体系统一：`TEXT_MUTED` 对卡片底约 3.76:1；主按钮 13px 白字对 accent 渐变约 3.17–3.69:1（< 4.5:1） | P1 | S | 已闭环 @v3.2.0（已发布） | `UI_SHELL.md` §边界 | v3.1.0 已知边界：「留待后续主题对比度体系统一打磨」。**结论**：`TEXT_MUTED` → `#8A8FA1`（卡片 5.77:1 / 选中行 4.73:1）；新增主按钮专用渐变 `BTN_PRIMARY_*`（`#6F52E0→#3570E0`，hover `#7858E4→#3871E2`，pressed `#5F4BCE→#2A62D0`，白字 4.54–6.21:1），`#StartButton` / `#btn_adopt` 改用，全局 accent 不动；防回退门禁 `tests/test_theme_p0.py` §2b |
 | BL-010 | Inspector 对比表「文件路径」行：同名不同目录时回退显示父目录短路径 | P2 | S | 候选 | `UI_SHELL.md` §边界 | v3.1.0 已知边界：当前路径行只显文件名、全路径在 tooltip |
 | BL-011 | 原生 125% / 150% DPI 缩放真机复验（当前只有 offscreen `QT_SCALE_FACTOR` 自动复验） | P1 | S | 候选 | v3.1.0 验收缺口 | v3.1.0 已知边界 |
 | BL-012 | 万级以上真实音频 + 慢盘长压测 | P2 | M | 候选 | v3.1.0 验收缺口 | v3.1.0 已知边界；现有 2 万行基准是合成数据 + 本机（`dev/bench_table.py`） |
@@ -85,7 +87,7 @@
 | BL-015 | 非管理员权限场景 | P2 | S | 候选 | v3.1.0 验收缺口 | v3.1.0 已知边界 |
 | BL-016 | 旧 UI 兼容入口清理：隐藏的 `btn_cockpit`、结果表旧按钮（`btn_export` / `btn_rename` / `btn_compare` / `btn_dedupe` / `btn_restore` / `btn_tag_rename` / `btn_playlist` / `btn_undo_batch` / `btn_change_report` / `btn_receipts`）、旧对话框（DetailDialog / CompareDialog / MarksDialog / ReceiptCenterDialog / SuggestionReviewDialog 等）、不加载的 `resources/style.qss` | P2 | M | 候选（需单独立任务书） | `UI_SHELL.md` §非目标 | v3.1.0：「旧兼容入口仍保留隐藏对象，未删除」。删之前先查测试与 `app_controllers.py` 兼容入口引用 |
 | BL-017 | `widgets/result_style.py::verdict_note()` 死代码清理（全仓无调用、无测试） | P2 | S | 候选 | `VERDICT_STATES.md` §边界 | 2026-12-27 代码核对；Inspector 实际用 `verdict_summary` |
-| BL-026 | 便携模式开关在 v3.1.0 单壳里没有可见入口：P2d 隐藏顶栏 `btn_cockpit` 后，唯一开关仍在 `CockpitDialog.chk_portable`；`WorkbenchWindow` / `HealthPanel` / `SettingsDialog` 均无此开关（设置页的「便携凭据保险箱」要求已是便携模式才能用） | P1 | S | 已闭环 @v3.2.0（并入 v3.2.0，代码已落、未发版） | 2026-12-27 代码核对；v3.1.0 P2d 入口收口 | **结论**：Q1 判定为漏了入口（非有意暂收），入口放在工作台健康卡（Q2）。`HealthPanel(show_portable=True)` 新增复选框 + `#PortableStatus` 说明，信号 `portable_toggled` → `WorkbenchWindow` → `_workbench_portable_toggled`：要求已选当前曲库、启用 / 关闭都二次确认（默认「否」），仍调 `MainWindow.apply_portable_mode`，取消 / 失败 / 未选曲库由 `_workbench_refresh()` 复位。**放弃**原设想的「绑定在别的曲库时置灰开关」（会挡住「绑定曲库不是当前曲库时关闭便携」这条合法路径），改为提示里追加改绑说明。默认 `show_portable=False`，驾驶舱仍用自带页脚开关。回归 `tests/test_portable_entry_v311.py`（21 项） |
+| BL-026 | 便携模式开关在 v3.1.0 单壳里没有可见入口：P2d 隐藏顶栏 `btn_cockpit` 后，唯一开关仍在 `CockpitDialog.chk_portable`；`WorkbenchWindow` / `HealthPanel` / `SettingsDialog` 均无此开关（设置页的「便携凭据保险箱」要求已是便携模式才能用） | P1 | S | 已闭环 @v3.2.0（已发布） | 2026-12-27 代码核对；v3.1.0 P2d 入口收口 | **结论**：Q1 判定为漏了入口（非有意暂收），入口放在工作台健康卡（Q2）。`HealthPanel(show_portable=True)` 新增复选框 + `#PortableStatus` 说明，信号 `portable_toggled` → `WorkbenchWindow` → `_workbench_portable_toggled`：要求已选当前曲库、启用 / 关闭都二次确认（默认「否」），仍调 `MainWindow.apply_portable_mode`，取消 / 失败 / 未选曲库由 `_workbench_refresh()` 复位。**放弃**原设想的「绑定在别的曲库时置灰开关」（会挡住「绑定曲库不是当前曲库时关闭便携」这条合法路径），改为提示里追加改绑说明。默认 `show_portable=False`，驾驶舱仍用自带页脚开关。回归 `tests/test_portable_entry_v311.py`（21 项） |
 
 ## D. 跨库 / 标注 / 其他模块
 

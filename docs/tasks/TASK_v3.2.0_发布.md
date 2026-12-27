@@ -1,6 +1,6 @@
 # 任务书：SonicCheck v3.2.0 发布（P0 Step 4–5：推送 + 发布 + 回填）
 
-> 状态：**待执行**（用户 2026-12-27 已明确批准「推送并发布」，由新会话 / 另一位模型执行；本任务书自包含，不依赖前任对话）
+> 状态：**已完成（2026-12-27）**（用户 2026-12-27 已明确批准「推送并发布」；Step 4-1 → 5-5 已按顺序全部执行完毕，实际值见文末 §7 执行记录）
 > 关联文档：`docs/release/release_notes_v3.2.0.md`（草稿）、`docs/tasks/ROADMAP_v3.1.1-v3.2.0.md` §1.8（v0.17）、`docs/handoff/INDEX.md` 续十五
 > ⚠️ 本任务含**不可逆操作**：推送 tag、Publish GitHub Release（发布后不可变）。每一步先核对再动手；任何一项与基线不符就停下汇报，不要凭猜测重试。
 
@@ -234,12 +234,12 @@ git -C $root push github main
 
 | 项 | 实际值 |
 |---|---|
-| 执行时间 | |
-| 执行前 main SHA | |
-| main 推送后 | origin / github / atomgit SHA |
-| tag `v3.2.0` | 附注 tag 对象 SHA / 指向 commit |
-| GitHub Release | id / published_at / asset id / 直链 HEAD 结果 |
-| CI 草稿 `v3.2.0-ci` | 成功 / 失败（原因） |
-| AtomGit | 同步结果 / Release 状态 / attach id / 直链 HEAD 结果 |
-| 回填提交 | commit SHA |
-| 卡点 | |
+| 执行时间 | 2026-12-27 19:33–20:15（UTC+8） |
+| 执行前 main SHA | `3aebf91331c44eb52c9983defa194b304993ce3a`（`3aebf91`；领先 origin/main 30 个提交） |
+| main 推送后 | origin `3aebf91331c44eb52c9983defa194b304993ce3a` / github `3aebf91331c44eb52c9983defa194b304993ce3a` / atomgit `3aebf91331c44eb52c9983defa194b304993ce3a`（三端一致） |
+| tag `v3.2.0` | 附注 tag 对象 `444d56be8b025de312e11392b04ce065af927768` / 指向 commit `3aebf91331c44eb52c9983defa194b304993ce3a`（origin / github / atomgit 均见 `refs/tags/v3.2.0` 与 `^{}` 行） |
+| GitHub Release | id `499497430` / `published_at 2026-12-27T11:57:10Z` / 标题 `SonicCheck v3.2.0 —— AI 接入 CLI：机器优先命令行入口与受控写操作` / 资产 `SonicCheck_v3.2.0_win64.zip` 209,517,983 bytes、SHA256 `B88E634DD3B9CBAD26C405D436266EA0151B2E03328D60EA306BCC13E67302B5`、asset id `951995632`（state=uploaded、digest 一致）/ 直链 HEAD 302 → HTTP 200、Content-Length 209517983、Content-Type `application/octet-stream` / Latest、Immutable / 临时设备流令牌发布后已撤销（旧令牌 401） |
+| CI 草稿 `v3.2.0-ci` | 未生成：推 tag 后 build（run 52102298094）与 tests（run 52102258581）均失败，失败套件 `test_ai_cli_protocol.py` 3 项（`SonicCheckCLI.spec` / `SonicCheck.spec` 因 `.gitignore` 的 `*.spec` 未入库、CI 检出缺文件）；与本任务无关，仅记录未修 |
+| AtomGit | 同步完成（`main` `3aebf91331c44eb52c9983defa194b304993ce3a`、tag `v3.2.0` → `444d56be8b025de312e11392b04ce065af927768` → commit `3aebf91331c44eb52c9983defa194b304993ce3a`）/ Release 已发布（`release_status=latest`，target `3aebf91331c44eb52c9983defa194b304993ce3a`）/ attach id `499677`（type=attach、209,517,983 bytes、digest `sha256:b88e634dd3b9cbad26c405d436266ea0151b2e03328d60ea306bcc13e67302b5` 一致）/ 直链 HTTP 200、Content-Length 209517983、`application/zip`；临时经典令牌 `soniccheck-v320-release-temp` 已删（旧令牌 401） |
+| 回填提交 | `docs(v3.2.0): 发布记录回填（GitHub Release / AtomGit / handoff 续十六）`（提交 SHA 见 `git log -1`；回填后 origin / github / atomgit 三端 `main` 一致） |
+| 卡点 | ① 环境无 gh CLI、且 github.com 主站 DNS 指向不可达 IP（20.6.7.17），改用 `--resolve` 可用 IP 完成设备流授权并以 GitHub REST API 完成草稿 / 上传 / Publish / 核验（等效 `gh release` 流程），发布后撤销令牌并验证 401；② CI build / tests 失败（见上，`.gitignore` 的 `*.spec`），`v3.2.0-ci` 草稿未生成；③ 其余步骤无卡点 |

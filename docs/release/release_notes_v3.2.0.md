@@ -1,8 +1,8 @@
 # SonicCheck v3.2.0 发布说明（AI 接入 CLI）
 
-> 状态：**草稿，未发版**（2026-12-27）。版本号已升到 `3.2.0`；待打包、冻结冒烟、门禁复跑、用户批准推送与发布后，回填「📥 下载」区并把本行改为「已发布」。
+> 状态：**已发布**（v3.2.0，2026-12-27；GitHub Release id `499497430`，`published_at 2026-12-27T11:57:10Z`；AtomGit 国内镜像 attach id `499677`）。
 > 本版主题：**给 AI 助手用的机器优先命令行入口 `SonicCheckCLI`**——stdout 只有 JSON、失败必结构化、默认只读、写操作走「计划 → 看明细 → 确认执行 → 可撤销」；同时并入原定的两处用户可见小修（便携模式入口、主题对比度）。
-> **合并说明**：原计划单独发版的 v3.1.1（BL-026 便携入口 + BL-009 对比度）**已并入本版一次发布**，不再单独打 tag 或出包；其草稿见 `release_notes_v3.1.1.md`（状态行已改「已并入 v3.2.0」）。
+> **合并说明**：原计划单独发版的 v3.1.1（BL-026 便携入口 + BL-009 对比度）**已并入本版一次发布**，不再单独打 tag 或出包；其记录见 `release_notes_v3.1.1.md`（状态行已改「已并入 v3.2.0」）。
 > **不变量**：判定口径未变（`core/analyzer.py` 零改动，`ENGINE_VERSION=1`）；状态库 schema 未变（`SCHEMA_VERSION=6`）；便携配置迁移逻辑不变（`enable_portable` / `disable_portable` 行为未改）；全局 accent token 不变；旧兼容入口（隐藏 `btn_cockpit` / `CockpitDialog`、旧 `--scan` / `--sentinel` 参数）保留；`cli/` 与 `core/write_ops.py` 等服务层保持 Qt-free 且不互相越层 import。
 > 本版 `APP_VERSION = "3.2.0"`（窗口标题、顶栏版本号、`cli/runtime.py::_FALLBACK_APP_VERSION` 同步）。
 
@@ -71,7 +71,7 @@
 - **BL-008**：结果模型 `DisplayRole` / 排序筛选 / 旧控制器筛选 / 导出范围仍沿用二态 `is_fake` 契约（疑似升频暂归「仅真无损」侧）；屏幕绘制、Inspector、汇总卡、日志、查询明细与 CLI `query --verdict` 已用六态 `verdict_for`。
 - **BL-022**：`internal` 分支记忆回写（`docs/INDEX.md` / `docs/project-memory/` 停在 v3.0.0 批次 10）未做，需切 `internal` 分支单独处理。
 - 旧兼容入口保留隐藏对象未删（BL-016）；`docs/skill/`、`ui-design-runs/` 未入库（未获批准）。
-- 正式发版 zip：`SonicCheck_v3.2.0_win64.zip`（209,517,983 bytes，SHA256 `B88E634DD3B9CBAD26C405D436266EA0151B2E03328D60EA306BCC13E67302B5`），GitHub Release 与 AtomGit 国内镜像附件同名同 SHA256，以各自 v3.2.0 发布页为准（Release id / asset id / AtomGit attach id 发布后回填）。Gitee 继续弃用（DEC-020），不推送也不发布。
+- 正式发版 zip：`SonicCheck_v3.2.0_win64.zip`（209,517,983 bytes，SHA256 `B88E634DD3B9CBAD26C405D436266EA0151B2E03328D60EA306BCC13E67302B5`），GitHub Release 与 AtomGit 国内镜像附件同名同 SHA256，以各自 v3.2.0 发布页为准（GitHub Release id `499497430` / asset id `951995632`；AtomGit attach id `499677`）。Gitee 继续弃用（DEC-020），不推送也不发布。
 
 ## 📥 下载
 
@@ -79,8 +79,8 @@
 |---|---|
 | **SonicCheck_v3.2.0_win64.zip** | Windows 10/11 64 位，解压即用，ffmpeg 已内置；含 GUI（`SonicCheck.exe`）与 AI CLI（`SonicCheckCLI\SonicCheckCLI.exe`）；209,517,983 bytes，SHA256 `B88E634DD3B9CBAD26C405D436266EA0151B2E03328D60EA306BCC13E67302B5` |
 
-- GitHub Release：待发布（草稿先行 → 上传资产 → 核对 SHA256 → Publish）
-- AtomGit 国内镜像：待同步（Release 与同名附件上架后回填 attach id 与直链实测结果）
+- GitHub Release：[v3.2.0](https://github.com/GarrettFynn/SonicCheck/releases/tag/v3.2.0)（Release id `499497430`，asset id `951995632`；直链 `https://github.com/GarrettFynn/SonicCheck/releases/download/v3.2.0/SonicCheck_v3.2.0_win64.zip` 实测 HTTP 200、Content-Length 209517983、`application/octet-stream`）
+- AtomGit 国内镜像：https://atomgit.com/probe427/SonicCheck/releases （`main` 与 tag `v3.2.0` 已同步；v3.2.0 Release 与同名附件已上架，attach id `499677`；直链 `https://atomgit.com/probe427/SonicCheck/releases/download/v3.2.0/SonicCheck_v3.2.0_win64.zip` 实测 HTTP 200、Content-Length 209517983、`application/zip`）
 
 > 完整更新历史见各版 `docs/release/release_notes_*.md`；上一已发布版本 [v3.1.0 Modern Dark 改版](release_notes_v3.1.0.md)。
 
