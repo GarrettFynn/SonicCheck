@@ -246,7 +246,7 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 
 代码事实以 `git log` 与源码为准。
 
-## 四（续十四）、v3.2.0 Phase 3 Step 6 状态（2026-12-27，文档收尾已落地；**Phase 3 全部完成**）
+## 四（续十四）、v3.2.0 Phase 3 Step 6 状态（2026-12-27，文档收尾已落地；**Phase 3 全部完成**；**已被续十五更新**）
 
 | 项 | 状态 |
 |---|---|
@@ -258,3 +258,13 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | 不变量 | `APP_VERSION` 仍 `3.1.0`；`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 未变；`core/analyzer.py` 零改动；`cli/` 无 Qt import；服务层 Qt-free 不 import `cli/` |
 | 未做 / 未决 | 推送、v3.1.1 / v3.2.0 发版（均待用户批准）；BL-008（二态→六态契约迁移）未动；BL-027（`test_theme_p2d.py` 偶发退出崩溃，本轮未复现）仍挂；BL-022（internal 分支记忆回写）仍挂；`docs/skill/`、`ui-design-runs/` 未批准入库；Q-02 已知边界（其余 GUI 写入口：去重 / 隔离 / 还原 / 歌单 / 格式解锁 **不加锁**，靠指纹 + TTL 兜底）；`plan dedupe` / `plan tag-write` 未实现（BL-005 后置，`E_NOT_IMPLEMENTED` 2）；LLM 建议不接（`llm_advisory` 恒 null）、MCP 不进 v3.2.0；`export_receipt` / `change_report` 导出仍只由 GUI 用 |
 | 下一批（待用户定） | 候选：① 推送 / v3.1.1 / v3.2.0 发版决策（发版前对 BACKLOG 表，BL-027 仍挂）；② Phase 4（冻结发布 + README 与 `使用说明.txt` 补 AI CLI 用法与退出码表 + 可选 MCP）；③ BL-008 是否与 Phase 4 同期；④ BL-022 internal 记忆回写。`docs/design/WRITE_SERVICE.md` §11.5 / §13.7 的「Step 6 未开工 / 7 处偏差待回写」仍按 v1.5 原样（若需同步可升 v1.6，但 BACKLOG / 任务书版本指针需一并改） |
+
+## 四（续十五）、v3.2.0 P0 发版收尾状态（2026-12-27，Step 1 已落；**待 Step 2-3 门禁与重打包；未推送、未发版**）
+
+| 项 | 状态 |
+|---|---|
+| 在办批次 | v3.2.0 **P0 发版收尾（Phase 4）**；用户「按推荐」拍板：**v3.1.1 并入 v3.2.0 一次发**（覆盖 Q3，不打 `v3.1.1` tag、不单独出包），发版 zip 同 v3.1.0 结构 + `SonicCheckCLI/` 子目录（`使用说明.txt` 不打进包）；`../tasks/ROADMAP_v3.1.1-v3.2.0.md` 升 **v0.16**（新增 §1.8 发版收尾进度）、`../tasks/BACKLOG.md` 增量 + BL-009 / BL-026 状态改 `已闭环 @v3.2.0（并入 v3.2.0，代码已落、未发版）` |
+| 基线 | main 上一提交 `5c984d5`（Step 6 文档）；Step 1 改动待本地提交（不推送） |
+| Step 1 改动 | `main_window.py:72` `APP_VERSION = "3.2.0"`；`cli/runtime.py:24` `_FALLBACK_APP_VERSION = "3.2.0"`；`README.md`（顶部版本块 v3.2.0 AI 接入 CLI / 目录 / 快速开始下载区 `SonicCheck_v3.2.0_win64.zip` + AtomGit 直链 / 新增「AI CLI（SonicCheckCLI）」整节：18 命令表、全局参数、用法示例、退出码表 / 目录结构补 `cli/` 与写操作服务层 / 里程碑 M18）；`使用说明.txt`（标题 v3.2.0 + 「命令行模式」：旧 `--scan` / `--sentinel` + AI CLI 用法与退出码表，对齐 PRD AC-P4-2）；新建 `../release/release_notes_v3.2.0.md`（草稿，下载区待回填）；`../release/release_notes_v3.1.1.md` 状态行改「已并入 v3.2.0，未单独发版」；`tests/test_theme_review_fixes.py::test_release_notes` 的 README 版本断言同步到 v3.2.0；本文件续十五 |
+| 不变量 | `ENGINE_VERSION=1`、`SCHEMA_VERSION=6`、`core/analyzer.py` 零改动；只改了两处版本常量、README / 使用说明 / 发布说明与一处测试断言；`tests/test_plan_store.py` 里的 `"3.1.0"` 是夹具值，未改 |
+| 未做 / 下一步 | **Step 2**：`tests/run_all.py` 61 套件 + `dev/audit_slots_dynamic.py` 60 入口；**Step 3**：重打 GUI（`dist/SonicCheck` 现为 12-26 旧包，早于 Step 5）与 CLI（版本常量变了必须重打）→ `tests/test_ai_cli_frozen.py` 41/41 → 组 `dist/SonicCheck_v3.2.0_win64/`（`SonicCheck.exe` + `_internal/` + `SonicCheckCLI/`）→ `SonicCheck_v3.2.0_win64.zip` → 中文 + 空格路径任意 cwd 冻结冒烟（AC-P4-1，含旧 `--scan`）；**Step 4–5（需用户再批准）**：推 `origin` / `github` main → 打 `v3.2.0` tag → GitHub Release 草稿 → 传资产核对 SHA256 → Publish → AtomGit 同步 → 回填发布说明与 README 的字节数 / SHA256 / id → 最终文档提交。注意：GitHub Release 不可变（发布后不可改）；CI 推 tag 只自动出 GUI 的 `v3.2.0-ci` 草稿（不含 CLI），正式包人工打 |

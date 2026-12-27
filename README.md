@@ -6,7 +6,8 @@
 [![Python](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/)
 [![PyQt6](https://img.shields.io/badge/PyQt6-6.6+-green.svg)](https://www.riverbankcomputing.com/software/pyqt/)
 
-> **当前正式发布版本 v3.1.0（Modern Dark 改版）**。近期版本的主线：
+> **当前正式发布版本 v3.2.0（AI 接入 CLI）**。近期版本的主线：
+> - **v3.2.0 AI 接入 CLI**：新增机器优先的命令行入口 **`SonicCheckCLI.exe`**（解压后在 `SonicCheckCLI\` 子目录，18 个命令）——stdout 只有 JSON（统一 envelope，`schema_version "1.0"`，`scan` 可切 JSONL 事件流），失败必结构化，26 个错误码与 14 档退出码；只读面 `capabilities` / `version` / `doctor` / `scan` / `query` / `report` / `duplicates` / `receipts` / `advise` / `verify` / `sentinel` / `export` 默认零写入，全局 `--redact-paths` 把输出与报告正文里的曲库根路径替换为 `<ROOT>`；**受控写面** `plan rename|organize` → `show-plan` → `apply --confirm` → `undo`（`plans` / `cancel-plan`），全程取曲库写锁、整库 `.bak`、按 journal 可撤销，`plan dedupe` / `plan tag-write` 为已规划未实现；底层抽出四个 Qt-free 服务层模块 `core/write_ops.py` / `plan_store.py` / `wlock.py` / `settings_reader.py`，GUI 五处写入口（智能重命名 / 标签改名 / 归整目录 / 写回标签 / 回执撤销）切到同一服务层并共用同一把写锁；同时包含两项用户可见小修——工作台健康卡补回**便携模式开关**、弱提示文字与主按钮白字**对比度达标**；判定口径（`core/analyzer.py` 零改动、`ENGINE_VERSION=1`）与状态库 schema 6 不变；下载 `SonicCheck_v3.2.0_win64.zip`（内含 `SonicCheckCLI\` 子目录）。
 > - **v3.1.0 Modern Dark 改版**：PyQt6 Widgets + QSS 全套 Modern Dark 视觉换皮并合为单壳——左导航五项（扫描鉴定 / 总览 / 跨库查歌 / 跨库查重 / 整理记录）+ `QStackedWidget` 工作台页；`widgets/ui_kit/` 组件集、结果表 delegate、统计卡、只读 Inspector（详情 / 对比 / 结果 / 处置入口预填）；动作注册表 21 项、Ctrl+K 命令面板、Ctrl+N / Ctrl+/ / J / K / Enter 快捷键与快捷键帮助页；可撤销 Toast、加载 / 空 / 错误三态与操作入口、设置页分组卡片重排、Windows 动效开关；左栏扫描设置弹层与摘要，旧内联样式清零；双击结果行调用系统默认播放器；判定口径（`core/analyzer.py` 零改动、`ENGINE_VERSION=1`）与状态库 schema 6 不变；下载 `SonicCheck_v3.1.0_win64.zip`。
 > - **v3.0.0 工作台版**：**非模态工作台**——顶栏「工作台」打开（已开则复用），左健康卡 + 中四标签页（总览 / 跨库查歌 / 跨库查重 / 整理记录）+ 右侧可折叠待处理/AI 建议快捷入口，旧驾驶舱/查重/回执对话框保留兼容；面板只读，切库仍由主窗口控制；**便携凭据保险箱**——便携模式下可用口令 + scrypt + AES-256-GCM 加密 AI API Key，跨机器解锁后仅本次会话内存持有，明文不落盘，未装加密组件时禁用保险箱、绝不降级明文；**AI Provider 能力化**——OpenAI 兼容 + Ollama 本地预设、`capabilities.vision` 视觉能力开关、全部 AI 确认框附「将发送什么」预览；**跨库查询/查重限额与进度/取消打磨** + `dev/bench_cross.py` 3×10k 基准；判定口径（`core/analyzer.py` 零改动、`ENGINE_VERSION=1`）与状态库 schema 6 不变；下载 `SonicCheck_v3.0.0_win64.zip`。
 > - **v2.6.0 回执版**：**统一决策账本 `decision_log`（schema 6）**——待处理队列保留/忽略与 AI 重复组采用/忽略/撤销都记入 append-only 账本，`decide`/纯决定批次不备份；**「整理记录…」回执中心**——按批次查看文件操作与人工决定回执，可按类型/时间/仅可撤销筛选、勾选条目；**批次级 + 条目级撤销**（按当前状态校验、冲突跳过、不连锁后续批次）；**回执导出** Markdown / CSV / HTML（撞名不覆盖、CSV 防公式）；5→6 迁移前强制 `.bak` 备份；⚠️ 升级后不要用旧版打开同一曲库（会被隔离重建改名 `.corrupt-<ts>`）；下载 `SonicCheck_v2.6.0_win64.zip`。
@@ -31,6 +32,7 @@
 - [使用指南](#使用指南)
 - [真假无损判断原理](#真假无损判断原理)
 - [人工二次判断指南](#人工二次判断指南)
+- [AI CLI（SonicCheckCLI）](#ai-clisoniccheckcli)
 - [CLI 无头模式](#cli-无头模式)
 - [技术栈](#技术栈)
 - [算法来源与致谢](#算法来源与致谢)
@@ -46,9 +48,9 @@
 
 ### 方式一：绿色版（推荐）
 
-从 [GitHub Releases](https://github.com/GarrettFynn/SonicCheck/releases) 或国内镜像 [AtomGit Releases](https://atomgit.com/probe427/SonicCheck/releases) 下载当前正式版 `SonicCheck_v3.1.0_win64.zip`，**解压即用**——ffmpeg 已内置，目标机器无需安装 Python。
+从 [GitHub Releases](https://github.com/GarrettFynn/SonicCheck/releases) 或国内镜像 [AtomGit Releases](https://atomgit.com/probe427/SonicCheck/releases) 下载当前正式版 `SonicCheck_v3.2.0_win64.zip`，**解压即用**——ffmpeg 已内置，目标机器无需安装 Python。包内同时带 GUI（`SonicCheck.exe`）与 AI CLI（`SonicCheckCLI\SonicCheckCLI.exe`）。
 
-国内镜像直链：[SonicCheck_v3.1.0_win64.zip](https://atomgit.com/probe427/SonicCheck/releases/download/v3.1.0/SonicCheck_v3.1.0_win64.zip)（代码与标签由 AtomGit Pull 镜像同步 GitHub；发行包附件同名同 SHA256，单个附件上限 2GB）
+国内镜像直链：[SonicCheck_v3.2.0_win64.zip](https://atomgit.com/probe427/SonicCheck/releases/download/v3.2.0/SonicCheck_v3.2.0_win64.zip)（代码与标签由 AtomGit Pull 镜像同步 GitHub；发行包附件同名同 SHA256，单个附件上限 2GB）
 
 ### 方式二：源码运行
 
@@ -67,6 +69,8 @@ python main.py
 SonicCheck.exe --scan D:\Music --out report.html
 # 可选：--threads 8 --seconds 30 --out report.csv
 ```
+
+> 面向 AI 助手与脚本的机器优先入口（JSON 输出、受控写操作）见下文 [AI CLI（SonicCheckCLI）](#ai-clisoniccheckcli)。
 
 ---
 
@@ -195,6 +199,84 @@ SonicCheck.exe --scan D:\Music --out report.html
 
 ---
 
+## AI CLI（SonicCheckCLI）
+
+v3.2.0 起，发布包内多了一个面向 AI 助手与脚本的机器优先命令行入口 **`SonicCheckCLI.exe`**：解压后在 `SonicCheckCLI\` 子目录（与 `SonicCheck.exe` 同级）；源码运行等价于 `python -m cli`。它**不打开窗口**，**stdout 只有 JSON**（统一 envelope，`schema_version "1.0"`；`--format text` 出可读文本，`scan` 可切 `jsonl` 事件流），**失败必结构化**，**默认只读**，写操作一律「先生成计划、看清再确认、可撤销」。
+
+`SonicCheckCLI` 包本身**不带 ffmpeg**（约 51MB）：它会到同级 `SonicCheck` 的 `_internal/resources/ffmpeg/` 或系统 PATH 找；找不到返回 `E_FFMPEG_MISSING`（退出码 13），`doctor` 会列出全部候选路径。旧的无头参数 `--scan` / `--sentinel` 仍然保留，见下一节。
+
+### 18 个命令
+
+| 命令 | 作用 | 写业务文件 / 写状态库 |
+|---|---|---|
+| `capabilities` | 机器可读能力清单（18 命令、全局参数、错误码 / 退出码表、写策略） | 只读 |
+| `version` | 版本（应用 / 引擎 / schema） | 只读 |
+| `doctor <dir>` | 环境体检：ffmpeg / 配置目录 / 便携 / 曲库根 / 权限 / 状态库 / 写锁 / AI 配置 | 只读 |
+| `scan <dir>` | 扫描分析（`--threads 1..16` 默认 8、`--seconds 5..120` 默认 30、`--fresh` 忽略缓存） | 不改音频；写分析缓存 + 批次 |
+| `query <dir>` | 按六态 `--verdict` / 评分 `--min-score` `--max-score` / 标记 `--mark` / 关键字 `--search` 过滤排序分页（`--limit` 默认 100） | 只读 |
+| `report <dir>` | 证据报告（`--format json|md|html`，`md` / `html` 需配 `--out`） | 只写 `--out` |
+| `duplicates <dir>` | 重复候选分层证据（hash / signature / fingerprint / weak_name） | 只读 |
+| `receipts <dir>` | 整理记录（批次 / 明细 / 可撤销状态） | 只读 |
+| `advise <dir>` | 规则建议（不接 LLM） | 只读 |
+| `verify <dir> --manifest <p>` | 按传输清单校验目标介质 | 目标目录零修改 |
+| `sentinel <dir>` | 新歌哨兵（默认 dry-run，`--write` 才写状态库） | 仅 `--write` 写库 |
+| `export <dir> --out <p>` | 导出 `csv` / `html` / `md` / `json`（`--out` 必填） | 只写 `--out` |
+| `plan rename <dir>` / `plan organize <dir>` | 生成重命名 / 归整计划（不改音乐文件） | 只写计划文件 |
+| `plans <dir>` | 列出计划 | 只读 |
+| `show-plan <dir> <plan_id>` | 查看计划明细 | 只读 |
+| `apply <dir> <plan_id> --confirm` | 执行计划（取写锁、整库 `.bak`、按 journal 可撤销） | 写文件 + 写库 |
+| `undo <dir> <batch_id> [--dry-run] [--confirm]` | 撤销批次（`--dry-run` 只读预览，`--entry` 可指定条目） | 写文件 + 写库 |
+| `cancel-plan <dir> <plan_id>` | 取消计划（计划文件保留，仍可 `show-plan`） | 只写计划文件 |
+
+> `plan dedupe` 与 `plan tag-write` 为已规划但未实现的子命令，调用返回 `E_NOT_IMPLEMENTED`（退出码 2）。
+
+全局参数：`--format`（按命令白名单，json / text / jsonl / md / html / csv）、`--pretty`、`--out <path>`（**只在成功时**原子写，失败不写文件）、`--log-file <path>`、`--quiet`（不抑制 ERROR）、`--redact-paths`（把输出与报告 / 导出正文里的曲库根路径替换为 `<ROOT>`）、`--version`、`-h/--help`。全局参数可放在子命令前后；未知选项一律 `E_BAD_ARGS`。
+
+### 用法示例
+
+```bat
+REM 体检：先看 ffmpeg、状态库、写锁是否被占用
+SonicCheckCLI.exe doctor D:\Music
+
+REM 只读：扫描 → 查询 → 导出 HTML 报告
+SonicCheckCLI.exe scan D:\Music --threads 8 --seconds 30
+SonicCheckCLI.exe query D:\Music --verdict fake_lossless --min-score 60 --limit 20
+SonicCheckCLI.exe report D:\Music --format html --out D:\report.html
+
+REM 受控写操作：计划 → 看清明细 → 确认执行 → 可撤销
+SonicCheckCLI.exe plan rename D:\Music --policy quality
+SonicCheckCLI.exe show-plan D:\Music <plan_id>
+SonicCheckCLI.exe apply D:\Music <plan_id> --confirm
+SonicCheckCLI.exe undo D:\Music <batch_id> --confirm
+```
+
+- 写命令会先取曲库写锁 `<曲库>/.soniccheck/write.lock`，与 GUI 写入口**同一把锁**（GUI 五处写入口已切到同一服务层）；锁被占用返回 `E_LIB_LOCKED`（退出码 14，`retryable=true`）。
+- 设置里开启安全模式（或命令行 `--safe-mode on`）：`apply` 的 rename 改为复制到安全输出目录（`reversible:false`），organize 与 undo 执行会被拒绝（`E_STATE_CONFLICT`）。
+- 计划带 TTL（默认 1440 分钟），过期 / 已取消 / 已执行分别返回不同错误码；`--expect-digest` 可防计划被篡改。
+
+### 退出码
+
+| 退出码 | 含义 |
+|---:|---|
+| 0 | 成功 |
+| 2 | 参数错误（`E_BAD_ARGS`）/ 已规划未实现（`E_NOT_IMPLEMENTED`） |
+| 3 | 目录中没有音频 / 没有可导出结果（`E_NO_AUDIO` / `E_NOTHING_TO_EXPORT`） |
+| 4 | 全部分析失败（`E_ALL_FAILED`） |
+| 5 | 传输校验不一致（`E_VERIFY_MISMATCH`，差异明细在 `error.details`） |
+| 6 | 部分失败（`E_PARTIAL_FAILED`：`scan` / `apply` / `undo` 部分条目失败；成功条目已落库，失败清单见 `error.details`） |
+| 10 | 计划 / 回执批次不存在、已过期或已取消（`E_PLAN_NOT_FOUND` / `E_PLAN_EXPIRED` / `E_PLAN_CANCELLED` / `E_BATCH_NOT_FOUND`） |
+| 11 | 缺 `--confirm` 或确认不匹配（`E_CONFIRM_REQUIRED` / `E_CONFIRM_MISMATCH`） |
+| 12 | 状态冲突（`E_STATE_CONFLICT`：计划指纹冲突、计划已执行或已作废、安全模式拒绝等） |
+| 13 | 路径 / 权限 / 环境缺失 / 计划损坏（含 `E_FFMPEG_MISSING`、`E_PLAN_INVALID`、`E_PATH_NOT_WRITABLE` 等） |
+| 14 | 曲库 / 状态库被占用（`E_LIB_LOCKED`，`retryable=true`） |
+| 20 | 内部错误（`E_INTERNAL`，traceback 只落 stderr） |
+| 21 | 可选 LLM 层不可用（`E_LLM_UNAVAILABLE`；v3.2.0 未接 LLM，`llm_advisory` 恒为 `null`） |
+| 130 | 被用户中断（`E_INTERRUPTED`，已完成条目已落库，重跑复用缓存） |
+
+失败时 stdout 仍是一个完整的 error envelope（`ok:false`、`data:null`、`error.code` / `error.message` / `error.details` / `error.retryable`），完整 26 个错误码见 `capabilities` 输出或 [`docs/design/AI_CLI.md`](docs/design/AI_CLI.md)；接入步骤见 [`docs/guide/ONBOARDING.md`](docs/guide/ONBOARDING.md)。
+
+---
+
 ## CLI 无头模式
 
 ```text
@@ -241,11 +323,12 @@ SonicCheck.exe --scan D:\Music --out report.html
 
 ```
 SonicCheck/
-├── main.py              # 入口（GUI + CLI 无头模式）
+├── main.py              # 入口（GUI + 旧 CLI 无头模式 --scan / --sentinel）
 ├── main_window.py       # 主窗口（布局、信号接线、状态记忆、转发）
 ├── app_controllers.py   # 业务控制器（扫描链 / 文件操作链）
+├── cli/                 # AI CLI（v3.2.0）：envelope 协议、18 命令、通道隔离（Qt-free，python -m cli）
 ├── widgets/             # 左栏 / 结果表格(Model/View) / 进度 / 汇总 / 日志 / 对话框
-├── core/                # 分析引擎、扫描、去重、声纹、歌单、解锁、报告…
+├── core/                # 分析引擎、扫描、去重、声纹、歌单、解锁、报告、写操作服务层（write_ops / plan_store / wlock / settings_reader）
 ├── models/              # ResultItem 数据模型
 ├── threads/             # ScanWorker / ScanManager（QThreadPool 调度）
 ├── resources/           # style.qss / icon / ffmpeg（打包前放入）
@@ -274,6 +357,7 @@ SonicCheck/
 - [x] M15（v2.6.0 回执版）：统一决策账本 `decision_log`（schema 6）；回执中心「整理记录…」；批次级 + 条目级撤销；回执导出 Markdown / CSV / HTML
 - [x] M16（v3.0.0 工作台版）：非模态工作台（多盘健康卡 / 跨库查歌 / 跨库查重 / 整理记录 + 快捷入口）；便携凭据保险箱（scrypt + AES-256-GCM）；AI Provider 能力化与发送预览；跨库查询/查重限额与进度
 - [x] M17（v3.1.0 Modern Dark 改版）：Modern Dark 主题与 `widgets/ui_kit/` 组件集；单壳五项左导航 + 只读 Inspector（详情/对比/结果/处置预填）；动作注册表 21 项 / Ctrl+K 命令面板 / 快捷键帮助；结果表徽章与统计卡、加载/空/错误三态；双击结果行调用系统默认播放器（只读）；判定口径与状态库 schema 不变
+- [x] M18（v3.2.0 AI 接入 CLI）：`SonicCheckCLI` 18 命令（只读 12 + 受控写 6），JSON envelope / 26 错误码 / 14 档退出码 / `--redact-paths`；`plan → show-plan → apply --confirm → undo` 写操作闭环（写锁 + `.bak` + journal 可撤销）；四个 Qt-free 服务层模块，GUI 五处写入口共用同一服务层与写锁；含便携模式入口补回与主题对比度达标
 
 ---
 
