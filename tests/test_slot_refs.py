@@ -30,7 +30,9 @@ LOCAL_FILES = {
                            '_ProgressRelay',
                            '_EnumWorker', '_EnumSignals',
                            '_ManifestWorker', '_ManifestSignals',
-                           '_VerifyWorker', '_VerifySignals'},
+                           '_VerifyWorker', '_VerifySignals',
+                           # v3.2.0 Step 5：GUI 写入口的曲库写锁包装
+                           '_GuiWriteLock'},
     'widgets/result_table.py': {'ResultTable'},
     'widgets/left_panel.py': {'LeftPanel'},
     'widgets/log_panel.py': {'LogPanel'},

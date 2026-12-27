@@ -108,6 +108,8 @@ from core.tag_renamer import (FMT_ARTIST_TITLE, FMT_TITLE_ARTIST,
                               build_tag_rename_plan)
 from core.user_paths import (normalize_root, portable_config_dir,
                              portable_root)
+from core import write_ops
+from core.wlock import LockBusy, LockUnavailable, library_write_lock
 from models.result_item import (STATUS_ANALYZING, STATUS_DONE, STATUS_DRM,
                                 STATUS_ERROR, ResultItem)
 from threads.scan_manager import ScanManager
@@ -127,6 +129,74 @@ from widgets.unlock_dialog import UnlockDialog
 
 # 日志里的操作名 → journal 动作（改名两条流程共用 _run_rename_plan）
 _JOURNAL_BY_NAME = {"重命名": ACTION_RENAME, "标签改名": ACTION_TAG_RENAME}
+
+
+class _GuiWriteLock:
+    """GUI 写入口的曲库写锁包装（v3.2.0 Step 5 / BL-003）。
+
+    与 CLI ``apply`` / ``undo`` 共用 ``core.wlock.library_write_lock``，
+    同一曲库同一时刻只允许一个写者：
+
+    - 拿不到锁（别的写者占用）→ 日志 + 弹窗提示，``__enter__`` 返回 False，
+      调用方**零写入**退出；
+    - 锁机制不可用（非 Windows / 锁目录建不了）→ 同样拒绝，**绝不静默降级
+      成无锁写**；
+    - 曲库根为空 → 拒绝（没有可锁的根）。
+
+    用法::
+
+        with self._write_lock(root, "重命名") as locked:
+            if not locked:
+                return
+            ...  # 写文件 + 记账
+
+    注意：同进程内第二个句柄也会 ``EACCES``，**不要嵌套取锁**（确认对话框
+    一律放在锁外，避免用户思考期间挡住别的写者）。
+    """
+
+    def __init__(self, owner, root, action: str):
+        self._owner = owner
+        self._root = str(root or "")
+        self._action = str(action or "写操作")
+        self._cm = None
+
+    def __enter__(self) -> bool:
+        if not self._root:
+            self._refuse("曲库文件夹为空，无法加写锁，已取消本次操作")
+            return False
+        try:
+            cm = library_write_lock(self._root,
+                                    command=f"GUI {self._action}")
+            cm.__enter__()
+        except LockBusy as exc:
+            holder = dict(getattr(exc, "holder", {}) or {})
+            who = ""
+            if holder.get("command"):
+                who = f"（{holder.get('command')}，pid={holder.get('pid')}）"
+            self._refuse(f"曲库正在被另一个写操作占用{who}，"
+                         f"本次{self._action}已取消，未改动任何文件")
+            return False
+        except LockUnavailable as exc:
+            self._refuse(f"曲库写锁不可用（{exc}），"
+                         f"本次{self._action}已取消，未改动任何文件")
+            return False
+        except Exception as exc:  # noqa: BLE001 —— 锁层异常一律拒绝，不降级
+            self._refuse(f"曲库写锁异常（{exc}），"
+                         f"本次{self._action}已取消，未改动任何文件")
+            return False
+        self._cm = cm
+        return True
+
+    def __exit__(self, exc_type, exc, tb) -> bool:
+        cm, self._cm = self._cm, None
+        if cm is not None:
+            cm.__exit__(exc_type, exc, tb)
+        return False
+
+    def _refuse(self, message: str) -> None:
+        mw = self._owner.mw
+        mw.log_panel.log_error(message)
+        QMessageBox.warning(mw, f"{self._action}未执行", message)
 
 
 class _FpSignals(QObject):
@@ -864,6 +934,15 @@ class FileOpsController(QObject):
             db.end_batch(batch_id, summary)
         except sqlite3.Error:
             pass
+
+    # ---------------- 曲库写锁（v3.2.0 Step 5 / BL-003） ----------------
+    def _write_root(self) -> str:
+        """写锁与计划 root 的口径：当前曲库文件夹（与状态库同根）。"""
+        return str(self.mw._current_folder or "")
+
+    def _write_lock(self, root: str, action: str) -> _GuiWriteLock:
+        """GUI 写入口统一加锁（详见 ``_GuiWriteLock``）。"""
+        return _GuiWriteLock(self, root, action)
 
     # ---------------- 操作范围选择（M4.6） ----------------
     def _pick_scope(self, title: str, allow_fake_filter: bool = False,
@@ -2482,14 +2561,69 @@ class FileOpsController(QObject):
         """执行改名计划：安全模式重定向到安全输出目录复制，逐条日志
         并同步表格（一键重命名与标签改名两条流程共用）。
 
+        v3.2.0 Step 5：执行与记账改调 ``core.write_ops.apply_plan``（与 CLI
+        同一服务层）并加曲库写锁；计划构建、确认对话框、逐条日志与表格同步
+        仍在 GUI 侧，行为保持不变。无状态库时保留旧降级路径（不记账直接执行）。
+
         v2.0.1 修复：V20-2 搬移控制器时此方法漏搬（窗口删除、控制器
         未定义），确认改名对话框后 AttributeError 闪退。逻辑自
         v1.4.0 main_window 逐字迁回，self→mw。"""
         mw = self.mw
         journal_action = _JOURNAL_BY_NAME.get(action_name, ACTION_RENAME)
-        db = mw._open_library()
-        batch_id = self._begin(db, journal_action)
-        if mw.safe_mode_on:
+        safe = bool(mw.safe_mode_on)
+        root = self._write_root()
+        with self._write_lock(root, action_name) as locked:
+            if not locked:
+                return
+            db = mw._open_library()
+            if db is None:
+                self._run_rename_plan_untracked(plan, action_name, safe)
+                return
+            try:
+                res = write_ops.apply_plan(
+                    db,
+                    {"kind": "rename", "root": root,
+                     "items": write_ops.ops_to_items(plan)},
+                    safe_mode=safe,
+                    safe_root=str(mw._safe_root()) if safe else "",
+                    journal_action=journal_action,
+                    begin_note="",
+                    end_summary=lambda ok, fail: (
+                        f"{action_name}：成功 {ok} 个，失败 {fail} 个"),
+                    with_results=True)
+            except write_ops.WriteOpError as exc:
+                mw.log_panel.log_error(f"{action_name}未执行: {exc}")
+                QMessageBox.warning(mw, f"{action_name}未执行", str(exc))
+                return
+            rows = list(res.get("results") or [])
+            if safe:
+                mw.log_panel.log(
+                    f"安全模式：原件未动，改名件复制到 {mw._safe_root()}")
+            ok_cnt = 0
+            for row in rows:
+                old_name = Path(row["src"]).name
+                if row["ok"]:
+                    ok_cnt += 1
+                    mw.log_panel.log(
+                        f"{old_name} → {Path(row['dst']).name}")
+                    if row["kind"] == KIND_AUDIO:
+                        self._on_audio_renamed(row["src"], row["dst"])
+                else:
+                    mw.log_panel.log_error(
+                        f"{action_name}失败: {old_name} ← {row['error']}")
+            mw.log_panel.log(
+                f"{action_name}完成: 成功 {ok_cnt} 个，"
+                f"失败 {len(rows) - ok_cnt} 个")
+
+    def _run_rename_plan_untracked(self, plan: list, action_name: str,
+                                   safe: bool) -> None:
+        """无状态库时的旧降级路径：不记账直接执行（v3.2.0 Step 5 保留）。
+
+        状态库不可用时 GUI 退化为「无记忆模式」（v2.0 行为），不能因为
+        记账失败挡住改名；此时仍持曲库写锁，只是没有 journal。
+        """
+        mw = self.mw
+        if safe:
             for op in plan:  # 产出重定向：复制到安全输出目录，原文件不动
                 op.new_path = mw._safe_map(op.new_path)
             results = execute_copy_plan(plan)
@@ -2509,13 +2643,6 @@ class FileOpsController(QObject):
             else:
                 mw.log_panel.log_error(
                     f"{action_name}失败: {old_name} ← {err}")
-        # 安全模式产出的是副本：如实记账但不可自动撤销
-        self._record(db, batch_id,
-                     ACTION_COPY if mw.safe_mode_on else journal_action,
-                     results)
-        self._end(db, batch_id,
-                  f"{action_name}：成功 {ok_cnt} 个，"
-                  f"失败 {len(results) - ok_cnt} 个")
         mw.log_panel.log(
             f"{action_name}完成: 成功 {ok_cnt} 个，"
             f"失败 {len(results) - ok_cnt} 个")
@@ -2642,30 +2769,36 @@ class FileOpsController(QObject):
             mw.log_panel.log("写回标签已取消，未修改任何文件")
             return
 
-        db = mw._open_library()
-        batch_id = self._begin(db, ACTION_TAG_WRITE)
-        root = mw._current_folder or str(Path(plan[0].filepath).parent)
-        backup_root = default_backup_root(root, batch_id or 0)
-        results = execute_write_plan(plan, backup_root)
-        ok_cnt = 0
-        for op, ok, err in results:
-            name = Path(op.filepath).name
-            if ok:
-                ok_cnt += 1
-                labels = "、".join(FIELD_LABELS.get(k, k) for k in op.changed)
-                mw.log_panel.log(
-                    f"标签已写回: {name}（{labels}；备份: {op.backup_path}）")
-                refresh_track_cache(db, op.filepath)
-                self._sync_result_meta(op.filepath, op.new)
-            else:
-                mw.log_panel.log_error(f"标签写回失败: {name} ← {err}")
-        record_tag_writes(db, batch_id, results)
-        self._end(db, batch_id,
-                  f"写回标签：成功 {ok_cnt} 个，"
-                  f"失败 {len(results) - ok_cnt} 个")
-        mw.log_panel.log(
-            f"写回标签完成: 成功 {ok_cnt} 个，"
-            f"失败 {len(results) - ok_cnt} 个；可用「撤销上一批」恢复")
+        # v3.2.0 Step 5：写回标签没有服务层入口（编排仍是 core.tag_writer 原语），
+        # 本步只加曲库写锁——锁失败零写入，其余行为不变。
+        with self._write_lock(self._write_root(), "写回标签") as locked:
+            if not locked:
+                return
+            db = mw._open_library()
+            batch_id = self._begin(db, ACTION_TAG_WRITE)
+            root = mw._current_folder or str(Path(plan[0].filepath).parent)
+            backup_root = default_backup_root(root, batch_id or 0)
+            results = execute_write_plan(plan, backup_root)
+            ok_cnt = 0
+            for op, ok, err in results:
+                name = Path(op.filepath).name
+                if ok:
+                    ok_cnt += 1
+                    labels = "、".join(FIELD_LABELS.get(k, k)
+                                      for k in op.changed)
+                    mw.log_panel.log(
+                        f"标签已写回: {name}（{labels}；备份: {op.backup_path}）")
+                    refresh_track_cache(db, op.filepath)
+                    self._sync_result_meta(op.filepath, op.new)
+                else:
+                    mw.log_panel.log_error(f"标签写回失败: {name} ← {err}")
+            record_tag_writes(db, batch_id, results)
+            self._end(db, batch_id,
+                      f"写回标签：成功 {ok_cnt} 个，"
+                      f"失败 {len(results) - ok_cnt} 个")
+            mw.log_panel.log(
+                f"写回标签完成: 成功 {ok_cnt} 个，"
+                f"失败 {len(results) - ok_cnt} 个；可用「撤销上一批」恢复")
 
     def _organize_move(self) -> None:
         """按模板归整目录：模板输入 → 预览 → 确认执行（可撤销）"""
@@ -2712,30 +2845,56 @@ class FileOpsController(QObject):
             mw.log_panel.log("目录归整已取消，未移动任何文件")
             return
 
-        db = mw._open_library()
-        batch_id = self._begin(db, ACTION_ORGANIZE)
-        results = execute_organize_plan(plan)
-        ok_cnt = 0
-        for op, ok, err in results:
-            old_name = Path(op.old_path).name
-            if ok:
-                ok_cnt += 1
-                try:
-                    shown = str(Path(op.new_path).relative_to(mw._current_folder))
-                except ValueError:
-                    shown = op.new_path
-                mw.log_panel.log(f"{old_name} → {shown}")
-                if op.kind == KIND_AUDIO:
-                    self._on_audio_renamed(op.old_path, op.new_path)
+        # v3.2.0 Step 5：执行与记账改调 core.write_ops.apply_plan（与 CLI 同一
+        # 服务层）并加曲库写锁；模板校验、预览对话框、日志与表格同步留在 GUI 侧。
+        root = self._write_root()
+        with self._write_lock(root, "目录归整") as locked:
+            if not locked:
+                return
+            db = mw._open_library()
+            if db is None:
+                # 无状态库：旧降级路径（不记账直接移动）
+                results = execute_organize_plan(plan)
+                rows = [{"src": str(op.old_path), "dst": str(op.new_path),
+                         "kind": str(getattr(op, "kind", "") or ""),
+                         "ok": bool(ok), "error": str(err or "")}
+                        for op, ok, err in results]
             else:
-                mw.log_panel.log_error(f"目录归整失败: {old_name} ← {err}")
-        self._record(db, batch_id, ACTION_ORGANIZE, results)
-        self._end(db, batch_id,
-                  f"目录归整：成功 {ok_cnt} 个，"
-                  f"失败 {len(results) - ok_cnt} 个")
-        mw.log_panel.log(
-            f"目录归整完成: 成功 {ok_cnt} 个，"
-            f"失败 {len(results) - ok_cnt} 个；可用「撤销上一批」还原")
+                try:
+                    res = write_ops.apply_plan(
+                        db,
+                        {"kind": "organize", "root": root,
+                         "items": write_ops.ops_to_items(plan)},
+                        safe_mode=False,
+                        journal_action=ACTION_ORGANIZE,
+                        begin_note="",
+                        end_summary=lambda ok, fail: (
+                            f"目录归整：成功 {ok} 个，失败 {fail} 个"),
+                        with_results=True)
+                except write_ops.WriteOpError as exc:
+                    mw.log_panel.log_error(f"目录归整未执行: {exc}")
+                    QMessageBox.warning(mw, "目录归整未执行", str(exc))
+                    return
+                rows = list(res.get("results") or [])
+            ok_cnt = 0
+            for row in rows:
+                old_name = Path(row["src"]).name
+                if row["ok"]:
+                    ok_cnt += 1
+                    try:
+                        shown = str(Path(row["dst"]).relative_to(
+                            mw._current_folder))
+                    except ValueError:
+                        shown = row["dst"]
+                    mw.log_panel.log(f"{old_name} → {shown}")
+                    if row["kind"] == KIND_AUDIO:
+                        self._on_audio_renamed(row["src"], row["dst"])
+                else:
+                    mw.log_panel.log_error(
+                        f"目录归整失败: {old_name} ← {row['error']}")
+            mw.log_panel.log(
+                f"目录归整完成: 成功 {ok_cnt} 个，"
+                f"失败 {len(rows) - ok_cnt} 个；可用「撤销上一批」还原")
 
     def _organize_m3u8(self) -> None:
         """导出结果歌单为 m3u8（不覆盖已有文件）"""
@@ -3249,17 +3408,24 @@ class FileOpsController(QObject):
             mw.log_panel.log("撤销已取消，未移动任何文件")
             return
 
-        try:
-            undo_batch_id = db.begin_batch("undo")
-            ok_cnt, fail_cnt, _ = execute_undo(db, batch["id"], undo_batch_id)
-            db.end_batch(
-                undo_batch_id,
-                f"撤销批次 #{batch['id']}：成功 {ok_cnt} 个，失败 {fail_cnt} 个")
-        except sqlite3.Error as exc:
-            mw.log_panel.log_error(f"撤销过程中记账失败: {exc}")
-            return
+        # v3.2.0 Step 5：与 CLI undo 共用曲库写锁。预览与确认放在锁外（不占着
+        # 锁等用户），写阶段加锁，锁失败零写入；execute_undo 逐条校验，绝不覆盖。
+        with self._write_lock(self._write_root(), "撤销上一批") as locked:
+            if not locked:
+                return
+            try:
+                undo_batch_id = db.begin_batch("undo")
+                ok_cnt, fail_cnt, _ = execute_undo(db, batch["id"],
+                                                   undo_batch_id)
+                db.end_batch(
+                    undo_batch_id,
+                    f"撤销批次 #{batch['id']}：成功 {ok_cnt} 个，"
+                    f"失败 {fail_cnt} 个")
+            except sqlite3.Error as exc:
+                mw.log_panel.log_error(f"撤销过程中记账失败: {exc}")
+                return
 
-        self._finish_undo_side_effects(db, batch, undo_batch_id)
+            self._finish_undo_side_effects(db, batch, undo_batch_id)
         mw.log_panel.log(
             f"已撤销批次 #{batch['id']}（{kind}）：成功 {ok_cnt} 个，"
             f"失败 {fail_cnt} 个；表格可能已过期，建议重新扫描")
@@ -3321,19 +3487,24 @@ class FileOpsController(QObject):
 
     def _apply_receipt_undo(self, parent, db, batch_id: int,
                             entry_ids, refresh_cb, refresh_marks_cb) -> None:
-        """撤销回执批次条目（对话框与工作台共享；所有写操作走 receipt_ops）。"""
+        """撤销回执批次条目（对话框与工作台共享）。
+
+        v3.2.0 Step 5：预览与执行改调 ``core.write_ops.preview_undo`` /
+        ``undo_batch``（与 CLI ``undo`` 同一服务层），执行阶段加曲库写锁；
+        确认弹窗、撤销副作用与日志文案留在 GUI 侧。
+        """
         mw = self.mw
         selected = list(entry_ids or [])
         try:
-            jplan, dplan, skipped = (
-                receipt_ops.build_receipt_undo_plan(
-                    db, batch_id, selected or None))
+            preview = write_ops.preview_undo(db, batch_id, selected or None)
         except Exception as exc:
             mw.log_panel.log_error(f"生成撤销计划失败: {exc}")
             QMessageBox.warning(parent, "撤销失败",
                                 f"生成撤销计划失败：{exc}")
             return
-        if not jplan and not dplan:
+        will_undo = list(preview.get("will_undo") or [])
+        skipped = list(preview.get("skipped") or [])
+        if not will_undo:
             reasons = []
             for s in skipped:
                 r = str(s.get("reason") or "").strip()
@@ -3346,12 +3517,15 @@ class FileOpsController(QObject):
             QMessageBox.information(parent, "无可撤销条目", text)
             refresh_cb()
             return
-        total = len(jplan) + len(dplan)
+        n_files = sum(1 for x in will_undo
+                      if str(x.get("source")) == "journal")
+        n_decisions = len(will_undo) - n_files
+        total = len(will_undo)
         scope = (f"所选 {total} 项" if selected
                  else f"整批 {total} 项")
         lines = [
             f"将撤销批次 #{batch_id} 的{scope}"
-            f"（文件 {len(jplan)} 条、决定 {len(dplan)} 条）。",
+            f"（文件 {n_files} 条、决定 {n_decisions} 条）。",
             "文件条目会把文件移回原位置；决定条目按当前状态校验后回退；",
             "原位置被占用、文件已变动或状态已改变等条目会自动跳过——"
             "绝不覆盖。",
@@ -3374,31 +3548,38 @@ class FileOpsController(QObject):
             return
         original = db.get_batch(batch_id) or {
             "id": batch_id, "kind": ""}
-        try:
-            ok, fail, skipped2, undo_batch_id = (
-                receipt_ops.execute_receipt_undo(
-                    db, batch_id, selected or None))
-        except Exception as exc:
-            mw.log_panel.log_error(f"撤销失败: {exc}")
-            QMessageBox.warning(parent, "撤销失败", f"撤销失败：{exc}")
-            refresh_cb()
-            return
-        selected_journal_ids = None
-        if selected:
-            selected_journal_ids = [
-                int(eid) for src, eid in selected
-                if str(src) == "journal"]
-        if undo_batch_id:
-            self._finish_undo_side_effects(
-                db, original, undo_batch_id, selected_journal_ids)
-        refresh_marks_cb()
-        for s in skipped2:
-            target = s.get("target") or f"条目 #{s.get('entry_id')}"
+        # 确认弹窗在锁外；写阶段加锁，锁失败零写入。
+        with self._write_lock(self._write_root(), "回执撤销") as locked:
+            if not locked:
+                refresh_cb()
+                return
+            try:
+                res = write_ops.undo_batch(db, batch_id, selected or None)
+            except Exception as exc:
+                mw.log_panel.log_error(f"撤销失败: {exc}")
+                QMessageBox.warning(parent, "撤销失败", f"撤销失败：{exc}")
+                refresh_cb()
+                return
+            ok = int(res.get("ok") or 0)
+            fail = int(res.get("failed") or 0)
+            skipped2 = list(res.get("skipped") or [])
+            undo_batch_id = int(res.get("undo_batch_id") or 0)
+            selected_journal_ids = None
+            if selected:
+                selected_journal_ids = [
+                    int(eid) for src, eid in selected
+                    if str(src) == "journal"]
+            if undo_batch_id:
+                self._finish_undo_side_effects(
+                    db, original, undo_batch_id, selected_journal_ids)
+            refresh_marks_cb()
+            for s in skipped2:
+                target = s.get("target") or f"条目 #{s.get('entry_id')}"
+                mw.log_panel.log(
+                    f"撤销跳过: {target} ← {s.get('reason', '')}")
             mw.log_panel.log(
-                f"撤销跳过: {target} ← {s.get('reason', '')}")
-        mw.log_panel.log(
-            f"回执撤销完成（批次 #{batch_id}）：成功 {ok}、"
-            f"失败 {fail}、跳过 {len(skipped2)}")
+                f"回执撤销完成（批次 #{batch_id}）：成功 {ok}、"
+                f"失败 {fail}、跳过 {len(skipped2)}")
         refresh_cb()
 
     def on_receipts(self) -> None:

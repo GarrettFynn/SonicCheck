@@ -21,6 +21,12 @@ receipts / library_db），不新增任何文件动作语义：
   organize 直接拒绝（``safe_mode_blocks_organize``）；undo 执行拒绝
   （``safe_mode_blocks_undo``，需显式 ``--safe-mode off`` 放行）；
 - 不做 GUI 的 QMessageBox / 日志面板 / 表格同步 / 内存 ``_results`` 更新。
+
+Step 5（GUI 切服务层）复用口径：GUI 的写入口自己构建计划（对话框要展示
+``RenameOp``）并负责加锁、日志与表格同步，**执行与记账**改调 ``apply_plan`` /
+``undo_batch``；为此 ``apply_plan`` 追加了四个**可选**参数
+（``journal_action`` / ``begin_note`` / ``end_summary`` / ``with_results``）与
+``ops_to_items()``，默认值与 CLI 行为完全一致。
 """
 
 import os
@@ -162,6 +168,15 @@ def _skip_to_dict(skip) -> dict:
                 "why": str(skip.get("why") or skip.get("reason") or "")}
     return {"path": str(getattr(skip, "path", "") or ""),
             "why": str(getattr(skip, "why", "") or "")}
+
+
+def ops_to_items(ops) -> list:
+    """``RenameOp`` 列表 → 计划 items（与 ``_draft`` 同一口径，Step 5 GUI 复用）。
+
+    GUI 侧已经构建好计划（预览对话框要展示 ``RenameOp``）时，用它把计划转成
+    ``apply_plan`` 能吃的 items，避免 GUI 与服务层各写一份转换逻辑。
+    """
+    return [_op_to_item(op) for op in ops or []]
 
 
 def _draft(kind, params, ops, skipped, *, scanned=0, settings=None,
@@ -395,10 +410,25 @@ def _journal_action(plan) -> str:
     return JOURNAL_BY_POLICY.get(policy, ACTION_RENAME)
 
 
-def apply_plan(db, plan, *, safe_mode=False, safe_root="") -> dict:
+def apply_plan(db, plan, *, safe_mode=False, safe_root="",
+               journal_action="", begin_note=None, end_summary=None,
+               with_results=False) -> dict:
     """执行计划并记账（**调用方保证已持锁、已过指纹校验**）。
 
     单条失败不中断；返回 ``ApplyResult``（含 ``batch_id`` / ``failed_items``）。
+
+    Step 5 追加（GUI 写入口复用，**全部可选、默认行为与 CLI 完全一致**）：
+
+    - ``journal_action``：显式指定 journal 动作（GUI 的「重命名 / 标签改名 /
+      AI 命名建议」映射），留空仍按 ``params.policy`` 推导；安全模式一律
+      ``copy``，不受此参数影响；
+    - ``begin_note``：批次开头的 summary；``None`` 保持 ``"CLI <kind>"``，
+      ``""`` 表示不写（GUI 现行口径）；
+    - ``end_summary``：批次收尾文案；``None`` 保持 ``"CLI <kind>：成功 N，失败 M"``，
+      可传字符串或 ``callable(ok, fail) -> str``；
+    - ``with_results=True``：额外返回逐条结果 ``results[]``
+      （``{src, dst, kind, ok, error}``，顺序与 items 一致，``dst`` 为实际落点），
+      GUI 用它打逐条日志与同步表格。
     """
     plan = plan or {}
     kind = str(plan.get("kind") or "")
@@ -416,7 +446,7 @@ def apply_plan(db, plan, *, safe_mode=False, safe_root="") -> dict:
             "安全模式已开启：目录归整会移动曲库原文件，已拒绝执行",
             {"reason": REASON_SAFE_ORGANIZE, "plan_id": plan.get("plan_id")})
 
-    journal_action = _journal_action(plan)
+    journal_action = str(journal_action or "") or _journal_action(plan)
     ops = [RenameOp(str(it.get("src") or ""), str(it.get("dst") or ""),
                     str(it.get("kind") or ""), str(it.get("reason") or ""))
            for it in items]
@@ -427,8 +457,9 @@ def apply_plan(db, plan, *, safe_mode=False, safe_root="") -> dict:
         journal_action = ACTION_COPY
 
     notes = []
+    begin_note = f"CLI {kind}" if begin_note is None else str(begin_note)
     try:
-        batch_id = db.begin_batch(journal_action, f"CLI {kind}")
+        batch_id = db.begin_batch(journal_action, begin_note)
     except sqlite3.Error as exc:
         raise WriteOpError("E_INTERNAL", f"状态库开启批次失败：{exc}",
                            {"plan_id": plan.get("plan_id")}) from exc
@@ -453,7 +484,13 @@ def apply_plan(db, plan, *, safe_mode=False, safe_root="") -> dict:
         fail = len(results) - ok
         notes.append(journal_error)
     try:
-        db.end_batch(batch_id, f"CLI {kind}：成功 {ok}，失败 {fail}")
+        if callable(end_summary):
+            summary = str(end_summary(ok, fail))
+        elif end_summary is None:
+            summary = f"CLI {kind}：成功 {ok}，失败 {fail}"
+        else:
+            summary = str(end_summary)
+        db.end_batch(batch_id, summary)
     except sqlite3.Error as exc:
         notes.append(f"批次收尾失败：{exc}")
 
@@ -487,6 +524,12 @@ def apply_plan(db, plan, *, safe_mode=False, safe_root="") -> dict:
     }
     if journal_error:
         result["journal_error"] = journal_error
+    if with_results:
+        result["results"] = [
+            {"src": str(op.old_path), "dst": str(op.new_path),
+             "kind": str(getattr(op, "kind", "") or ""),
+             "ok": bool(flag), "error": str(err or "")}
+            for op, flag, err in results]
     return result
 
 
@@ -857,7 +900,7 @@ __all__ = [
     "CONFLICT_SRC_MISSING", "CONFLICT_SRC_CHANGED", "CONFLICT_DST_EXISTS",
     "CONFLICT_PARENT_CONFLICT", "MAX_DETAIL_ITEMS",
     "WriteOpError",
-    "plan_rename", "plan_organize", "create_plan",
+    "plan_rename", "plan_organize", "create_plan", "ops_to_items",
     "fingerprint_ops", "verify_plan", "safe_output_root", "safe_map",
     "apply_plan", "run_apply",
     "preview_undo", "undo_batch", "run_undo", "readonly_db",

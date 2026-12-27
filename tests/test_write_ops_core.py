@@ -10,7 +10,8 @@ E. fingerprint_ops / verify_plan（无冲突、四类冲突、容差、安全模
 F. apply_plan 记账口径（rename / copy / organize、单条失败不中断、计划不被改写）；
 G. run_apply 零写入门禁（confirm / digest / 设置 / 冲突 / 锁 / 状态机）；
 H. undo（预览只读、执行、批次不存在、安全模式、条目级、WAL 只读路径、锁）；
-I. safe_output_root / safe_map 口径。
+I. safe_output_root / safe_map 口径；
+J. Step 5 GUI 复用扩展（apply_plan 可选参数默认与 CLI 一致、ops_to_items）。
 运行: python tests/test_write_ops_core.py
 """
 
@@ -773,6 +774,105 @@ def section_i() -> None:
           == str(Path("D:/out") / "a.flac"))
 
 
+class _SpyDB:
+    """记录 begin_batch / end_batch 入参的薄代理（其余属性透传给真库）。"""
+
+    def __init__(self, inner):
+        self._inner = inner
+        self.begin_args = None
+        self.end_args = None
+
+    def begin_batch(self, kind, summary="", backup=True):
+        self.begin_args = (kind, summary)
+        return self._inner.begin_batch(kind, summary, backup)
+
+    def end_batch(self, batch_id, summary=""):
+        self.end_args = (int(batch_id), summary)
+        return self._inner.end_batch(batch_id, summary)
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+
+def section_j() -> None:
+    print("\n[J] Step 5 GUI 复用扩展（可选参数，默认与 CLI 一致）")
+    lib = _lib("lib_j")
+    draft = wo.plan_rename(lib, _items(lib), "quality", settings=_settings())
+    rec = ps.build_record(root=str(lib), kind="rename",
+                          params=draft["params"], items=draft["items"],
+                          safe_mode=False, marks_config=draft["marks_config"])
+    db = LibraryDB(str(lib)).open()
+    try:
+        res = wo.apply_plan(db, rec, safe_mode=False)
+        batch = db.get_batch(res["batch_id"]) or {}
+        check("J1 默认参数不返回 results（CLI 口径不变）",
+              "results" not in res and res["journal_action"] == "rename"
+              and res["applied"] == 3 and res["failed"] == 0,
+              str(sorted(res)))
+        check("J2 默认批次文案保持 CLI 口径",
+              str(batch.get("summary") or "") == "CLI rename：成功 3，失败 0",
+              str(batch.get("summary")))
+    finally:
+        db.close()
+
+    lib2 = _lib("lib_j2")
+    ops, _skip = build_rename_plan(_items(lib2))
+    items = wo.ops_to_items(ops)
+    check("J3 ops_to_items 与草稿 items 同口径",
+          [(i["src"], i["dst"], i["kind"]) for i in items]
+          == [(str(o.old_path), str(o.new_path), o.kind) for o in ops]
+          and all({"src", "dst", "kind", "reason", "src_size", "src_mtime"}
+                  <= set(i) for i in items),
+          str(len(items)))
+    real2 = LibraryDB(str(lib2)).open()
+    spy = _SpyDB(real2)
+    try:
+        res2 = wo.apply_plan(
+            spy, {"kind": "rename", "root": str(lib2), "items": items},
+            safe_mode=False, journal_action="tag_rename", begin_note="",
+            end_summary=lambda ok, fail: f"标签改名：成功 {ok} 个，失败 {fail} 个",
+            with_results=True)
+        check("J4 journal_action 显式覆盖 + begin_note 空",
+              res2["journal_action"] == "tag_rename"
+              and spy.begin_args == ("tag_rename", "")
+              and spy.end_args[1] == "标签改名：成功 3 个，失败 0 个",
+              f"begin={spy.begin_args} end={spy.end_args}")
+        rows = res2.get("results") or []
+        check("J5 with_results 逐条结果",
+              len(rows) == 3
+              and all(set(r) == {"src", "dst", "kind", "ok", "error"}
+                      for r in rows)
+              and all(r["ok"] and not r["error"] for r in rows),
+              str(rows[:1]))
+        on_disk = sorted(p.name for p in lib2.rglob("*")
+                         if p.is_file() and ".soniccheck" not in p.parts)
+        check("J6 results.dst 为实际落点",
+              sorted(Path(r["dst"]).name for r in rows) == on_disk,
+              f"{[Path(r['dst']).name for r in rows]} vs {on_disk}")
+    finally:
+        real2.close()
+
+    lib3 = _lib("lib_j3")
+    before3 = _biz(lib3)
+    ops3, _skip3 = build_rename_plan(_items(lib3))
+    db3 = LibraryDB(str(lib3)).open()
+    try:
+        safe_root = wo.safe_output_root(lib3)
+        res3 = wo.apply_plan(db3, {"kind": "rename", "root": str(lib3),
+                                   "items": wo.ops_to_items(ops3)},
+                             safe_mode=True, safe_root=safe_root,
+                             journal_action="tag_rename", with_results=True)
+        check("J7 安全模式仍强制 copy（忽略 journal_action）",
+              res3["journal_action"] == "copy"
+              and res3["reversible"] is False
+              and all(str(safe_root) in r["dst"] for r in res3["results"]),
+              str(res3["journal_action"]))
+        check("J8 安全模式源文件零改动",
+              _biz(lib3) == before3, str(_biz(lib3)))
+    finally:
+        db3.close()
+
+
 def main() -> int:
     global _TMP
     _TMP = tempfile.mkdtemp(prefix="sc_write_ops_")
@@ -787,6 +887,7 @@ def main() -> int:
         section_g()
         section_h()
         section_i()
+        section_j()
     finally:
         qm.set_config(mark_true="_真无损", mark_fake="_假无损",
                       position="suffix")
