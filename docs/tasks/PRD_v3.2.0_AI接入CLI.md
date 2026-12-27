@@ -1,6 +1,6 @@
 # SonicCheck v3.2.0 AI 接入 CLI 产品需求文档（PRD）
 
-> 状态：评审稿 v1.2（2026-12-27）｜建议版本：v3.2.0 独立里程碑
+> 状态：评审稿 v1.3（2026-12-27；按 Phase 3 实施结果回写 7 处偏差，见变更记录）｜建议版本：v3.2.0 独立里程碑
 > 上游计划书：
 >
 > [TASK_AI_CLI 接口.md](TASK_AI_CLI接口.md)
@@ -159,9 +159,9 @@
 | US-06 | 作为 AI 助手，我想只读查看重复组与证据，不移动任何文件                                             | P1  | `duplicates`                                                      | Phase 2 |
 | US-07 | 作为 AI 助手，我想查看历史批次回执，判断某批次能不能撤销                                            | P1  | `receipts`                                                        | Phase 2 |
 | US-08 | 作为 AI 助手，我想拿到带证据的规则建议（先处理哪些），建议不改变判定、不碰文件                                 | P1  | `advise`                                                          | Phase 2 |
-| US-09 | 作为 AI 助手，我想为改名 / 目录归整生成计划（`plan_id`、影响文件清单、前后值、风险），这一步不碰业务文件              | P1  | `plan rename` / `plan organize`、`plans`、`show-plan`、`cancel-plan` | Phase 3 |
-| US-10 | 作为 AI 助手，我想带 `--confirm` 执行计划，拿到 `batch_id`、变更数、回执位置与撤销命令                 | P1  | `apply --confirm`                                                 | Phase 3 |
-| US-11 | 作为 AI 助手（或委托人），我想对已执行批次执行撤销；冲突项被跳过并说明原因，不静默                               | P1  | `undo`                                                            | Phase 3 |
+| US-09 | 作为 AI 助手，我想为改名 / 目录归整生成计划（`plan_id`、影响文件清单、前后值、风险），这一步不碰业务文件              | P1  | `plan rename <dir>` / `plan organize <dir>`、`plans <dir>`、`show-plan <dir> <plan_id>`、`cancel-plan <dir> <plan_id>` | Phase 3 |
+| US-10 | 作为 AI 助手，我想带 `--confirm` 执行计划，拿到 `batch_id`、变更数、回执位置与撤销命令                 | P1  | `apply <dir> <plan_id> --confirm`（可选 `--expect-digest <sha256>`、`--safe-mode auto\|on\|off`） | Phase 3 |
+| US-11 | 作为 AI 助手（或委托人），我想先 `--dry-run` 预览、再对已执行批次执行撤销（`--confirm`，可 `--entry <source>:<id>` 条目级）；冲突项被跳过并说明原因，不静默                               | P1  | `undo <dir> <batch_id> --dry-run \| --confirm`                    | Phase 3 |
 | US-12 | 作为既有脚本用户，我要 `--scan` / `--verify` / `--sentinel` 等旧参数的行为与退出码不变            | P0  | 旧参数                                                               | 全程      |
 | US-13 | 作为委托人（横切），我要确认：只读命令不改任何文件、缺 `--confirm` 零写入、计划过期或文件变化时拒绝执行                | P0  | 全部                                                                | 全程      |
 
@@ -179,14 +179,15 @@ AI 助手（或用户）
    ▼
 [只读]  scan → query / report / duplicates / receipts / advise      ← 不改任何文件
    │
-   │  2) plan rename|organize ──► plan_id（不写业务文件）
+   │  2) plan rename|organize <dir> ──► plan_id（不写业务文件）
    │                                  │ 过期 / 取消 / 文件变化 → 拒绝（退出码 10 / 12）
    ▼                                  ▼
-3) apply <plan_id> --confirm ──► 校验全部通过 → 执行 + journal 批次
+3) apply <dir> <plan_id> --confirm ──► 校验全部通过 → 执行 + journal 批次
    │  缺 --confirm → 11（零写入）        → 返回 batch_id + 回执 + 撤销命令
    │  库被占用 → 14
    ▼
-4) undo <batch_id> ──► 恢复成功 / 冲突跳过并说明
+4) undo <dir> <batch_id> --confirm ──► 恢复成功 / 冲突跳过并说明
+   （先 undo <dir> <batch_id> --dry-run 只读预览，不加锁）
 ```
 
 ### F-1 只读闭环（AI 日常主路径）
@@ -210,12 +211,12 @@ AI 助手（或用户）
 
 | 步骤 | 动作                                                           | 系统行为                                                                                  | 用户（AI）可见结果                                               |
 | -- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| 1  | `plan rename\|organize <曲库> …`                               | 生成 `plan_id`、影响文件清单、每个文件前后值、风险项、`safe_mode` 状态、文件指纹（mtime + size，必要时 hash）；**不写业务文件** | 计划摘要 JSON + `plan_id`                                    |
-| 2  | （AI 或人审阅）`show-plan <plan_id>`；不同意 → `cancel-plan <plan_id>` | 只读展示 / 删除计划记录（不碰业务文件）                                                                 | 影响清单 / 取消结果                                              |
-| 3  | `apply <plan_id> --confirm`                                  | 校验四件事：计划存在未过期、`--confirm` 已传且匹配、所有目标文件指纹未变、无冲突锁。全部通过 → 执行 → 写 journal 批次              | 成功：`batch_id`、变更数、回执位置、撤销命令；失败：`error.code` + 退出码（详见 §6） |
-| 4  | `undo <batch_id>`（需要时）                                       | 复用 `core/receipts.py` 的撤销校验与执行                                                        | `ok` / `fail` / `skipped` 数量与原因                          |
+| 1  | `plan rename\|organize <曲库> …`（范围 `--verdict` / `--rel-path` / `--search`，`--ttl-minutes 5..10080` 默认 1440；不提供 `--select` / `--out`；`plan dedupe` / `plan tag-write` 未实现，`E_NOT_IMPLEMENTED` 退出码 2，BL-005 后置） | 生成 `plan_id`、影响文件清单、每个文件前后值、风险项、`safe_mode` 状态、文件指纹（mtime + size，必要时 hash）；**只写计划文件** `<曲库>/.soniccheck/ai/plans/<plan_id>.json`，不写业务文件、不写状态库 | 计划摘要 JSON + `plan_id`（空计划 `plan_id:null`、不落盘、exit 0）                                    |
+| 2  | （AI 或人审阅）`show-plan <dir> <plan_id>`；不同意 → `cancel-plan <dir> <plan_id>` | 只读展示全量（终态 / 过期计划照常 exit 0 + warning） / 取消：写 `state=cancelled` 并**保留计划文件**（不删除，`show-plan` 仍可查；不碰业务文件）                                                                 | 影响清单 / 取消结果                                              |
+| 3  | `apply <dir> <plan_id> --confirm`（可选 `--expect-digest <sha256>`、`--safe-mode auto\|on\|off`）                                  | 校验四件事：计划存在未过期未取消（否则 10）、`--confirm` 已传（缺 → `E_CONFIRM_REQUIRED` 11；`--expect-digest` 与计划摘要不符 → `E_CONFIRM_MISMATCH` 11）、所有目标文件指纹未变（冲突 → 12，计划置 `conflict`）、无冲突锁（`<dir>/.soniccheck/write.lock`，被占 → `E_LIB_LOCKED` 14）。全部通过 → 执行 → 写 journal 批次 + 整库 `.bak` → 计划置 `applied` | 成功：`batch_id`、变更数、回执位置、撤销命令；失败：`error.code` + 退出码（详见 §6） |
+| 4  | `undo <dir> <batch_id> --dry-run`（只读预览）→ `undo <dir> <batch_id> --confirm`（执行，可 `--entry <source>:<id>` 条目级；`--dry-run` 与 `--confirm` 同给以预览为准） | 预览只读不加锁；执行复用 `core/receipts.py` 的撤销校验与执行，持同一把写锁；安全模式开启时执行被拒（12，`--safe-mode off` 放行、`--dry-run` 不受限） | `ok` / `fail` / `skipped` 数量与原因；整批撤销跳过明细给四类原因                          |
 
-**硬规则**：任一前置校验不满足 → 返回 10 / 11 / 12 / 14 且**零写入**；不提供隐式执行，不接受「只传 plan\_id 不带 `--confirm`」。
+**硬规则**：任一前置校验不满足 → 返回 10 / 11 / 12 / 14 且**零写入**；不提供隐式执行，不接受「只传 plan_id 不带 `--confirm`」。
 
 ### F-3 计划生命周期
 
@@ -229,7 +230,7 @@ AI 助手（或用户）
 
 ### F-4 撤销流程
 
-`receipts <曲库>` 查到 `batch_id` → `undo <batch_id>` → 逐条校验当前状态：可撤销的执行、不可撤销 / 已冲突的跳过并给原因 → 返回统计。
+`receipts <dir>` 查到 `batch_id` → `undo <dir> <batch_id> --dry-run`（只读预览：`will_undo[]` + `skipped[]`）→ `undo <dir> <batch_id> --confirm` → 逐条校验当前状态：可撤销的执行、不可撤销 / 已冲突的跳过并给原因 → 返回统计。`--entry <source>:<id>`（source ∈ `journal` / `decision`）可条目级撤销。
 
 
 
@@ -256,10 +257,10 @@ AI 助手（或用户）
 | EX-03 | 全部分析失败                  | 所有文件分析失败                                       | `E_ALL_FAILED` + 失败数                                                                | 4                  | 跑 `doctor` 查 ffmpeg / 权限    |
 | EX-04 | 传输校验不一致                 | `verify` 发现差异                                  | 结构化差异列表                                                                             | 5                  | 重传或重新导出清单                   |
 | EX-05 | 计划不存在 / 已过期 / 已取消       | `apply` / `show-plan` / `undo` 引用了无效 `plan_id` | `E_PLAN_NOT_FOUND` / `E_PLAN_EXPIRED` / `E_PLAN_CANCELLED`                          | 10                 | 重新 `plan`                   |
-| EX-06 | 写操作缺 `--confirm` 或确认不匹配 | 写操作未传 `--confirm`                              | `E_CONFIRM_REQUIRED` / `E_CONFIRM_MISMATCH`                                         | 11                 | 补 `--confirm`（零写入）          |
+| EX-06 | 写操作缺 `--confirm` 或确认不匹配 | 写操作未传 `--confirm`；或 `apply --expect-digest` 与当前计划摘要不符 | `E_CONFIRM_REQUIRED`（缺 `--confirm`）/ `E_CONFIRM_MISMATCH`（`--expect-digest` 不符）；`--confirm` 是 flag、不取值 | 11                 | 补 `--confirm` / 核对 `plan_digest`（零写入）          |
 | EX-07 | 状态冲突                    | 计划生成后目标文件变化 / 计划失效 / 曲库状态冲突                    | `E_STATE_CONFLICT` + 变化文件清单                                                         | 12                 | 零写入；重新 `plan`               |
 | EX-08 | 路径 / 权限错误               | 目录不存在、不可写、`..` 逃逸                              | `E_PATH_*`                                                                          | 13                 | 修正路径；不重试同一参数                |
-| EX-09 | 曲库被占用                   | 同一曲库正被 GUI / 另一 CLI 写入                         | `E_LIB_LOCKED`                                                                      | 14                 | 等待对方结束或换库；只读命令仍可执行          |
+| EX-09 | 曲库被占用                   | 同一曲库正被 GUI / 另一 CLI 写入（锁文件 `<dir>/.soniccheck/write.lock`）                         | `E_LIB_LOCKED`（`retryable=true`，`details` 给 `lock_path` / `holder`）                                                                      | 14                 | 等待对方结束或换库；只读命令与 `undo --dry-run` 仍可执行          |
 | EX-10 | 内部错误                    | 未预期异常                                          | stdout 仍是 `ok:false` + `E_INTERNAL`；stderr 给诊断                                      | 20                 | 带 stderr 日志反馈；不要盲目重试        |
 | EX-11 | LLM 可选层不可用              | 启用 LLM 但其不可用                                   | `E_LLM_UNAVAILABLE`                                                                 | 21                 | 不影响只读命令，可关掉 LLM 重试          |
 | EX-12 | ffmpeg / ffprobe 缺失 | `doctor` 检查到不可用；`scan` 前置检查 | `doctor` 明确报不可用（**不抛错误码**，只 `checks[].ok=false` + `healthy=false`）；`scan` 结构化失败 `E_FFMPEG_MISSING`（`retryable=false`，`details` 给 `expected_paths` + `hint`） | **13**（环境类，2026-12-27 拍板） | 安装 / 放回 `resources/ffmpeg/`；或与 GUI 同包解压（B-16） |
@@ -267,7 +268,7 @@ AI 助手（或用户）
 | EX-14 | 未扫描目录调用只读查询类命令          | `query / duplicates / report / advise` 指向未扫描目录 | 空结果 + `warnings`（按 B-08 默认）                                                         | 0                  | 先 `scan`                    |
 | EX-15 | `scan` 中途取消 | 用户 Ctrl+C | 已完成条目落库；`ok:false` + `E_INTERRUPTED`（按 B-09 默认）；`retryable=true`，`details` 给 `completed / total`；stdout 仍是完整单个 JSON，`--out` 原子写（临时文件 + rename） | **130**（2026-12-27 拍板） | 重新 `scan` 复用缓存 |
 | EX-16 | `apply` 执行中途单条失败 | 前置校验通过后某条执行失败 | `ok:false` + `error.code="E_PARTIAL_FAILED"`；`data` 仍为 null（契约不变），fail 列表与 `batch_id` 放 `error.details`（`batch_id` / `total` / `applied` / `failed` / `failed_items`（前 N 条 + `truncated`）/ `undo_hint`）；`warnings` 给一句人话提示；batch 已入 journal（按 B-10 默认）；全部失败同样用 6（`applied=0`），不复用 4 | **6**（`E_PARTIAL_FAILED`，2026-12-27 拍板） | 看回执；需要时 `undo <batch_id>` |
-| EX-17 | 安全模式开启时 `apply`         | `settings/safe` 为开                             | 计划里 `safe_mode:true`；产物写安全输出目录，源文件零改动；返回中标注不可撤销条目                                   | 0                  | 正常完成，按提示处理产物                |
+| EX-17 | 安全模式开启时 `apply` / `undo`         | `settings/safe` 为开（或 `--safe-mode auto/on`）                             | 计划里 `safe_mode:true`；**`apply` 只对 rename 成立**：产物写安全输出目录 `<曲库父>/<曲库名>_安全输出`（保留相对子目录），源文件零改动，`reversible:false`、`journal_action="copy"`，返回中标注不可撤销条目。**`organize` 在安全模式下拒绝执行**（`E_STATE_CONFLICT` 12，`details.reason="safe_mode_blocks_organize"`，不生成 / 不执行）；**`undo` 执行被拒**（`E_STATE_CONFLICT` 12，`details.reason="safe_mode_blocks_undo"`；`--safe-mode off` 显式放行并记 `safe_mode_source="override"`，`--dry-run` 不受限） | 0（rename 复制完成）/ 12（organize 计划、undo 执行）                  | 正常完成，按提示处理产物；`--safe-mode off` 显式放行或关安全模式 |
 | EX-18 | 路径含中文 / 空格 / 长路径        | 任意命令                                           | 正常工作                                                                                | 0                  | ——                          |
 | EX-19 | stdout 被污染 / 被吞         | 第三方库往 stdout 打印；冻结版输出异常                        | 契约测试拦住；`--out` 写文件兜底                                                                | ——                 | 契约测试不通过即阻断发布                |
 | EX-20 | `scan` 部分文件分析失败 | 目录里有音频，但只有部分文件分析失败（成功数 > 0） | `ok:false` + `E_PARTIAL_FAILED`；`data` 仍为 null，`error.details` 给 `summary{total,ok,failed}`、`verdict_counts`、`failed_items`（前 N 条 + `truncated`）与 `hint`；已完成条目已落库，可用 `query` / `report` 读结果 | **6**（2026-12-27 拍板，与 EX-16 同码） | 看 `failed_items` 原因（权限 / 坏文件）；修完重跑 `scan`，已成功条目复用缓存 |
@@ -303,7 +304,7 @@ AI 助手（或用户）
 | 写门禁拦截率   | 缺 `--confirm` / 过期计划 / 文件变化 / 锁冲突 → 零写入且退出码为 11/10/12/14 | 新增测试（Phase 3）     | 100% 命中拦截             |
 | 六态同源一致率  | 同一测试库：CLI `scan` 的六态计数与 core / GUI 口径一致                  | 新增一致性测试           | 100% 一致               |
 | 旧 CLI 回归 | `--scan / --verify / --sentinel` 行为与退出码不变                | 既有测试 + 新增回归       | 通过                    |
-| 全量门禁     | `python tests/run_all.py`                                | 既有                | 全绿，exit 0（当前 51 套件） |
+| 全量门禁     | `python tests/run_all.py`                                | 既有                | 全绿，exit 0（当前 61 套件） |
 | 冻结版捕获成功率 | `SonicCheckCLI.exe …` 经 `subprocess` 捕获到合法 JSON          | 新增冒烟（Phase 0 / 4） | 通过                    |
 
 ### 7.3 发布后的观察（定性，不设数字承诺）
@@ -356,7 +357,7 @@ AI 助手（或用户）
 
 
 ```
-python tests/run_all.py            # 全量门禁全绿，exit 0（当前 51 套件）
+python tests/run_all.py            # 全量门禁全绿，exit 0（当前 61 套件）
 python dev/audit_slots_dynamic.py  # 若改动 GUI 接线 / 六态封装必跑
 ```
 
@@ -385,12 +386,12 @@ python dev/audit_slots_dynamic.py  # 若改动 GUI 接线 / 六态封装必跑
 | AC-P2-2 | 有历史批次的库                  | `receipts <lib>` / `--batch-id <id>`                                                            | 返回批次与可撤销状态                                                                                   |
 | AC-P2-3 | 已扫描库                     | `advise <lib>`                                                                                  | 每条 advisory 带 `rule_id / evidence / source`；无证据时 `advisory` 为空数组、不编造                         |
 | AC-P3-1 | 有可改名文件的库                 | `plan rename <lib> --policy …`                                                                  | 返回 `plan_id`；计划文件在 `<lib>/.soniccheck/ai/plans/<plan_id>.json`；业务文件零改动                       |
-| AC-P3-2 | 已生成计划                    | `apply <plan_id>`（不带 `--confirm`）                                                               | exit 11 / `E_CONFIRM_REQUIRED`；零写入                                                           |
-| AC-P3-3 | 已生成计划后改了一个目标文件           | `apply <plan_id> --confirm`                                                                     | exit 12 / `E_STATE_CONFLICT`；零写入；计划失效需重新 `plan`                                              |
-| AC-P3-4 | 已生成计划且文件未变               | `apply <plan_id> --confirm`                                                                     | exit 0；返回 `batch_id`、变更数、回执位置、undo 命令；journal 有对应批次；文件已改名                                    |
-| AC-P3-5 | 上一步成功                    | `undo <batch_id>`                                                                               | 文件恢复原名；返回 ok /skipped 统计与原因                                                                  |
+| AC-P3-2 | 已生成计划                    | `apply <lib> <plan_id>`（不带 `--confirm`）                                                               | exit 11 / `E_CONFIRM_REQUIRED`；零写入                                                           |
+| AC-P3-3 | 已生成计划后改了一个目标文件           | `apply <lib> <plan_id> --confirm`                                                                     | exit 12 / `E_STATE_CONFLICT`；零写入；计划置 `conflict` 失效，需重新 `plan`                                              |
+| AC-P3-4 | 已生成计划且文件未变               | `apply <lib> <plan_id> --confirm`                                                                     | exit 0；返回 `batch_id`、变更数、回执位置、undo 命令；journal 有对应批次；文件已改名                                    |
+| AC-P3-5 | 上一步成功                    | `undo <lib> <batch_id> --dry-run` 预览 → `undo <lib> <batch_id> --confirm`                                                                               | 预览只读（`will_undo[]` / `skipped[]`）；执行后文件恢复原名；返回 ok / skipped 统计与原因                                                                  |
 | AC-P3-6 | 两个进程同时对同一库 `apply`       | ——                                                                                              | 一个成功，另一个 exit 14 / `E_LIB_LOCKED`；无数据损坏                                                      |
-| AC-P3-7 | 安全模式开启的库                 | 重复 AC-P3-1 \~ P3-4                                                                              | 计划显示 `safe_mode:true`；apply 产物写到安全输出目录；源文件零改动；返回中标注不可撤销条目                                    |
+| AC-P3-7 | 安全模式开启的库                 | 重复 AC-P3-1 \~ P3-4（rename）；`plan organize` / `undo --confirm`                                              | 计划显示 `safe_mode:true`；rename 的 apply 产物写到 `<曲库父>/<曲库名>_安全输出`、源文件零改动、返回中标注不可撤销条目；organize 生成计划与 undo 执行被拒（exit 12）                                    |
 | AC-P4-1 | 冻结包解压到含中文 + 空格的路径、任意 cwd | `scan / query / report / plan / apply / undo`                                                   | 均可用；退出码与 JSON 正确                                                                             |
 | AC-P4-2 | 发布包                      | 检查 README 与 `使用说明.txt`                                                                          | 有 AI CLI 用法示例与退出码表；旧 `--scan` 说明仍在                                                           |
 
@@ -445,3 +446,4 @@ python dev/audit_slots_dynamic.py  # 若改动 GUI 接线 / 六态封装必跑
 | 2026-12-27 | v1.0 | 首版评审稿：基于 `docs/tasks/TASK_AI_CLI接口.md` 规划草案迭代，补未明确边界、依赖、用户故事、核心流程、异常状态、指标与可执行验收；并核对代码补了三处阻塞依赖（DEP-01/03/04） |
 | 2026-12-27 | v1.1 | 拍板回写：EX-12 退出码定 13、EX-15 定 130、EX-16 定 6（`E_PARTIAL_FAILED`，fail 列表放 `error.details`）；新增 EX-20（`scan` 部分失败，同用 6）与 B-16（CLI 不带 ffmpeg，定位同包 GUI 的 ffmpeg 或 PATH）；§7.1 退出码枚举补 6 / 130；修正门禁基线 48 → 51 |
 | 2026-12-27 | v1.2 | DEP-01 现状更新为已落地（BL-001）：六态单一实现 + 机器键在 `core/verdicts.py`，`widgets/result_model.py` / `widgets/result_style.py` 改再导出；Phase 1 的六态字段与「同源」验收改用 `verdict_key / verdict_counts`（口径见 `docs/design/VERDICT_STATES.md` §6）；门禁基线 51 → 52 |
+| 2026-12-27 | v1.3 | 按 Phase 3 实施结果回写 7 处偏差（与 `docs/design/WRITE_SERVICE.md` §4 对齐）：① 写命令一律带 `<dir>`（US-09/10/11、§5 流程图、F-2、F-4、AC-P3-2~5）；② EX-17 安全模式只对 `apply` rename 成立，`organize` 与 `undo` 执行被拒（12）；③ `cancel-plan` 写 `cancelled` 并保留计划文件（不删除）；④ `--confirm` 为 flag，`E_CONFIRM_MISMATCH` 用于 `--expect-digest` 不符（EX-06）；⑤ `undo` 执行需 `--confirm`，另提供 `--dry-run` 只读预览与 `--entry` 条目级；⑥ 计划范围参数 `--verdict` / `--rel-path` / `--search` + `--ttl-minutes` 默认 1440，不提供 `--select` / `--out`；⑦ `plan dedupe` / `plan tag-write` 明确 `E_NOT_IMPLEMENTED`（2，BL-005 后置）。顺手：EX-09 补锁文件路径；门禁基线 51 → 61 |

@@ -227,7 +227,7 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | 未做 | Step 5（GUI 四类写入口切服务层 + 加锁）与 Step 6（`../design/AI_CLI.md` as-built、`../guide/ONBOARDING.md`、handoff 归档）未开工；与 PRD / 计划书的 7 处偏差待回写 PRD（US-09~US-11、EX-17、F-2、计划书 §5.4）；BL-002 / BL-003 / BL-004 仍标「待办」（CLI 侧已验收固化，待 Step 5 GUI 切换后闭环）；BL-008 未动；BL-027 仍挂；BL-022 仍挂；`docs/skill/`、`ui-design-runs/` 仍未入库；不推送、不发版 |
 | 下一批 | **Step 5**：GUI 四类写入口改调 `core.write_ops` 并加锁（独立提交、独立验收；逐入口切换 + 每步全量门禁 + 同源一致性测试）；随后 Step 6 文档收尾；推送 / v3.1.1 发版 / v3.2.0 发版均待用户批准 |
 
-## 四（续十三）、v3.2.0 Phase 3 Step 5 状态（2026-12-27，GUI 五处写入口切服务层 + 曲库写锁已落地）
+## 四（续十三）、v3.2.0 Phase 3 Step 5 状态（2026-12-27，GUI 五处写入口切服务层 + 曲库写锁已落地；**已被续十四更新**）
 
 | 项 | 状态 |
 |---|---|
@@ -245,3 +245,16 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | 下一批 | **Step 6**：文档收尾（`../design/AI_CLI.md` as-built、`../guide/ONBOARDING.md` 补 Phase 3、handoff 归档）+ PRD 7 处偏差回写；推送 / v3.1.1 发版 / v3.2.0 发版均待用户批准 |
 
 代码事实以 `git log` 与源码为准。
+
+## 四（续十四）、v3.2.0 Phase 3 Step 6 状态（2026-12-27，文档收尾已落地；**Phase 3 全部完成**）
+
+| 项 | 状态 |
+|---|---|
+| 在办批次 | v3.2.0 AI 接入 CLI **Phase 3 Step 6（文档收尾）已完成**；**Phase 3 Step 0~6 全部完成**（本地提交、**未推送、未发版**）；v3.2.0 主线：18 命令（`PLANNED` 清空，`plan dedupe` / `tag-write` 后置 BL-005）、26 错误码、`cli/` 无 Qt import、`core/` 47 模块、门禁 **61 套件全绿** |
+| 提交 | 文档一个本地提交（不推送）；`main` 上一提交 `c79dc87`（Step 5 文档），领先 `origin/main` 约 25+1 个提交 |
+| 改动文档清单（Step 6） | `../design/AI_CLI.md`（升为含 Phase 3 的 as-built：18 命令命令面、六写命令 `data`、退出码 10/11/12/14 落地、doctor `lock` 改 `probe_write_lock`、新增「GUI 五处写入口」节与写操作数据流、关键决策 22~33、边界与失败模式追加 Phase 3 行、已知遗留与「PRD 偏差回写」表、验证方式 61 套件 + 六写命令示例）；`../guide/ONBOARDING.md`（AI CLI 行 → 18 命令；示例补六写命令；冻结包 51.2MB；门禁 61 套件并补列 6 个新套件；代码地图 `cli/` / `app_controllers.py` / `core/` 47 模块；tests 61 套件；在办批次补 Phase 3 完成、ROADMAP v0.15、handoff 续十四）；`../tasks/PRD_v3.2.0_AI接入CLI.md` 升 **v1.3**；`../tasks/TASK_AI_CLI接口.md`（状态行 + §5.4 重写 + 拍板追加 Q-01~Q08）；`../tasks/TASK_AI_CLI_Phase3.md`（状态行「Step 0 ~ Step 6 全部完成」+ 分步表 Step 5 / Step 6 标 ✅ + DEP-02 v1.5 + Step 6 实施记录）；`../tasks/ROADMAP_v3.1.1-v3.2.0.md` 升 **v0.15**（状态行 / §0.1 / §2.4 / Step 6 实施记录 / 变更记录 v0.15）；`../tasks/BACKLOG.md`（追加 Step 6 增量段）；本文件（续十三标注 + 续十四） |
+| PRD v1.3 回写 7 处偏差 | ① 写命令一律带 `<dir>`：`show-plan <dir> <plan_id>` / `apply <dir> <plan_id> --confirm` / `undo <dir> <batch_id>` / `cancel-plan <dir> <plan_id>` / `plans <dir>`（US-09/10/11、§5 流程图、F-2、F-4、AC-P3-2~5）；② EX-17 安全模式只对 `apply` rename 成立（产物到 `<曲库父>/<曲库名>_安全输出`、源零改动、`reversible:false`、`journal_action="copy"`），`organize` 生成计划与 `undo` 执行被拒（12，`safe_mode_blocks_organize` / `safe_mode_blocks_undo`；`--safe-mode off` 放行、`--dry-run` 不受限）；③ `cancel-plan` 写 `cancelled` 并**保留计划文件**（不删除）；④ `--confirm` 为 flag，`E_CONFIRM_MISMATCH` 用于 `--expect-digest` 不符（EX-06）；⑤ `undo` 执行需 `--confirm`，另提供 `--dry-run` 只读预览（与 `--confirm` 同给以预览为准）与 `--entry <source>:<id>`；⑥ 计划范围参数 `--verdict` / `--rel-path` / `--search` + `--ttl-minutes 5..10080` 默认 1440，不提供 `--select` / `--out`；⑦ `plan dedupe` / `plan tag-write` 明确 `E_NOT_IMPLEMENTED`（2，BL-005 后置）。顺手：EX-06 / EX-09 措辞（EX-09 补锁文件 `<dir>/.soniccheck/write.lock`）、门禁 51 → 61、变更记录 v1.3 行 |
+| 门禁 | 本步纯文档、**零代码 / 零测试改动**，门禁数字沿用 Step 5 实测：`test_ai_cli_protocol.py` **156**、`test_ai_cli_phase1.py` 174、`test_ai_cli_phase2.py` 87、`test_ai_cli_phase2b.py` **87**、`test_ai_cli_phase3.py` **313**、`test_ai_cli_frozen.py` **41**、`test_write_ops_core.py` **104**、`test_settings_reader.py` 46、`test_wlock.py` 32、`test_plan_store.py` 81、`test_gui_write_ops.py` **42**；`tests/run_all.py` **61 套件全绿**（BL-027 本轮未复现，22/22）；`dev/audit_slots_dynamic.py` **60 入口**无异常；冻结包 `dist/SonicCheckCLI/` **51.2MB / 113 文件 / 不带 ffmpeg**（Step 4 重打包，Step 5 / 6 未重打包）；文档自查 0 断链；`docs/skill/`、`ui-design-runs/` 未进暂存 |
+| 不变量 | `APP_VERSION` 仍 `3.1.0`；`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 未变；`core/analyzer.py` 零改动；`cli/` 无 Qt import；服务层 Qt-free 不 import `cli/` |
+| 未做 / 未决 | 推送、v3.1.1 / v3.2.0 发版（均待用户批准）；BL-008（二态→六态契约迁移）未动；BL-027（`test_theme_p2d.py` 偶发退出崩溃，本轮未复现）仍挂；BL-022（internal 分支记忆回写）仍挂；`docs/skill/`、`ui-design-runs/` 未批准入库；Q-02 已知边界（其余 GUI 写入口：去重 / 隔离 / 还原 / 歌单 / 格式解锁 **不加锁**，靠指纹 + TTL 兜底）；`plan dedupe` / `plan tag-write` 未实现（BL-005 后置，`E_NOT_IMPLEMENTED` 2）；LLM 建议不接（`llm_advisory` 恒 null）、MCP 不进 v3.2.0；`export_receipt` / `change_report` 导出仍只由 GUI 用 |
+| 下一批（待用户定） | 候选：① 推送 / v3.1.1 / v3.2.0 发版决策（发版前对 BACKLOG 表，BL-027 仍挂）；② Phase 4（冻结发布 + README 与 `使用说明.txt` 补 AI CLI 用法与退出码表 + 可选 MCP）；③ BL-008 是否与 Phase 4 同期；④ BL-022 internal 记忆回写。`docs/design/WRITE_SERVICE.md` §11.5 / §13.7 的「Step 6 未开工 / 7 处偏差待回写」仍按 v1.5 原样（若需同步可升 v1.6，但 BACKLOG / 任务书版本指针需一并改） |

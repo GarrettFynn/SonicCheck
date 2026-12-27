@@ -1,6 +1,6 @@
 # AI CLI 实施（v3.2.0 Phase 3：受控写操作 `plan` / `plans` / `show-plan` / `apply` / `undo` / `cancel-plan`）
 
-状态：**Step 0、Step 1、Step 2、Step 3、Step 4、Step 5 已完成（2026-12-27），Step 6（文档收尾）待开工**｜前置设计书 [WRITE_SERVICE.md](../design/WRITE_SERVICE.md) **v1.5（Step 1 ~ Step 5 已实施）**，Q-01~Q-06 与 Q-07 / Q-08 均已按推荐拍板｜对应计划书 [TASK_AI_CLI接口.md](TASK_AI_CLI接口.md) §5.4、§七、§9.2｜PRD [PRD_v3.2.0_AI接入CLI.md](PRD_v3.2.0_AI接入CLI.md) US-09~US-11、F-2~F-4、EX-05~EX-09、EX-16、EX-17、AC-P3-1~7｜需求池 [BACKLOG.md](BACKLOG.md) BL-002 / BL-003 / BL-004｜排期 [ROADMAP_v3.1.1-v3.2.0.md](ROADMAP_v3.1.1-v3.2.0.md) §2.4 Phase 3
+状态：**Step 0 ~ Step 6 全部完成（2026-12-27），文档收尾已回写**｜前置设计书 [WRITE_SERVICE.md](../design/WRITE_SERVICE.md) **v1.5（Step 1 ~ Step 5 已实施）**，Q-01~Q06 与 Q-07 / Q-08 均已按推荐拍板｜对应计划书 [TASK_AI_CLI接口.md](TASK_AI_CLI接口.md) §5.4（已回写）、§七、§9.2｜PRD [PRD_v3.2.0_AI接入CLI.md](PRD_v3.2.0_AI接入CLI.md) **v1.3**（7 处偏差已回写）US-09~US-11、F-2~F-4、EX-05~EX-09、EX-16、EX-17、AC-P3-1~7｜需求池 [BACKLOG.md](BACKLOG.md) BL-002 / BL-003 / BL-004（已闭环）｜排期 [ROADMAP_v3.1.1-v3.2.0.md](ROADMAP_v3.1.1-v3.2.0.md) v0.15
 
 ## 背景与目标
 
@@ -74,8 +74,8 @@ Phase 3 是 v3.2.0 风险最高的一批：它第一次让 CLI 真正改用户�
 | 2 | ✅ **已完成（2026-12-27）** 写操作服务层 | `core/write_ops.py`（新，零既有文件改动） | `tests/test_write_ops_core.py` **96/96**；`run_all.py` 59 套件（唯一失败为已知 BL-027）；`audit_slots_dynamic.py` 60 入口 | 删新文件 |
 | 3 | ✅ **已完成（2026-12-27）** CLI 接线（六命令 + 子命令 + 错误码 + capabilities + doctor 锁检查） | `cli/args.py`、`cli/errors.py`、`cli/app.py`、`cli/commands/{_write,plan,plans,show_plan,apply,undo,cancel_plan}.py`（新）、`cli/commands/capabilities.py`、`cli/commands/doctor.py`（服务层零改动） | `python -m cli capabilities`（18 命令、`planned` 为空、`subcommands`）；六命令 `--help` envelope；`tests/test_ai_cli_protocol.py` 156/156、`tests/test_ai_cli_phase2b.py` 87/87；端到端冒烟 47/47 + 12/12；`run_all.py` 59 套件全绿 | `git revert`（Phase 1/2/2B 行为不受影响） |
 | 4 | ✅ **已完成（2026-12-27）** Phase 3 验收套件 + 冻结包重打包 + 全量门禁 + 三处 AC 驱动代码改动 + 文档回写 | `tests/test_ai_cli_phase3.py`（新）、`tests/test_ai_cli_frozen.py`（改）、`cli/commands/plan.py` / `cli/commands/apply.py` / `core/write_ops.py`（改） | `tests/test_ai_cli_phase3.py` **313/313**、`tests/test_ai_cli_frozen.py` **41/41**（新包）、`run_all.py` **60 套件**（59 绿 + 已知 BL-027）、`audit_slots_dynamic.py` 60 入口；冻结包 51.2 MB / 113 文件 / 无 ffmpeg | `git revert` |
-| 5 | **GUI 切到服务层（独立提交）**：四类写入口改调 `core.write_ops` 并加锁；对话框 / 日志 / 表格同步不变 | `app_controllers.py`（+ 必要的 `widgets/*` 适配） | 现有 GUI 套件全绿；`python dev/audit_slots_dynamic.py` 60 入口；同源一致性测试（同一临时库 GUI 路径与 CLI 路径计划一致） | 单独 `git revert`（不影响 CLI） |
-| 6 | 文档回写 + 本地提交 | `docs/design/AI_CLI.md`、本任务书、`ROADMAP_v3.1.1-v3.2.0.md`（v0.9）、`BACKLOG.md`、`docs/guide/ONBOARDING.md`、`docs/handoff/INDEX.md` | 文档自查 + 断链检查；`git status --short` 确认未把 `docs/skill/`、`ui-design-runs/` 加进暂存 | 文档提交单独 revert |
+| 5 | ✅ **已完成（2026-12-27）** GUI 切到服务层（独立提交 `286b293` 代码 + `c79dc87` 文档）：五处写入口改调 `core.write_ops` 并加 `_GuiWriteLock`；对话框 / 日志 / 表格同步不变 | `app_controllers.py`（+ 必要的 `widgets/*` 适配） | `tests/test_gui_write_ops.py` 42/42、`test_write_ops_core.py` 104/104、`tests/run_all.py` **61 套件全绿**、`dev/audit_slots_dynamic.py` 60 入口 | 单独 `git revert`（不影响 CLI） |
+| 6 | ✅ **已完成（2026-12-27）** 文档回写 + 本地提交（不推送、不发版） | `docs/design/AI_CLI.md`、本任务书、`ROADMAP_v3.1.1-v3.2.0.md`（v0.15）、`BACKLOG.md`、`docs/guide/ONBOARDING.md`、`docs/handoff/INDEX.md`、`PRD_v3.2.0_AI接入CLI.md`（v1.3）、`TASK_AI_CLI接口.md`（§5.4） | 文档自查 + 断链检查；`git status --short` 确认未把 `docs/skill/`、`ui-design-runs/` 加进暂存 | 文档提交单独 revert |
 
 **工期估算**：Step 0–2 约 1 天，Step 3–4 约 1.5–2.5 天，Step 5 约 0.5–1 天，Step 6 约 0.5 天（拍板已完成，Step 0 已实测）。
 
@@ -120,7 +120,7 @@ $py = 'C:\Program Files\Python311\python.exe'
 | 依赖 | 状态 | 说明 |
 |---|---|---|
 | DEP-01 六态 Qt-free | ✅ 已完成（`core/verdicts.py`） | 计划构建吃 `core.incremental.item_from_cache` 的 ResultItem |
-| DEP-02 写操作服务层 | ✅ **Step 2 已落地（2026-12-27，`core/write_ops.py`），Step 3 CLI 接线后已闭环** | [WRITE_SERVICE.md](../design/WRITE_SERVICE.md) v1.4；服务层只做编排、统一 `WriteOpError`；六命令只做参数解析与 envelope |
+| DEP-02 写操作服务层 | ✅ **Step 2 已落地（2026-12-27，`core/write_ops.py`），Step 3 CLI 接线、Step 5 GUI 接入后已闭环** | [WRITE_SERVICE.md](../design/WRITE_SERVICE.md) v1.5；服务层只做编排、统一 `WriteOpError`；六命令只做参数解析与 envelope |
 | DEP-03 曲库写锁 | ✅ Step 1 已落地（`core/wlock.py`），Step 3 已在 `apply` / `undo` / `doctor` 接线，Step 4 验收含「失败后锁必释放」与并发实测 | 退出码 14 首次落地；锁区在 EOF 之外（`LOCK_OFFSET=65536`），`probe` 非破坏性 |
 | DEP-04 无 Qt 读设置 | ✅ Step 0 布局实测 + Step 1 已落地（`core/settings_reader.py`） | 便携 INI 与注册表两条路径都已验证；本机注册表现状已变（`HKCU\Software\SonicCheck\SonicCheck` 已有设置，读取走 `source="registry"`），故 Step 4 套件一律用 `SONICCHECK_CONFIG_DIR` + 便携 INI 隔离 |
 | DEP-05 冻结 console stdout | ✅ 已验证（AC-P0-4） | Step 4 已完成写命令冻结冒烟（`tests/test_ai_cli_frozen.py` 41/41，`dist/` 已是 Step 4 重打包产物） |
@@ -259,7 +259,24 @@ $py = 'C:\Program Files\Python311\python.exe'
 - **新增 `tests/test_gui_write_ops.py`（42/42）** + `tests/test_write_ops_core.py` J 节（104/104）+ `tests/test_slot_refs.py` 登记新类 `_GuiWriteLock`。
 - **门禁**：`tests/run_all.py` **61 套件全绿**（BL-027 本轮未复现，`test_theme_p2d.py` 22/22）；`dev/audit_slots_dynamic.py` **60 入口**；`test_rename_flow.py` 6/6、`test_receipts.py` 63/63、`test_receipts_ui.py` 32/32、`test_workbench_ui.py` 33/33、`test_wlock.py` 32/32。
 - **行为差异**（详见设计书 §13.4）：状态库可用但 `begin_batch` 失败 → 整体拒绝（旧为不记账继续）；整批回执撤销的跳过明细变多；GUI 不加指纹校验门。
-- **Step 6（文档收尾）未开工**；推送、v3.1.1 / v3.2.0 发版未获批准；`docs/skill/`、`ui-design-runs/` 未入库。
+- （Step 5 当时）**Step 6（文档收尾）未开工**；推送、v3.1.1 / v3.2.0 发版未获批准；`docs/skill/`、`ui-design-runs/` 未入库。
+
+### Step 6：文档收尾（2026-12-27，已完成）
+
+**做了什么**：纯文档回写 + 一个本地提交（不推送、不发版）；**零代码 / 零测试改动**，门禁数字沿用 Step 5 实测（61 套件全绿）。
+
+| 文档 | 回写内容 |
+|---|---|
+| `docs/design/AI_CLI.md` | 升为含 Phase 3 的 as-built：头部状态 / 验收数字（协议 156、phase1 174、phase2 87、phase2b 87、phase3 313、frozen 41；write_ops 104、settings_reader 46、wlock 32、plan_store 81、gui_write_ops 42、全量 61）；目录与职责表补 `write_ops.py` / `plan_store.py` / `wlock.py` / `settings_reader.py` / `app_controllers.py` 与 `cli/commands/plan|plans|show_plan|apply|undo|cancel_plan|_write`（`COMMANDS` 18、`errors.py` 26、`PLANNED={}`）；命令面 18 行；六写命令 `data` 字段；退出码表 10 / 11 / 12 / 14 落地；doctor `lock` 改为 `probe_write_lock`；新增「GUI 五处写入口」节；写操作数据流；关键决策 22~33（计划存储 / 写锁 / apply 零写入顺序 / 指纹四类 / 安全模式 / Q-01~Q08 / Step 5）；边界与失败模式追加 Phase 3 行；已知遗留与「PRD 偏差回写」表；验证方式 61 套件 + 六写命令示例 |
+| `docs/guide/ONBOARDING.md` | AI CLI 行 → 18 命令含 Phase 3；跑起来示例补 `plan → show-plan → apply → undo → cancel-plan`；冻结包 51.1 → 51.2MB；门禁 55 → 61 套件并补列 6 个新套件；代码地图 `cli/` 补写命令与 `_write`、`app_controllers.py` 补 Step 5 说明、`core/` 43 → 47 模块并补四新模块；tests 55 → 61；在办批次补 Phase 3 全部完成、ROADMAP v0.15、handoff 续十四 |
+| `docs/tasks/PRD_v3.2.0_AI接入CLI.md` | **v1.2 → v1.3**：回写 7 处偏差（① 写命令一律带 `<dir>`：US-09/10/11、§5 流程图、F-2、F-4、AC-P3-2~5；② EX-17 安全模式只对 rename 成立、organize 与 undo 执行被拒；③ `cancel-plan` 保留计划文件；④ `--confirm` flag + `E_CONFIRM_MISMATCH` 给 `--expect-digest`；⑤ `undo` 需 `--confirm` + `--dry-run` 预览 + `--entry`；⑥ 计划范围参数与 `--ttl-minutes`，无 `--select` / `--out`；⑦ `plan dedupe` / `tag-write` 为 `E_NOT_IMPLEMENTED`）；顺手：EX-06 / EX-09 措辞、门禁 51 → 61、变更记录 v1.3 行 |
+| `docs/tasks/TASK_AI_CLI接口.md` | 状态行注明已按 Phase 3 as-built 回写；§5.4 整表重写（命令面、参数、未实现子命令、`cancel-plan` 保留文件）；拍板状态追加 Q-01~Q-08 |
+| `docs/tasks/TASK_AI_CLI_Phase3.md` | 本文件：状态行 / 分步表 Step 5、Step 6 标 ✅ / DEP-02 v1.5 / 本节实施记录 |
+| `docs/tasks/ROADMAP_v3.1.1-v3.2.0.md` | **v0.15**：状态行、§0.1 排序表、§2.4 Phase 3 行、Step 6 实施记录、变更记录 v0.15 行 |
+| `docs/tasks/BACKLOG.md` | 追加「v3.2.0 Phase 3 Step 6 增量（2026-12-27，纯文档、未发版）」段 |
+| `docs/handoff/INDEX.md` | 续十三标题标「已被续十四更新」+ 末尾追加续十四（Phase 3 完成状态 / 提交 / 未做与未决） |
+
+**自查**：相对链接目标全部存在（断链脚本检查 0 断链）；`git status --short` 确认 `docs/skill/`、`ui-design-runs/` 未进暂存；改动范围仅上述 8 份文档。
 
 ## 验收结果（Step 4 已填，AC-P3-1~20 全绿）
 

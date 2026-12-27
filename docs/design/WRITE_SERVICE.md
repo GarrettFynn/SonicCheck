@@ -1,6 +1,6 @@
 # SonicCheck 写操作服务层设计书（DEP-02 / DEP-03 / DEP-04）
 
-> 状态：设计稿 **v1.5（2026-12-27，Step 1 ~ Step 5 已实施）**：Q-01~Q-06 已按推荐拍板（§7），**Q-07 / Q-08 已按推荐拍板**（§10.4），Step 0「设置读取实测」已完成（§1.3 / §3.4），**Step 1 三个模块 + 三套单测已落地并本地提交 `216cca6`**（实施偏离与门禁见 §9），**Step 2 服务层 `core/write_ops.py` + `tests/test_write_ops_core.py` 已落地并本地提交 `9bbb78f`**（实施记录见 §10），**Step 3 CLI 六命令接线已落地**（`plan rename|organize` / `plans` / `show-plan` / `apply --confirm` / `undo` / `cancel-plan`，实施记录与 7 项偏离见 §11），**Step 4 验收套件 `tests/test_ai_cli_phase3.py`（313 项）+ 冻结包重打包 + 全量门禁已落地**（实施记录、三处 AC 驱动的代码改动与 AC-P3-11 口径澄清见 §12）；**Step 5 GUI 五处写入口切服务层 + 加锁已落地**（`tests/test_gui_write_ops.py` 42 项、实施口径与行为差异见 §13）；Step 6 文档收尾**未实施**
+> 状态：设计稿 **v1.5（2026-12-27，Step 1 ~ Step 5 已实施）**：Q-01~Q-06 已按推荐拍板（§7），**Q-07 / Q-08 已按推荐拍板**（§10.4），Step 0「设置读取实测」已完成（§1.3 / §3.4），**Step 1 三个模块 + 三套单测已落地并本地提交 `216cca6`**（实施偏离与门禁见 §9），**Step 2 服务层 `core/write_ops.py` + `tests/test_write_ops_core.py` 已落地并本地提交 `9bbb78f`**（实施记录见 §10），**Step 3 CLI 六命令接线已落地**（`plan rename|organize` / `plans` / `show-plan` / `apply --confirm` / `undo` / `cancel-plan`，实施记录与 7 项偏离见 §11），**Step 4 验收套件 `tests/test_ai_cli_phase3.py`（313 项）+ 冻结包重打包 + 全量门禁已落地**（实施记录、三处 AC 驱动的代码改动与 AC-P3-11 口径澄清见 §12）；**Step 5 GUI 五处写入口切服务层 + 加锁已落地**（`tests/test_gui_write_ops.py` 42 项、实施口径与行为差异见 §13）；Step 6 文档收尾**已完成（2026-12-27，见 §11.5）**
 > 对应：PRD [PRD_v3.2.0_AI接入CLI.md](../tasks/PRD_v3.2.0_AI接入CLI.md) §2.2 DEP-02 / DEP-03 / DEP-04、§5 F-2 / F-3 / F-4、§6 EX-05~EX-09 / EX-16 / EX-17；计划书 [TASK_AI_CLI接口.md](../tasks/TASK_AI_CLI接口.md) §5.4、§七、§9.2；需求池 [BACKLOG.md](../tasks/BACKLOG.md) BL-002 / BL-003 / BL-004；排期 [ROADMAP_v3.1.1-v3.2.0.md](../tasks/ROADMAP_v3.1.1-v3.2.0.md) §2.4 Phase 3
 > 落地任务书：[TASK_AI_CLI_Phase3.md](../tasks/TASK_AI_CLI_Phase3.md)（按本文拆步）
 > 一句话：把「计划 → 确认 → 执行 → 记账 → 撤销」这套写操作编排从 `app_controllers.py` 抽成 **Qt-free 的 `core/` 服务层**，CLI 只做参数解析与 envelope 封装；配套补三件 CLI 现在没有的东西——**计划文件存储（TTL + 指纹 + 状态机）**、**曲库写锁（退出码 14）**、**无 Qt 读取用户设置（安全模式 + 质量标记）**。
@@ -500,7 +500,7 @@ Step 3 交付 CLI 六命令接线（`plan rename|organize` / `plans` / `show-pla
 ### 11.5 Step 5 / Step 6 待办（Step 5 已完成）
 
 - ~~Step 5：GUI 四类写入口切服务层 + 加锁~~ → **已完成**（2026-12-27，见 §13）。实际覆盖**五处**入口：改名 / 归整切 `apply_plan`，回执撤销切 `preview_undo` + `undo_batch`，写标签与「撤销上一批」因服务层无对应入口 / 语义不同**只加锁**；
-- Step 6：文档收尾（`docs/design/AI_CLI.md` as-built、`docs/guide/ONBOARDING.md`、handoff 归档）—— **未开工**。
+- ~~Step 6：文档收尾（`docs/design/AI_CLI.md` as-built、`docs/guide/ONBOARDING.md`、handoff 归档）~~ → **已完成（2026-12-27）**：`docs/design/AI_CLI.md` 升为含 Phase 3 的 as-built，`docs/guide/ONBOARDING.md` 补 Phase 3，PRD 升 v1.3 回写 7 处偏差，计划书 §5.4 回写，ROADMAP v0.15，handoff 续十四。
 
 ---
 
@@ -573,9 +573,9 @@ Step 3 交付 CLI 六命令接线（`plan rename|organize` / `plans` / `show-pla
 
 ### 12.6 未决 / 挂账
 
-- （Step 4 当时）Step 5（GUI 四类写入口切服务层 + 加锁）、Step 6（文档收尾）未开工 → Step 5 已于同日完成，见 §13；
+- （Step 4 当时）Step 5（GUI 四类写入口切服务层 + 加锁）、Step 6（文档收尾）未开工 → Step 5 已于同日完成，见 §13；Step 6 已于同日完成（PRD v1.3 回写 7 处偏差、AI_CLI as-built 含 Phase 3）；
 - 推送、v3.1.1 / v3.2.0 发版未获批准；`docs/skill/`、`ui-design-runs/` 未入库；
-- BL-027（`test_theme_p2d.py` 偶发退出崩溃）、BL-008（二态→六态）、BL-022 仍挂账；与 PRD / 计划书的 7 处偏差待回写 PRD（US-09~US-11、EX-17、F-2、计划书 §5.4）。
+- BL-027（`test_theme_p2d.py` 偶发退出崩溃）、BL-008（二态→六态）、BL-022 仍挂账；与 PRD / 计划书的 7 处偏差已于 2026-12-27 回写 PRD v1.3 / 计划书 §5.4。
 
 ---
 
@@ -637,8 +637,8 @@ Step 3 交付 CLI 六命令接线（`plan rename|organize` / `plans` / `show-pla
 
 ### 13.7 未决 / 挂账
 
-- Step 6（文档收尾：`docs/design/AI_CLI.md` as-built、ONBOARDING、handoff 归档）未开工；
+- ~~Step 6（文档收尾：`docs/design/AI_CLI.md` as-built、ONBOARDING、handoff 归档）未开工~~ → **已完成（2026-12-27）**，见 `docs/tasks/TASK_AI_CLI_Phase3.md` Step 6 记录；
 - Q-02 登记的「其余 GUI 写入口不加锁」仍是已知边界（去重 / 隔离 / 还原 / 歌单 / 格式解锁）；
-- 推送、v3.1.1 / v3.2.0 发版未获批准；`docs/skill/`、`ui-design-runs/` 未入库；BL-027 / BL-008 / BL-022 仍挂账；与 PRD / 计划书的 7 处偏差待回写。
+- 推送、v3.1.1 / v3.2.0 发版未获批准；`docs/skill/`、`ui-design-runs/` 未入库；BL-027 / BL-008 / BL-022 仍挂账；与 PRD / 计划书的 7 处偏差已回写（PRD v1.3 / 计划书 §5.4）。
 
 

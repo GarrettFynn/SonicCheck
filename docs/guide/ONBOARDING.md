@@ -20,7 +20,7 @@
 | 声纹去重 | chromaprint 指纹（落库复用）+ 后台比对 + 分片降内存 |
 | 曲库管理 | 改名、标签改名、**标签写回（mutagen，写前备份可撤销）**、**目录归整**、**m3u8 歌单导出**、去重清除（隔离区可还原）、歌单导入、格式解锁、**新歌哨兵** |
 | AI 辅助 | 灰区音质裁决 / 多模态频谱图裁决 / 文件名规范化 / 整库顾问 / 重复组保留建议 / 自然语言查询（**只建议不执行**，自带 API） |
-| AI CLI | v3.2.0 Phase 0 + Phase 1 + Phase 2 + Phase 2B 已完成：机器优先命令行入口（`capabilities` / `version` / `doctor` / `scan` / `query` / `report` / `duplicates` / `receipts` / `advise` / `verify` / `sentinel` / `export` 十二个命令，仅 `scan` 与 `sentinel --write` 写状态库，`export` 只写 `--out` 指定导出文件，其余只读；`--redact-paths` 脱敏曲库根路径；stdout 只有 JSON、`scan --format jsonl` 事件流、失败结构化、退出码约定）；设计书 [AI_CLI.md](../design/AI_CLI.md) |
+| AI CLI | v3.2.0 Phase 0 + Phase 1 + Phase 2 + Phase 2B + **Phase 3** 已完成：机器优先命令行入口，**18 个命令**——只读 `capabilities` / `version` / `doctor` / `scan` / `query` / `report` / `duplicates` / `receipts` / `advise` / `verify` / `sentinel` / `export`（仅 `scan` 与 `sentinel --write` 写状态库，`export` 只写 `--out` 指定导出文件）；**受控写操作** `plan rename\|organize` / `plans` / `show-plan` / `apply --confirm` / `undo`（`--dry-run` 预览） / `cancel-plan`（计划文件式存储 `.soniccheck/ai/plans/`、曲库写锁 `write.lock`、安全模式、journal 批次可撤销；`plan dedupe` / `tag-write` 后置未实现）；`--redact-paths` 脱敏曲库根路径；stdout 只有 JSON、`scan --format jsonl` 事件流、失败结构化、退出码约定 0/2/3/4/5/6/10–14/20/21/130；GUI 五处写入口已切到同一服务层 `core/write_ops.py` 并共用写锁。设计书 [AI_CLI.md](../design/AI_CLI.md)、写服务设计书 [WRITE_SERVICE.md](../design/WRITE_SERVICE.md) |
 | 多曲库 / 便携 | 工作台页（v3.1 单壳内，v3.0 起）多盘健康卡 + 跨库查歌 / 跨库查重 / 整理记录（旧「曲库驾驶舱」按钮已隐藏；便携模式开关在工作台健康卡，v3.1.1 起，兼容对话框内仍保留一份）；便携模式把设置 / AI 配置 / 多曲库注册表放进 `<曲库>/.soniccheck/config/`，随盘走 |
 | 合规识别 | DRM 检测（`.m4p` / MP4 `enca`+`sinf`）只鉴定 + 标记 + 合规渠道提示，不解锁 |
 | 导出 | CSV、HTML 证据报告、批次变更报告、m3u8 歌单 |
@@ -41,7 +41,7 @@ python main.py
 python main.py --scan D:\Music --out report.csv
 python main.py --scan D:\Music --fresh     # 忽略缓存强制全量
 
-# AI CLI（v3.2.0 Phase 0 + 1 + 2，机器优先、默认只读；stdout 只有 JSON 或 scan 的 JSONL 事件流，诊断走 stderr）
+# AI CLI（v3.2.0 Phase 0 + 1 + 2 + 2B + 3，机器优先、默认只读；stdout 只有 JSON 或 scan 的 JSONL 事件流，诊断走 stderr）
 python -m cli capabilities
 python -m cli version
 python -m cli doctor --dir D:\Music
@@ -52,6 +52,16 @@ python -m cli report D:\Music --format md --out report.md --include-rows
 python -m cli duplicates D:\Music --limit 20 --include-ignored
 python -m cli receipts D:\Music --limit 20          # 单批次明细加 --batch-id <id>
 python -m cli advise D:\Music --min-severity medium --redact-paths
+
+# 受控写操作（Phase 3）：plan → show-plan 复核 → apply --confirm → undo（--dry-run 预览）
+python -m cli plan rename D:\Music --policy quality --ttl-minutes 1440
+python -m cli plans D:\Music --all
+python -m cli show-plan D:\Music <plan_id>
+python -m cli apply D:\Music <plan_id> --confirm --expect-digest <plan_digest>
+python -m cli undo D:\Music <batch_id> --dry-run
+python -m cli undo D:\Music <batch_id> --confirm
+python -m cli plan organize D:\Music --template "{artist}/{album}/{track2}{title}"
+python -m cli cancel-plan D:\Music <plan_id>
 
 # 全量测试（提交前门禁）
 python tests/run_all.py
@@ -64,13 +74,13 @@ python dev/audit_slots_dynamic.py
 `"C:/Program Files/Python311/python.exe" -m PyInstaller SonicCheck.spec`
 
 AI CLI 冻结包：`"C:/Program Files/Python311/python.exe" -m PyInstaller SonicCheckCLI.spec`
-（产物 `dist/SonicCheckCLI/SonicCheckCLI.exe`，合计约 51.1MB、**不带 ffmpeg**：Q8 起改为定位同包 GUI 的 `_internal/resources/ffmpeg/` 或 PATH；`.gitignore` 含 `*.spec`，spec 属本地打包脚本、不入库）
+（产物 `dist/SonicCheckCLI/SonicCheckCLI.exe`，合计约 51.2MB、**不带 ffmpeg**：Q8 起改为定位同包 GUI 的 `_internal/resources/ffmpeg/` 或 PATH；`.gitignore` 含 `*.spec`，spec 属本地打包脚本、不入库）
 
 ## 三、门禁与硬纪律（**不可协商**）
 
 来自根 `AGENTS.md`（仅 `internal` 分支有该文件；以下纪律在 main 上同样生效），违反即回退：
 
-1. **提交前 `python tests/run_all.py` 全绿**（当前 55 个套件；2026-12-27 核对，含 v3.1.1 新增 `tests/test_portable_entry_v311.py`、v3.2.0 Phase 0 的 `tests/test_ai_cli_protocol.py` / `tests/test_ai_cli_frozen.py`、Phase 1 的 `tests/test_ai_cli_phase1.py`、Phase 2 的 `tests/test_ai_cli_phase2.py`、Phase 2B 的 `tests/test_ai_cli_phase2b.py` 与 BL-001 的 `tests/test_verdicts_core.py`；注意 BL-027 的偶发退出崩溃）。
+1. **提交前 `python tests/run_all.py` 全绿**（当前 **61** 个套件；2026-12-27 核对，含 v3.1.1 新增 `tests/test_portable_entry_v311.py`、v3.2.0 Phase 0 的 `tests/test_ai_cli_protocol.py` / `tests/test_ai_cli_frozen.py`、Phase 1 的 `tests/test_ai_cli_phase1.py`、Phase 2 的 `tests/test_ai_cli_phase2.py`、Phase 2B 的 `tests/test_ai_cli_phase2b.py`、**Phase 3 的 `tests/test_ai_cli_phase3.py` / `test_write_ops_core.py` / `test_settings_reader.py` / `test_wlock.py` / `test_plan_store.py` / `test_gui_write_ops.py`** 与 BL-001 的 `tests/test_verdicts_core.py`；注意 BL-027 的偶发退出崩溃）。
 2. **触碰 `core/analyzer.py` 判定口径**（假无损三规则 / 六维评分公式）必须附
    `dev/compare_new_vs_legacy.py` 全字段比对 **diff=0**。口径冻结，只增不改
    （DEC-001）。改口径还要递增 `core/analyzer.py` 的 `ENGINE_VERSION`
@@ -97,21 +107,28 @@ AI CLI 冻结包：`"C:/Program Files/Python311/python.exe" -m PyInstaller Sonic
 main.py                入口：GUI 与 CLI（--scan / --fresh）
 main_window.py         主窗口：布局、信号接线、状态记忆、转发（APP_VERSION 在此）
 cli_main.py            AI CLI 独立 console 入口（v3.2.0 Phase 0；等价 python -m cli）
-cli/                   AI CLI（Qt-free，Phase 0 + 1 + 2 + 2B）：app（注册与调度 + Context 脱敏）/ args（参数与命令表）/
-                       protocol（envelope、JSONL 行、原子写、输出通道、redact_paths）/ errors（错误码与退出码）/ runtime（版本、计时、日志）/
+cli/                   AI CLI（Qt-free，Phase 0 + 1 + 2 + 2B + 3）：app（注册与调度 + Context 脱敏）/ args（参数与命令表、plan 子命令）/ 
+                       protocol（envelope、JSONL 行、原子写、输出通道、redact_paths）/ errors（26 个错误码与退出码）/ runtime（版本、计时、日志）/
                        library（路径校验、只读状态库与自愈、DRM 磁盘补齐、查重回执只读辅助、export 行读取）/
                        rows（行口径转换）/ dupdetect（库内重复组只读发现，复用 core.deduper）/
-                       commands（capabilities、version、doctor、scan、query、report、duplicates、receipts、advise、verify、sentinel、export）
+                       commands（capabilities、version、doctor、scan、query、report、duplicates、receipts、advise、verify、sentinel、export、
+                       plan、plans、show_plan、apply、undo、cancel_plan、_write 写命令共用适配）
                        ——禁止 import PyQt6 / widgets / main_window / app_controllers，由 tests/test_ai_cli_protocol.py 审计
 SonicCheckCLI.spec     AI CLI 冻结打包脚本（console=True、onedir、excludes tests、不带 ffmpeg；被 *.spec 忽略，不入库）
 app_controllers.py     业务控制器（最厚的一层）：
                        ScanController   扫描链 + 标记刷新
                        FileOpsController 文件操作链 + 撤销/报告 + 待处理队列 + AI
-core/                  43 个模块，Qt-free
+                       v3.2.0 Phase 3 Step 5：五处写入口（改名 / 归整 / 写标签 / 撤销上一批 / 回执撤销）切 core/write_ops.py 服务层，
+                       经模块级 _GuiWriteLock（core/wlock.py 曲库写锁，与 CLI 同一把）串行化
+core/                  47 个模块，Qt-free
   analyzer.py            判定引擎（口径冻结区）+ ENGINE_VERSION
   verdicts.py            六态口径单一实现（StatusKind / kind_of / verdict_for / verdict_summary / verdict_note /
                          tone_for_item / score_value）+ 机器键 verdict_key / verdict_counts（v3.2.0 BL-001，Qt-free；
                          widgets/result_model.py 与 widgets/result_style.py 从这里再导出，GUI 导入路径不变）
+  write_ops.py           v3.2.0 Phase 3 写操作服务层（DEP-02，Qt-free、不 import cli/）：计划构建/指纹校验/apply/undo 编排
+  plan_store.py          计划文件存储 .soniccheck/ai/plans/<plan_id>.json（cli.plan/1.0、plan_digest、TTL、状态机）
+  wlock.py               曲库写锁 .soniccheck/write.lock（msvcrt 非阻塞字节锁、LOCK_OFFSET=65536、probe_write_lock）
+  settings_reader.py     无 Qt 读用户设置（safe_mode / marks 四来源；读不到 = 拒绝写）
   scanner.py             递归枚举（含 .m4p；排除 _待清除 / _安全输出 / .soniccheck）
   library_db.py          SQLite 状态库：tracks/journal/batches/marks/ai_cache/decision_log（含只读健康/查歌/跨库查重读取）
   incremental.py         增量判定（size+mtime → quick_hash 二次确认）
@@ -154,10 +171,11 @@ widgets/               38 个 .py（顶层，含 __init__.py）+ theme/ 5 个 + 
                        cross_dup_panel / receipt_panel；旧对话框：cockpit_dialog、cross_dup_dialog、
                        receipt_center_dialog、suggestion_review_dialog、tag_write_dialog、organize_dialog、
                        marks_dialog、settings_dialog、rename_dialog、compare_dialog 等
-tests/                 55 套件（test_*.py，自动发现；2026-12-27 核对，含 v3.1.1 新增 test_portable_entry_v311.py、
+tests/                 **61** 套件（test_*.py，自动发现；2026-12-27 核对，含 v3.1.1 新增 test_portable_entry_v311.py、
                        v3.2.0 Phase 0 的 test_ai_cli_protocol.py / test_ai_cli_frozen.py、Phase 1 的
-                       test_ai_cli_phase1.py、Phase 2 的 test_ai_cli_phase2.py、Phase 2B 的 test_ai_cli_phase2b.py，
-                       以及 BL-001 的 test_verdicts_core.py）
+                       test_ai_cli_phase1.py、Phase 2 的 test_ai_cli_phase2.py、Phase 2B 的 test_ai_cli_phase2b.py、
+                       Phase 3 的 test_ai_cli_phase3.py / test_write_ops_core.py / test_settings_reader.py /
+                       test_wlock.py / test_plan_store.py / test_gui_write_ops.py，以及 BL-001 的 test_verdicts_core.py）
 dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现，供口径比对）
 ```
 
@@ -213,7 +231,7 @@ dev/                   基准、冒烟、审计脚本 + legacy/（旧版实现�
   批 5 → [tasks/archive/TASK_批5_v2.2整理闭环.md](../tasks/archive/TASK_批5_v2.2整理闭环.md)；
   批 4 → [tasks/archive/TASK_批4_缺陷清理.md](../tasks/archive/TASK_批4_缺陷清理.md)；
   批 3 → [tasks/archive/TASK_批3_传输闭环.md](../tasks/archive/TASK_批3_传输闭环.md)
-- **在办批次（2026-12-27）**：**v3.1.1 小修复**——BL-026 便携模式入口（工作台健康卡）+ BL-009 主题对比度（`TEXT_MUTED #8A8FA1`、主按钮专用渐变 `BTN_PRIMARY_*`）；代码、测试与文档已落地并**本地提交**（`f4e8c4d` / `0601f1a`），**未推送、未发版**（发版需另行批准）。**v3.2.0 Phase 0（AI CLI 协议骨架）已完成**：`capabilities` / `version` / `doctor` + `cli_main.py` + `SonicCheckCLI.spec`，AC-P0-1~4 全过。**BL-001 / DEP-01（六态 Qt-free 抽取）已完成（2026-12-27）**：`core/verdicts.py` 单一实现 + 机器键 `verdict_key / verdict_counts`，`widgets/result_model.py` / `widgets/result_style.py` 改再导出，新套件 `tests/test_verdicts_core.py`（63 项）；as-built 见 [VERDICT_STATES.md](../design/VERDICT_STATES.md)。**v3.2.0 Phase 1（只读 `scan` / `query` / `report` + Q8~Q11 落地）已完成（2026-12-27，本地提交、未推送、未发版）**：`cli/library.py`、`cli/rows.py`、`cli/commands/scan.py` / `query.py` / `report.py` 新增，`cli/args.py` 与 `cli/app.py` 重写；`scan --format jsonl` 事件流、`report` json/md/html 共用同一份 doc；Q8 冻结 CLI 去掉 ffmpeg（364.0MB → **50.6MB**，**BL-028 关闭**）、Q9/Q10/Q11 退出码 13 / 130 / 6 实测；验收套件 `tests/test_ai_cli_phase1.py` 174/174、协议 132/132、冻结 19/19、全量门禁 **53/53**、动态巡检 60 入口无异常；as-built 见 [AI_CLI.md](../design/AI_CLI.md)，实施记录见 [TASK_AI_CLI_实施.md](../tasks/TASK_AI_CLI_实施.md)。**v3.2.0 Phase 2（只读 `duplicates` / `receipts` / `advise` + `--redact-paths` + `E_BATCH_NOT_FOUND`）已完成（2026-12-27，本地提交、未推送、未发版）**：`cli/dupdetect.py`、`cli/commands/duplicates.py` / `receipts.py` / `advise.py` 新增，`cli/args.py` / `errors.py` / `protocol.py` / `library.py` / `app.py` / `capabilities.py` 同步；验收套件 `tests/test_ai_cli_phase2.py` 87/87、协议 135/135、冻结 25/25（重新打包 **51.1MB**，不带 ffmpeg）、全量门禁 **54/54**、动态巡检 60 入口无异常；as-built 见 [AI_CLI.md](../design/AI_CLI.md)（Phase 0+1+2 合订），实施记录见 [TASK_AI_CLI_Phase2.md](../tasks/TASK_AI_CLI_Phase2.md)。**v3.2.0 Phase 2B（只读余项 `verify` / `sentinel` / `export`，`PLANNED` 清到只剩 Phase 3 六项）已完成（2026-12-27，本地提交 `21eb8ae`、未推送、未发版）**：`cli/commands/verify.py` / `sentinel.py` / `export.py` 新增，`cli/args.py` / `errors.py`（`E_NOTHING_TO_EXPORT`=3、`E_MANIFEST_INVALID`=13，退出码 5 首次落地 `E_VERIFY_MISMATCH`）/ `library.py`（`fetch_export_rows`）/ `commands/report.py`（`collect_report_rows`）/ `app.py` / `capabilities.py` 同步（十二命令，`writes_state_db` = `scan` / `sentinel`）；验收套件 `tests/test_ai_cli_phase2b.py` 86/86、协议 136/136、冻结 29/29（重新打包 **51.1MB**，不带 ffmpeg）、全量门禁 **55/55**、动态巡检 60 入口无异常；as-built 见 [AI_CLI.md](../design/AI_CLI.md)（Phase 0+1+2+2B 合订），实施记录见 [TASK_AI_CLI_Phase2B.md](../tasks/TASK_AI_CLI_Phase2B.md)。计划与排序见 [ROADMAP_v3.1.1-v3.2.0.md](../tasks/ROADMAP_v3.1.1-v3.2.0.md)（v0.8）；命令面与协议细节见 [TASK_AI_CLI接口.md](../tasks/TASK_AI_CLI接口.md) 计划书 + [PRD_v3.2.0_AI接入CLI.md](../tasks/PRD_v3.2.0_AI接入CLI.md) 评审稿。**下一批**：Phase 3（受控写操作：`plan` / `plans` / `show-plan` / `apply --confirm` / `undo` / `cancel-plan`，开工前先定 DEP-02 写操作抽取方案与 BL-002/003/004 落法）；BL-008 是否同期未定。遗留与候选统一登记在 [BACKLOG.md](../tasks/BACKLOG.md)（BL-027 仍挂，BL-028 已闭环，发版前对表）；v3.1.0 现状设计书见 [UI_SHELL.md](../design/UI_SHELL.md) 与 [VERDICT_STATES.md](../design/VERDICT_STATES.md)；
+- **在办批次（2026-12-27）**：**v3.1.1 小修复**——BL-026 便携模式入口（工作台健康卡）+ BL-009 主题对比度（`TEXT_MUTED #8A8FA1`、主按钮专用渐变 `BTN_PRIMARY_*`）；代码、测试与文档已落地并**本地提交**（`f4e8c4d` / `0601f1a`），**未推送、未发版**（发版需另行批准）。**v3.2.0 Phase 0（AI CLI 协议骨架）已完成**：`capabilities` / `version` / `doctor` + `cli_main.py` + `SonicCheckCLI.spec`，AC-P0-1~4 全过。**BL-001 / DEP-01（六态 Qt-free 抽取）已完成（2026-12-27）**：`core/verdicts.py` 单一实现 + 机器键 `verdict_key / verdict_counts`，`widgets/result_model.py` / `widgets/result_style.py` 改再导出，新套件 `tests/test_verdicts_core.py`（63 项）；as-built 见 [VERDICT_STATES.md](../design/VERDICT_STATES.md)。**v3.2.0 Phase 1（只读 `scan` / `query` / `report` + Q8~Q11 落地）已完成（2026-12-27，本地提交、未推送、未发版）**：`cli/library.py`、`cli/rows.py`、`cli/commands/scan.py` / `query.py` / `report.py` 新增，`cli/args.py` 与 `cli/app.py` 重写；`scan --format jsonl` 事件流、`report` json/md/html 共用同一份 doc；Q8 冻结 CLI 去掉 ffmpeg（364.0MB → **50.6MB**，**BL-028 关闭**）、Q9/Q10/Q11 退出码 13 / 130 / 6 实测；验收套件 `tests/test_ai_cli_phase1.py` 174/174、协议 132/132、冻结 19/19、全量门禁 **53/53**、动态巡检 60 入口无异常；as-built 见 [AI_CLI.md](../design/AI_CLI.md)，实施记录见 [TASK_AI_CLI_实施.md](../tasks/TASK_AI_CLI_实施.md)。**v3.2.0 Phase 2（只读 `duplicates` / `receipts` / `advise` + `--redact-paths` + `E_BATCH_NOT_FOUND`）已完成（2026-12-27，本地提交、未推送、未发版）**：`cli/dupdetect.py`、`cli/commands/duplicates.py` / `receipts.py` / `advise.py` 新增，`cli/args.py` / `errors.py` / `protocol.py` / `library.py` / `app.py` / `capabilities.py` 同步；验收套件 `tests/test_ai_cli_phase2.py` 87/87、协议 135/135、冻结 25/25（重新打包 **51.1MB**，不带 ffmpeg）、全量门禁 **54/54**、动态巡检 60 入口无异常；as-built 见 [AI_CLI.md](../design/AI_CLI.md)（Phase 0+1+2 合订），实施记录见 [TASK_AI_CLI_Phase2.md](../tasks/TASK_AI_CLI_Phase2.md)。**v3.2.0 Phase 2B（只读余项 `verify` / `sentinel` / `export`，`PLANNED` 清到只剩 Phase 3 六项）已完成（2026-12-27，本地提交 `21eb8ae`、未推送、未发版）**：`cli/commands/verify.py` / `sentinel.py` / `export.py` 新增，`cli/args.py` / `errors.py`（`E_NOTHING_TO_EXPORT`=3、`E_MANIFEST_INVALID`=13，退出码 5 首次落地 `E_VERIFY_MISMATCH`）/ `library.py`（`fetch_export_rows`）/ `commands/report.py`（`collect_report_rows`）/ `app.py` / `capabilities.py` 同步（十二命令，`writes_state_db` = `scan` / `sentinel`）；验收套件 `tests/test_ai_cli_phase2b.py` 86/86、协议 136/136、冻结 29/29（重新打包 **51.1MB**，不带 ffmpeg）、全量门禁 **55/55**、动态巡检 60 入口无异常；as-built 见 [AI_CLI.md](../design/AI_CLI.md)（Phase 0+1+2+2B 合订），实施记录见 [TASK_AI_CLI_Phase2B.md](../tasks/TASK_AI_CLI_Phase2B.md)。**v3.2.0 Phase 3（受控写操作，Step 0~6 全部完成，2026-12-27，本地提交、未推送、未发版）**：Step 1 三模块 `core/settings_reader.py` / `core/wlock.py` / `core/plan_store.py`；Step 2 服务层 `core/write_ops.py`（DEP-02）；Step 3 CLI 六命令 `plan rename|organize` / `plans` / `show-plan` / `apply --confirm` / `undo`（`--dry-run` 预览） / `cancel-plan`（`cli/commands/plan.py` / `plans.py` / `show_plan.py` / `apply.py` / `undo.py` / `cancel_plan.py` + 共用 `_write.py`，18 个命令、`PLANNED` 清空、26 个错误码、`plan dedupe|tag-write` 后置 BL-005）；Step 4 验收 `tests/test_ai_cli_phase3.py` 313/313 + 服务层单测 + 冻结 41/41（重新打包 **51.2MB / 113 文件**，不带 ffmpeg）；Step 5 GUI 五处写入口（改名 / 归整 / 写标签 / 撤销上一批 / 回执撤销）切服务层并加 `_GuiWriteLock`（`tests/test_gui_write_ops.py` 42/42）；Step 6 文档收尾——[AI_CLI.md](../design/AI_CLI.md) 升为含 Phase 3 的 as-built、本文件补 Phase 3、PRD 升 v1.3 回写 7 处偏差；全量门禁 **61/61** 全绿、动态巡检 60 入口无异常；BL-002 / BL-003 / BL-004 已闭环，as-built 见 [AI_CLI.md](../design/AI_CLI.md) 与 [WRITE_SERVICE.md](../design/WRITE_SERVICE.md)（v1.5）；实施记录见 [TASK_AI_CLI_Phase3.md](../tasks/TASK_AI_CLI_Phase3.md)。计划与排序见 [ROADMAP_v3.1.1-v3.2.0.md](../tasks/ROADMAP_v3.1.1-v3.2.0.md)（v0.15）；命令面与协议细节见 [TASK_AI_CLI接口.md](../tasks/TASK_AI_CLI接口.md) 计划书（§5.4 已按 as-built 回写）+ [PRD_v3.2.0_AI接入CLI.md](../tasks/PRD_v3.2.0_AI接入CLI.md)（v1.3）；交接见 [handoff/INDEX.md](../handoff/INDEX.md) 续十四。**仍未批准 / 未做**：推送、v3.1.1 / v3.2.0 发版；BL-008 是否同期未定；Q-02 已知边界（其余 GUI 写入口不加锁）；`docs/skill/`、`ui-design-runs/` 未入库。遗留与候选统一登记在 [BACKLOG.md](../tasks/BACKLOG.md)（BL-027 仍挂，BL-028 已闭环，发版前对表）；v3.1.0 现状设计书见 [UI_SHELL.md](../design/UI_SHELL.md) 与 [VERDICT_STATES.md](../design/VERDICT_STATES.md)；
   国内镜像为 AtomGit（`https://atomgit.com/probe427/SonicCheck`，v3.1.0 已上架；Gitee 弃用不再同步）
 
 ## 六、接手第一天的建议动作

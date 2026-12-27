@@ -1,6 +1,6 @@
 # SonicCheck AI 接入 CLI 计划书
 
-> 状态：规划草案（§十三 7 项已按 PRD §8 拍板；2026-12-27 追加 Q8~Q11，见文末）｜建议版本：v3.2.0 独立里程碑（不并入当前 v3.1.0 发版）
+> 状态：规划草案（§十三 7 项已按 PRD §8 拍板；2026-12-27 追加 Q8~Q11 与 Phase 3 拍板 Q-01~Q08；**§5.4 已按 Phase 3 as-built 回写 2026-12-27**，实施口径以 `docs/design/AI_CLI.md` + `docs/design/WRITE_SERVICE.md` 为准）｜建议版本：v3.2.0 独立里程碑（不并入当前 v3.1.0 发版）
 > 一句话：给 SonicCheck 增加一套**机器优先、默认只读、计划与执行分离、可撤销**的 CLI 接口，让 AI 能直接完成扫描、查询、报告、建议与受控写操作，而不依赖 GUI 自动化。
 >
 > **2026-12-27 评审配套**：产品评审层见 [PRD_v3.2.0_AI接入CLI.md](PRD_v3.2.0_AI接入CLI.md)（未明确边界与依赖 / 用户故事 / 核心流程 / 异常状态 / 指标 / 验收标准）。PRD 核对代码后补了三处本计划书未列的依赖：六态口径 `verdict_for / kind_of` 当前在 `widgets/`（需先抽到 Qt-free 层）、曲库写锁尚无实现（退出码 14 要新做）、安全模式 `settings/safe` 需无 Qt 方式读取。开工前以 PRD §2.2 为准。
@@ -131,20 +131,21 @@
 | `advise <dir>` | 根据扫描结果生成规则化建议与优先级列表 | 输出 `advisory[]`，不直接改文件；LLM 可选后置 |
 | `export <dir>` | 统一导出 CSV/HTML/Markdown/JSON 到指定路径 | 复用 `core/csv_exporter.py`、`core/html_report.py` 等 |
 
-### 5.4 受控写操作（第三阶段）
+### 5.4 受控写操作（第三阶段；**已按 2026-12-27 实施结果回写**，as-built 见 `docs/design/AI_CLI.md` + `docs/design/WRITE_SERVICE.md`）
 
 | 命令 | 作用 | 说明 |
 |---|---|---|
-| `plan rename <dir>` | 生成标签改名/批量重命名计划 | `--policy`、`--select`、`--out` |
-| `plan organize <dir>` | 生成目录归整计划 | `--template`、`--select` |
-| `plan dedupe <dir>` | 生成重复组保留/隔离建议计划 | 只生成计划，不自动移动 |
-| `plan tag-write <dir>` | 生成标签写回计划 | 复用既有标签写回策略 |
-| `plans` / `show-plan <plan-id>` | 查看未过期计划及影响清单 | 只读 |
-| `apply <plan-id> --confirm` | 校验计划后执行；返回 `batch_id`、变更数、备份/回执位置、撤销命令 | 必须带 `--confirm`；不提供隐式执行 |
-| `undo <batch-id>` | 调用现有账本/回执撤销路径 | 返回撤销结果与冲突列表 |
-| `cancel-plan <plan-id>` | 取消未执行计划 | 仅删除计划记录，不碰业务文件 |
+| `plan rename <dir>` | 生成标签改名/批量重命名计划 | `--policy quality\|title-artist\|artist-title`（默认 quality）；范围过滤 `--verdict`（可重复/逗号）、`--rel-path`（可重复；精确路径或目录前缀）、`--search`；`--ttl-minutes 5..10080`（默认 1440）；**不提供 `--select` / `--out`**；只写计划文件 `<dir>/.soniccheck/ai/plans/<plan_id>.json`，不写业务文件 / 状态库；空计划 `plan_id:null`、不落盘、exit 0 |
+| `plan organize <dir>` | 生成目录归整计划 | `--template`（默认 `DEFAULT_TEMPLATE` = `{artist}/{album}/{track2}{title}`）+ 同 `plan rename` 范围参数；安全模式开启时**直接拒绝**（`E_STATE_CONFLICT` 12，`details.reason="safe_mode_blocks_organize"`，不生成计划） |
+| `plan dedupe <dir>` | 生成重复组保留/隔离建议计划 | **未实现**：`E_NOT_IMPLEMENTED`（退出码 2），`PLANNED_SUBCOMMANDS`，BL-005 后置 |
+| `plan tag-write <dir>` | 生成标签写回计划 | **未实现**：`E_NOT_IMPLEMENTED`（退出码 2），`PLANNED_SUBCOMMANDS`，BL-005 后置（标签写回仍只在 GUI） |
+| `plans <dir>` | 列出计划摘要（默认只列未过期且 `created`） | 只读；`--limit 1..500`（默认 50）、`--all`（含终态与 `invalid`）；损坏文件以 `state="invalid"` 如实列出 |
+| `show-plan <dir> <plan_id>` | 查看计划全量 + 影响清单 | 只读；`--items-limit 1..10000`（默认 500）；已取消 / 已过期 / 已执行 / 已作废计划照常 exit 0 + warning（只读审计） |
+| `apply <dir> <plan_id> --confirm` | 校验计划后执行；返回 `batch_id`、变更数、备份/回执位置、撤销命令 | `--confirm` 为 flag 必填（缺 → `E_CONFIRM_REQUIRED` 11）；可选 `--expect-digest <sha256>`（不符 → `E_CONFIRM_MISMATCH` 11）、`--safe-mode auto\|on\|off`（默认 auto）；零写入顺序：设置 → 计划状态 → 确认 → 写锁（`<dir>/.soniccheck/write.lock`，占用 → `E_LIB_LOCKED` 14）→ 指纹校验（冲突 → 12，计划置 `conflict`）→ 执行 + journal 批次；安全模式下只复制到 `<曲库父>/<曲库名>_安全输出`（`reversible:false`） |
+| `undo <dir> <batch_id>` | 调用现有账本/回执撤销路径 | 执行需 `--confirm`（缺 → 11）；`--dry-run` 只读预览（不加锁、与 `--confirm` 同给以预览为准）；`--entry <source>:<id>`（可重复，source ∈ `journal` / `decision`）条目级；`--safe-mode auto\|on\|off`（安全模式开启时执行被拒 12，`--dry-run` 不受限）；返回撤销结果与跳过明细（已撤销 / 原条目失败 / 不可逆 / 当前无法撤销） |
+| `cancel-plan <dir> <plan_id>` | 取消未执行计划 | 写 `state=cancelled` 并**保留计划文件**（可审计、`show-plan` 可查；偏差 #3），不碰业务文件；已取消 / 已过期 → 10，已执行 / 已作废 → 12 |
 
-> 说明：`rename/organize/tag-write` 的底层能力优先复用 `core/renamer.py`、`core/tag_renamer.py`、`core/organizer.py`、`core/tag_writer.py`、`core/journal.py`；若现有实现只存在于 GUI 控制器中，需要先抽成 Qt-free 的服务函数，再让 GUI 与 CLI 共同调用。
+> 说明：`rename/organize/tag-write` 的底层能力优先复用 `core/renamer.py`、`core/tag_renamer.py`、`core/organizer.py`、`core/tag_writer.py`、`core/journal.py`；若现有实现只存在于 GUI 控制器中，需要先抽成 Qt-free 的服务函数，再让 GUI 与 CLI 共同调用。（**已落地**：`core/write_ops.py` 服务层 + `core/plan_store.py` / `core/wlock.py` / `core/settings_reader.py`；CLI 六命令与 GUI 五处写入口共用。）
 
 ---
 
@@ -446,6 +447,8 @@ tests/
 7. **MCP 适配**：是否在 CLI 稳定后提供 MCP Server，供具体 AI 客户端直接工具调用？
 
 **拍板状态（2026-12-27）**：以上 7 项按 PRD §8 的默认建议执行（ROADMAP §4 Q4）。追加 Q8~Q11：CLI 不带 ffmpeg（BL-028 / PRD B-16）；`E_FFMPEG_MISSING` 退出码 13；`E_INTERRUPTED` 退出码 130；部分失败新增 `E_PARTIAL_FAILED` + 退出码 6（`scan` / `apply` 通用）。详见 [ROADMAP_v3.1.1-v3.2.0.md](ROADMAP_v3.1.1-v3.2.0.md) §4。
+
+**Phase 3 拍板追加（2026-12-27，详见 `docs/tasks/TASK_AI_CLI_Phase3.md`）**：Q-01 `cancel-plan` 标 `cancelled` 保留计划文件；Q-02 其余 GUI 写入口（去重 / 隔离 / 还原 / 歌单 / 格式解锁）同期不加锁（已知边界）；Q-03 `undo` 执行需 `--confirm` 并提供 `--dry-run`；Q-04 新增 `E_PLAN_INVALID`（13）；Q-05 GUI 五处写入口切服务层作 Step 5 独立提交；Q-06 TTL 默认 1440 分钟；Q-07 安全模式 `undo` 执行拒绝（12，`--safe-mode off` 放行、`--dry-run` 不受限）；Q-08 整批 `undo` 补齐四类跳过明细。
 
 ---
 
