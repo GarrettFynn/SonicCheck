@@ -203,7 +203,7 @@ SonicCheck.exe --scan D:\Music --out report.html
 
 v3.2.0 起，发布包内多了一个面向 AI 助手与脚本的机器优先命令行入口 **`SonicCheckCLI.exe`**：解压后在 `SonicCheckCLI\` 子目录（与 `SonicCheck.exe` 同级）；源码运行等价于 `python -m cli`。它**不打开窗口**，**stdout 只有 JSON**（统一 envelope，`schema_version "1.0"`；`--format text` 出可读文本，`scan` 可切 `jsonl` 事件流），**失败必结构化**，**默认只读**，写操作一律「先生成计划、看清再确认、可撤销」。
 
-`SonicCheckCLI` 包本身**不带 ffmpeg**（约 51MB）：它会到同级 `SonicCheck` 的 `_internal/resources/ffmpeg/` 或系统 PATH 找；找不到返回 `E_FFMPEG_MISSING`（退出码 13），`doctor` 会列出全部候选路径。旧的无头参数 `--scan` / `--sentinel` 仍然保留，见下一节。
+`SonicCheckCLI` 包本身**不带 ffmpeg**（约 51MB）：它会到发布包根目录（与 `SonicCheck.exe` 同级）的 `_internal/resources/ffmpeg/` 或系统 PATH 找；找不到返回 `E_FFMPEG_MISSING`（退出码 13），`doctor` 会列出全部候选路径。旧的无头参数 `--scan` / `--sentinel` 仍然保留，见下一节。
 
 ### 18 个命令
 
@@ -211,7 +211,7 @@ v3.2.0 起，发布包内多了一个面向 AI 助手与脚本的机器优先命
 |---|---|---|
 | `capabilities` | 机器可读能力清单（18 命令、全局参数、错误码 / 退出码表、写策略） | 只读 |
 | `version` | 版本（应用 / 引擎 / schema） | 只读 |
-| `doctor <dir>` | 环境体检：ffmpeg / 配置目录 / 便携 / 曲库根 / 权限 / 状态库 / 写锁 / AI 配置 | 只读 |
+| `doctor [--dir <dir>]` | 环境体检：ffmpeg / 配置目录 / 便携 / 曲库根 / 权限 / 状态库 / 写锁 / AI 配置（`--dir` 可选） | 只读 |
 | `scan <dir>` | 扫描分析（`--threads 1..16` 默认 8、`--seconds 5..120` 默认 30、`--fresh` 忽略缓存） | 不改音频；写分析缓存 + 批次 |
 | `query <dir>` | 按六态 `--verdict` / 评分 `--min-score` `--max-score` / 标记 `--mark` / 关键字 `--search` 过滤排序分页（`--limit` 默认 100） | 只读 |
 | `report <dir>` | 证据报告（`--format json|md|html`，`md` / `html` 需配 `--out`） | 只写 `--out` |
@@ -236,7 +236,7 @@ v3.2.0 起，发布包内多了一个面向 AI 助手与脚本的机器优先命
 
 ```bat
 REM 体检：先看 ffmpeg、状态库、写锁是否被占用
-SonicCheckCLI.exe doctor D:\Music
+SonicCheckCLI.exe doctor --dir D:\Music
 
 REM 只读：扫描 → 查询 → 导出 HTML 报告
 SonicCheckCLI.exe scan D:\Music --threads 8 --seconds 30

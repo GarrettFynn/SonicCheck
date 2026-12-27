@@ -59,7 +59,7 @@
 - **AI CLI 套件**：协议 156 项 / Phase 1 174 项 / Phase 2 87 项 / Phase 2B 87 项 / Phase 3 313 项 / 冻结包 41 项（exe 存在时真跑，含六写命令冻结冒烟与「CLI 包不带 ffmpeg」断言）。
 - **服务层单测**：`test_write_ops_core.py` 104 项 / `test_settings_reader.py` 46 项 / `test_wlock.py` 32 项 / `test_plan_store.py` 81 项 / `test_gui_write_ops.py` 42 项。
 - **便携入口**：`test_portable_entry_v311.py` 21 项；**主题门禁**：`test_theme_p0.py` 101 项（含 §2b 对比度防回退）。
-- **冻结打包与冒烟**：待 Step 3 填（GUI `dist/SonicCheck`、CLI `dist/SonicCheckCLI` 文件数 / 体积、`SonicCheck_v3.2.0_win64.zip` 字节数与 SHA256、中文 + 空格路径任意 cwd 冒烟结果）。
+- **冻结打包与冒烟**：GUI `dist/SonicCheck` 290 文件 / 447.6MB（含内置 ffmpeg）；CLI `dist/SonicCheckCLI` 113 文件 / 51.2MB 且**不含 ffmpeg**；`tests/test_ai_cli_frozen.py` **41/41**（含 `app_version=3.2.0` 与六写命令冻结冒烟）；`dev/audit_slots_dynamic.py` 60 入口无异常。发布包 `SonicCheck_v3.2.0_win64.zip`（209,517,983 bytes，SHA256 `B88E634DD3B9CBAD26C405D436266EA0151B2E03328D60EA306BCC13E67302B5`）解压到**含中文与空格**的路径、从任意 cwd（`C:\`）实测（AC-P4-1）：`doctor --dir`（ffmpeg / ffprobe 经发布包 `_internal` 兄弟目录定位为 `ok`，写锁 `free`）、`scan`（2 首全部成功，exit 0）、`query`（matched 2 / returned 2；`--verdict fake_lossless --redact-paths` 时 `root=<ROOT>`）、`report --format html --out`（生成中文文件名报告）、`export --format csv --out`、`duplicates` / `sentinel`（exit 0）、`plan rename → show-plan → apply --confirm`（applied 2 / failed 0，文件落盘改名）→ `undo --confirm`（改名全部复原）全链路通过；旧 `SonicCheck.exe --scan <目录> --out <csv>` 退出码 0、CSV 正常产出。
 - **未做**：原生 125% / 150% DPI 真机复验、真机人工走查（沿用 v3.1.0 已知边界）。
 
 ## ⚠️ 已知问题与边界
@@ -71,13 +71,13 @@
 - **BL-008**：结果模型 `DisplayRole` / 排序筛选 / 旧控制器筛选 / 导出范围仍沿用二态 `is_fake` 契约（疑似升频暂归「仅真无损」侧）；屏幕绘制、Inspector、汇总卡、日志、查询明细与 CLI `query --verdict` 已用六态 `verdict_for`。
 - **BL-022**：`internal` 分支记忆回写（`docs/INDEX.md` / `docs/project-memory/` 停在 v3.0.0 批次 10）未做，需切 `internal` 分支单独处理。
 - 旧兼容入口保留隐藏对象未删（BL-016）；`docs/skill/`、`ui-design-runs/` 未入库（未获批准）。
-- 正式发版 zip：`SonicCheck_v3.2.0_win64.zip`（大小 / SHA256 发布后回填），GitHub Release 与 AtomGit 国内镜像附件同名同 SHA256，以各自 v3.2.0 发布页为准。Gitee 继续弃用（DEC-020），不推送也不发布。
+- 正式发版 zip：`SonicCheck_v3.2.0_win64.zip`（209,517,983 bytes，SHA256 `B88E634DD3B9CBAD26C405D436266EA0151B2E03328D60EA306BCC13E67302B5`），GitHub Release 与 AtomGit 国内镜像附件同名同 SHA256，以各自 v3.2.0 发布页为准（Release id / asset id / AtomGit attach id 发布后回填）。Gitee 继续弃用（DEC-020），不推送也不发布。
 
 ## 📥 下载
 
 | 文件 | 说明 |
 |---|---|
-| **SonicCheck_v3.2.0_win64.zip** | Windows 10/11 64 位，解压即用，ffmpeg 已内置；含 GUI（`SonicCheck.exe`）与 AI CLI（`SonicCheckCLI\SonicCheckCLI.exe`）；大小与 SHA256 发布后回填 |
+| **SonicCheck_v3.2.0_win64.zip** | Windows 10/11 64 位，解压即用，ffmpeg 已内置；含 GUI（`SonicCheck.exe`）与 AI CLI（`SonicCheckCLI\SonicCheckCLI.exe`）；209,517,983 bytes，SHA256 `B88E634DD3B9CBAD26C405D436266EA0151B2E03328D60EA306BCC13E67302B5` |
 
 - GitHub Release：待发布（草稿先行 → 上传资产 → 核对 SHA256 → Publish）
 - AtomGit 国内镜像：待同步（Release 与同名附件上架后回填 attach id 与直链实测结果）

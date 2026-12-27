@@ -58,7 +58,7 @@ FLAC、APE、WAV、AIFF（以及同目录下的 .lrc 歌词文件）
   源码运行：python -m cli
 
   常见用法：
-    SonicCheckCLI.exe doctor D:\Music
+    SonicCheckCLI.exe doctor --dir D:\Music
     SonicCheckCLI.exe scan D:\Music --threads 8 --seconds 30
     SonicCheckCLI.exe query D:\Music --verdict fake_lossless --min-score 60 --limit 20
     SonicCheckCLI.exe report D:\Music --format html --out D:\report.html
