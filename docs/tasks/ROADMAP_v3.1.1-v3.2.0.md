@@ -1,7 +1,7 @@
 # SonicCheck v3.1.1–v3.2.0 开发计划（下一阶段）
 
-> **状态**：计划稿 v0.8（2026-12-27）——Q1~Q11 已按推荐拍板（Q8~Q11 为 Phase 0 遗留的打包与退出码口径）；**v3.1.1 两项（BL-026 + BL-009）已本地提交（`f4e8c4d` 代码 / `0601f1a` 文档），未推送、发版待批准**；**v3.2.0 Phase 0（协议骨架）已完成**（AC-P0-1~4 全过）；**BL-001 / DEP-01（六态 Qt-free 抽取）已完成（2026-12-27）：`core/verdicts.py` + `tests/test_verdicts_core.py` 63 项**；**v3.2.0 Phase 1（只读 `scan` / `query` / `report` + Q8~Q11 落地）已完成（2026-12-27）：`tests/test_ai_cli_phase1.py` 174 项、冻结 CLI 50.6MB（不带 ffmpeg）、BL-028 关闭**；**v3.2.0 Phase 2（只读 `duplicates` / `receipts` / `advise` + `--redact-paths` + `E_BATCH_NOT_FOUND`）已完成（2026-12-27）：`tests/test_ai_cli_phase2.py` 87 项全过、协议 135 项、冻结 25 项（51.1MB）、全量门禁 54/54**；**v3.2.0 Phase 2B（只读余项 `verify` / `sentinel` / `export`，`PLANNED` 清到只剩 Phase 3 六项）已完成（2026-12-27）：`tests/test_ai_cli_phase2b.py` 86 项、协议 136 项、冻结 29 项（51.1MB）、全量门禁 55/55**｜**基线**：v3.1.0 已发布（2026-12-24；`APP_VERSION=3.1.0`、`SCHEMA_VERSION=6`、`ENGINE_VERSION=1`）
-> **配套文档**：[BACKLOG.md](BACKLOG.md)（需求池 BL-001~028）、[PRD_v3.2.0_AI接入CLI.md](PRD_v3.2.0_AI接入CLI.md)（评审稿 v1.0）、[TASK_AI_CLI接口.md](TASK_AI_CLI接口.md)（计划书；命令面、JSON 协议、代码架构、打包细节以它为准，本文不重复）、[TASK_AI_CLI_实施.md](TASK_AI_CLI_实施.md)（Phase 0 任务书与实施记录）、[AI_CLI.md](../design/AI_CLI.md)（CLI as-built）、[UI_SHELL.md](../design/UI_SHELL.md)、[VERDICT_STATES.md](../design/VERDICT_STATES.md)
+> **状态**：计划稿 v0.10（2026-12-27）——Q1~Q11 已按推荐拍板（Q8~Q11 为 Phase 0 遗留的打包与退出码口径）；**v3.1.1 两项（BL-026 + BL-009）已本地提交（`f4e8c4d` 代码 / `0601f1a` 文档），未推送、发版待批准**；**v3.2.0 Phase 0（协议骨架）已完成**（AC-P0-1~4 全过）；**BL-001 / DEP-01（六态 Qt-free 抽取）已完成（2026-12-27）：`core/verdicts.py` + `tests/test_verdicts_core.py` 63 项**；**v3.2.0 Phase 1（只读 `scan` / `query` / `report` + Q8~Q11 落地）已完成（2026-12-27）：`tests/test_ai_cli_phase1.py` 174 项、冻结 CLI 50.6MB（不带 ffmpeg）、BL-028 关闭**；**v3.2.0 Phase 2（只读 `duplicates` / `receipts` / `advise` + `--redact-paths` + `E_BATCH_NOT_FOUND`）已完成（2026-12-27）：`tests/test_ai_cli_phase2.py` 87 项全过、协议 135 项、冻结 25 项（51.1MB）、全量门禁 54/54**；**v3.2.0 Phase 2B（只读余项 `verify` / `sentinel` / `export`，`PLANNED` 清到只剩 Phase 3 六项）已完成（2026-12-27）：`tests/test_ai_cli_phase2b.py` 86 项、协议 136 项、冻结 29 项（51.1MB）、全量门禁 55/55**；**v3.2.0 Phase 3 前置已完成（2026-12-27，纯文档 + 只读实测）：设计书 `docs/design/WRITE_SERVICE.md`（Q-01~Q-06 按推荐拍板）、任务书 `docs/tasks/TASK_AI_CLI_Phase3.md`（Step 0~6）、Step 0 设置读取实测完成**；**v3.2.0 Phase 3 Step 1 已完成（2026-12-27）：`core/settings_reader.py` + `core/wlock.py` + `core/plan_store.py` 三个 Qt-free 模块 + 三套单测（46/46、32/32、81/81），本地提交 `216cca6`，全量门禁 58/58、动态巡检 60 入口通过；Step 2 待开工**｜**基线**：v3.1.0 已发布（2026-12-24；`APP_VERSION=3.1.0`、`SCHEMA_VERSION=6`、`ENGINE_VERSION=1`）
+> **配套文档**：[BACKLOG.md](BACKLOG.md)（需求池 BL-001~028）、[PRD_v3.2.0_AI接入CLI.md](PRD_v3.2.0_AI接入CLI.md)（评审稿 v1.0）、[TASK_AI_CLI接口.md](TASK_AI_CLI接口.md)（计划书；命令面、JSON 协议、代码架构、打包细节以它为准，本文不重复）、[TASK_AI_CLI_实施.md](TASK_AI_CLI_实施.md)（Phase 0 任务书与实施记录）、[AI_CLI.md](../design/AI_CLI.md)（CLI as-built）、[UI_SHELL.md](../design/UI_SHELL.md)、[VERDICT_STATES.md](../design/VERDICT_STATES.md)、[WRITE_SERVICE.md](../design/WRITE_SERVICE.md)（Phase 3 写操作服务层设计书 v1.0）、[TASK_AI_CLI_Phase3.md](TASK_AI_CLI_Phase3.md)（Phase 3 任务书）
 > **使用方式**：本文件只排顺序、范围、门禁与待拍板。每阶段开工前按 `docs/guide/DOCS_CONVENTION.md` 拆正式任务书（v3.1.1 → `TASK_v3.1.1_便携入口与对比度.md`；v3.2.0 → `TASK_AI_CLI_实施.md`）。所有代码与文档改动默认不提交、不推送；**发版动作需另行批准**。
 
 ---
@@ -18,7 +18,7 @@
 | 4 | Phase 1 | 只读 `scan` / `query` / `report` + Q8~Q11 落地 —— **已完成（2026-12-27，验收套件 174/174、门禁 53/53）** | M（1–2 天） | AC-P0-4 通过 + BL-001 完成 | v3.2.0 只读闭环没打通，Phase 2–4 无从谈起 |
 | 5 | Phase 2 | `duplicates` / `receipts` / `advise` + `--redact-paths` —— **已完成（2026-12-27，验收套件 87/87、协议 135、冻结 25、门禁 54/54）** | M（1–2 天） | Phase 1 退出 ✅ | v3.2.0 只读面不完整，AI 拿不到查重 / 回执 / 建议 |
 | 6 | Phase 2B | 只读余项 `verify` / `sentinel` / `export` —— **已完成（2026-12-27，验收套件 86/86、协议 136、冻结 29、门禁 55/55）** | S–M（0.5–1 天） | Phase 2 退出 ✅（按推荐：先把只读面补齐再进 Phase 3） | `verify` / `sentinel` / `export` 挂着 `E_NOT_IMPLEMENTED`，AI 拿不到传输校验 / 新歌哨兵 / 统一导出，只读面不闭合 |
-| 7 | Phase 3–4 | 受控写操作（`plan` / `apply` / `undo`）→ 冻结发布 | L（合计约 3–6 天） | 各阶段门禁（§2.5） | v3.2.0 主线空转 |
+| 7 | Phase 3–4 | 受控写操作（`plan` / `apply` / `undo`）→ 冻结发布；**Phase 3 前置已完成（2026-12-27：设计书 + 任务书 + Step 0 实测），Step 1 已完成（三个 `core` 模块 + 三套单测），Step 2 待开工** | L（合计约 3–6 天） | 各阶段门禁（§2.5）；Phase 3 进入条件已满足（DEP-02 方案确认 ✅） | v3.2.0 主线空转 |
 
 排序依据：**先修已发布版本的可达性缺口，再证伪最不确定的技术假设，最后才写量大面广的功能代码。** 第 1 步与第 2 步互不依赖，可并行；但 v3.1.1 是否单独发版由 §4 Q3 决定。
 
@@ -168,9 +168,9 @@
 | 编号 | 依赖 | 状态 | 本计划对应 |
 |---|---|---|---|
 | DEP-01 | 六态 Qt-free 单一实现 | **已完成（2026-12-27：`core/verdicts.py` + `tests/test_verdicts_core.py` 63 项，门禁 52/52）** | §0.1 第 3 步（BL-001，与 BL-008 合并设计） |
-| DEP-02 | Qt-free 写操作服务层 | 未做 | Phase 3 进入条件（BL-002） |
-| DEP-03 | 曲库写锁 / 单实例锁 | 未做（现只有 SQLite `timeout=30` + WAL） | Phase 3 新实现项（BL-003） |
-| DEP-04 | 无 Qt 读取安全模式 / 便携设置 | 未做（现走 QSettings） | Phase 3（BL-004） |
+| DEP-02 | Qt-free 写操作服务层 | **设计已定稿（2026-12-27，`docs/design/WRITE_SERVICE.md` v1.0，Q-01~Q-06 拍板）；代码未开工**（Phase 3 Step 2） | Phase 3 进入条件（BL-002）✅ 方案已确认 |
+| DEP-03 | 曲库写锁 / 单实例锁 | **Step 1 已落地（2026-12-27）**：`core/wlock.py`（`msvcrt.locking` 非阻塞、失败 → `E_LIB_LOCKED` / 14；锁区落在 EOF 之外；`probe` 非破坏性）+ `tests/test_wlock.py` 32 项（含跨进程） | Phase 3 新实现项（BL-003） |
+| DEP-04 | 无 Qt 读取安全模式 / 便携设置 | **Step 0 布局实测 + Step 1 已落地（2026-12-27）**：`core/settings_reader.py`（便携 INI / 注册表 / default / error 四来源，只读）+ `tests/test_settings_reader.py` 46 项 | Phase 3（BL-004） |
 | DEP-05 | 冻结 console 程序 stdout 实测 | **已验证（2026-12-27，AC-P0-4 通过）** | Phase 0 首要验收；实测记录见 §2.3 |
 | DEP-06 | 门禁基线 | 满足（51 套件全绿，含 v3.1.1 与 Phase 0 新增套件） | 每阶段收尾 |
 | DEP-07 | scanner 已排除 `.soniccheck` | 满足 | 验收时顺带断言 |
@@ -209,7 +209,7 @@
 | Phase 1 | 只读 `scan` / `query` / `report`（JSON / JSONL / Markdown），旧 `--scan` 保持兼容 —— **已完成（2026-12-27）** | AC-P0-4 通过 ✅ + BL-001 完成 ✅（`core/verdicts.py`）+ Q8~Q11 口径已落地 ✅（ffmpeg 兄弟目录候选、`E_PARTIAL_FAILED` / 6、`E_FFMPEG_MISSING` / 13、`E_INTERRUPTED` / 130） | AC-P1-1 ~ AC-P1-5 全过（`tests/test_ai_cli_phase1.py` 174 项）；与 core / GUI 六态一致（`verdict_counts` 六键齐全） | 1–2 天 | BL-001、BL-008 |
 | Phase 2 | `duplicates` / `receipts` / `advise`（纯规则，带 `rule_id` / `evidence` / `source`）+ `--redact-paths` + `E_BATCH_NOT_FOUND`(10) —— **已完成（2026-12-27）** | Phase 1 退出 ✅ | AC-P2-1 ~ AC-P2-7 全过（`tests/test_ai_cli_phase2.py` 87 项）；无写操作（只读断言音频与状态库字节不变） | 1–2 天 | — |
 | Phase 2B | 只读余项：`verify`（拿传输清单校验目标介质，`E_VERIFY_MISMATCH` / 5）+ `sentinel`（默认 dry-run，`--write` 才写新歌标记 + 哨兵快照）+ `export`（csv / html / md / json 到 `--out`，`E_NOTHING_TO_EXPORT` / 3）；`PLANNED` 清到只剩 Phase 3 六项 —— **已完成（2026-12-27）** | Phase 2 退出 ✅ | AC-P2B-1 ~ AC-P2B-8 全过（`tests/test_ai_cli_phase2b.py` 86 项）；verify / export / sentinel(dry-run) 只读零修改 | 0.5–1 天 | — |
-| Phase 3 | `plan` / `plans` / `show-plan` / `apply --confirm` / `undo` / `cancel-plan`；计划文件、TTL、指纹校验、曲库写锁、安全模式、journal 接入 | DEP-02 抽取方案确认 + Phase 2 退出 | AC-P3-1 ~ AC-P3-7（含并发 exit 14、安全模式） | 2–4 天 | BL-002、BL-003、BL-004 |
+| Phase 3 | `plan` / `plans` / `show-plan` / `apply --confirm` / `undo` / `cancel-plan`；计划文件、TTL、指纹校验、曲库写锁、安全模式、journal 接入 —— **前置 + Step 1 已完成（2026-12-27：三个 `core` 模块 + 三套单测），Step 2 服务层待开工** | DEP-02 抽取方案确认 ✅（设计书 + Q-01~Q-06 拍板）+ Phase 2 退出 ✅ | AC-P3-1 ~ AC-P3-7（含并发 exit 14、安全模式）+ 设计书 §6 的 AC-P3-8~20 | 2–4 天 | BL-002、BL-003、BL-004 |
 | Phase 4 | 冻结 `SonicCheckCLI.exe` 冒烟、发布文档、安装包说明（MCP 本期不做） | Phase 3 退出 | AC-P4-1 ~ AC-P4-2 | 1–2 天 | BL-007（后置） |
 
 **Phase 1 实施记录（2026-12-27，已完成；本地提交、未推送）**
@@ -240,6 +240,25 @@
 - 任务书：`docs/tasks/TASK_AI_CLI_Phase2B.md`（含实施记录与验收结果）；as-built 见 `docs/design/AI_CLI.md`（Phase 0 + 1 + 2 + 2B 合订版）。
 - 下一步：Phase 3 受控写操作（需先定 DEP-02 写操作抽取方案与 BL-002/003/004 落法）；BL-008 未动；推送 / v3.1.1 发版 / v3.2.0 发版均待批准。
 
+**Phase 3 前置实施记录（2026-12-27，已完成；纯文档 + 只读实测，代码未开工；本地提交 `bdfa73e` / `3c6ebce`，未推送）**
+
+- 设计书：新增 `docs/design/WRITE_SERVICE.md`（DEP-02 / DEP-03 / DEP-04 合并，**v1.0 定稿**）：现状代码事实（带行号）、12 条决策 D-01~D-12、四个新 `core` 模块的边界与签名（`write_ops.py` / `plan_store.py` / `wlock.py` / `settings_reader.py`）、命令面与参数表、apply 零写入顺序、指纹冲突分类、与 PRD / 计划书的 7 处偏差、补充验收 AC-P3-8~20、拍板记录、风险与回退。
+- 任务书：新增 `docs/tasks/TASK_AI_CLI_Phase3.md`：范围 12 项、明确不做、命令面与退出码矩阵、Step 0~6 分步（每步可独立提交回退）、AC-P3-1~7 + 补充验收、门禁命令、依赖表、实施记录（Step 0 已填）与验收结果（待填）。
+- Q-01~Q-06 按推荐拍板（设计书 §7）：`cancel-plan` 标 `cancelled` 并保留文件；其余 GUI 写入口（去重 / 隔离 / 还原 / 歌单 / 解锁）同期不加锁、登记为已知边界（靠指纹 + TTL 兜底）；`undo` 执行需 `--confirm` 并提供 `--dry-run`；新增 `E_PLAN_INVALID`(13)；GUI 切到服务层作为 Step 5 独立提交独立验收；计划 TTL 默认 1440 分钟。
+- Step 0 设置读取实测（只读，探针脚本放 `%TEMP%`）：便携 INI 为 `[settings]` 段 + 键 `safe` / `marks\true` / `marks\fake` / `marks\position`（bool 存 `true`/`false`，`configparser` 可读）；注册表（一次性测试组织名，测完即删）`QSettings(ORG, APP)` → `HKCU\Software\<ORG>\<APP>`，`settings/safe` 为子键 `settings` 下的 **REG_SZ 字符串 `'true'`**，`settings/marks/*` 在子键 `settings\marks` 下，`winreg` 无 Qt 回读与 QSettings 一致。本机 `HKCU\Software\SonicCheck` 存在但为空、实际设置键 `HKCU\Software\SonicCheck\SonicCheck` 不存在 → 读取走「键不存在 → 默认值」，不是「读取失败」。
+- 与 PRD / 计划书的 7 处偏差待回写 PRD（US-09~US-11、EX-17、F-2、计划书 §5.4）：命令统一带 `<dir>`；安全模式下 organize 拒绝执行（只 rename 走安全输出）；`cancel-plan` 保留文件；`--confirm` 为 flag、`E_CONFIRM_MISMATCH` 用于 `--expect-digest` 不符；`undo` 需 `--confirm` + `--dry-run`；范围参数用 `--verdict` / `--rel-path` / `--search` 取代语义未定义的 `--select`；`plan dedupe` / `plan tag-write` 明确 `E_NOT_IMPLEMENTED`（BL-005 后置）。
+- 未做（前置收尾时的状态，Step 1 落地见下一块）：Step 1~6 全部未开工（`core/settings_reader.py` / `wlock.py` / `plan_store.py` / `write_ops.py` 与 CLI 六命令都不存在）；`docs/guide/ONBOARDING.md` 未提 Phase 3 前置（留到 Step 6 一并回写）；BL-008 未动；推送 / v3.1.1 发版 / v3.2.0 发版均待批准。
+
+**Phase 3 Step 1 实施记录（2026-12-27，已完成；三个新 `core` 模块 + 三套单测，零既有文件改动；代码 + 测试一个本地提交 `216cca6`，未推送）**
+
+- `core/settings_reader.py`（新）：无 Qt 读用户设置，四种来源 `portable-ini` / `registry` / `default` / `error`（`error` 时写命令必须拒绝执行，不得当成「安全模式关」）；`resolve_safe_mode` / `describe` / `apply_marks_config` / `settings_source_is_usable`；只读，不写注册表、不写设置文件。
+- `core/wlock.py`（新）：`<root>/.soniccheck/write.lock` + `msvcrt.locking(LK_NBLCK)` 非阻塞，失败 → `LockBusy`（`E_LIB_LOCKED` / 14）；**锁区 `LOCK_OFFSET=65536` 落在 EOF 之外**（探针实测 Windows 字节范围锁是强制锁，锁第 0 字节会让别的句柄读该文件直接 `PermissionError`）；holder 诊断 JSON 写文件前部（上限 4096 字节），放锁后清空、锁文件保留；`probe_write_lock` 非破坏性（不取锁、不建目录、不写盘），用 ctypes `OpenProcess` + `GetExitCodeProcess` 判 pid 存活。
+- `core/plan_store.py`（新）：`<root>/.soniccheck/ai/plans/<plan_id>.json`、临时文件 + `os.replace` 原子写、`PLAN_SCHEMA="cli.plan/1.0"`、`plan_digest`（对 `{kind, params, items(src/dst/kind), safe_mode, marks_config}` 取 sha256，**不含**指纹字段）、TTL 5..10080（默认 1440）懒过期、状态机 `created → applied / cancelled / conflict`（`expired` 为读取时派生）、终态文件保留、plan_id 正则防路径穿越、损坏文件以 `state="invalid"` 如实列出；类型化异常带 `.code` / `.details`。
+- 门禁：`tests/test_settings_reader.py` 46/46、`tests/test_wlock.py` 32/32（含跨进程 `subprocess`）、`tests/test_plan_store.py` 81/81；`tests/run_all.py` **58/58 套件**（基线 55 + 新增 3）；`dev/audit_slots_dynamic.py` 60 入口无异常。
+- 实施中对设计书的三处主动偏离（已回写设计书 §3.2 / §3.3 / §9）：① `probe_write_lock` 不取锁；② 低层抛类型化异常，`WriteOpError` 统一包装留到 Step 2；③ 锁区移到 EOF 之外 + 放锁后清空 holder。
+- 不变量保持：`APP_VERSION=3.1.0`、`ENGINE_VERSION=1`、`SCHEMA_VERSION=6`、`core/analyzer.py` 零改动、`cli/` 仍 12 命令且无 Qt import；三个新模块导入后 `sys.modules` 无 `PyQt6` / `widgets`。
+- 下一步：Step 2 服务层 `core/write_ops.py`（只做编排，统一 `WriteOpError`）+ `tests/test_write_ops_core.py`；与 PRD / 计划书的 7 处偏差仍待回写 PRD。
+
 ### 2.5 阶段门禁（每阶段收尾）
 
 1. `python tests/run_all.py` 全绿；改 GUI 接线加跑 `python dev/audit_slots_dynamic.py`。
@@ -263,6 +282,8 @@
 ---
 
 ## 4. 待拍板事项（Q1~Q11 已于 2026-12-27 按推荐拍板）
+
+> Phase 3 另有一批 Q-01~Q-06（设计书 §7），同样已于 2026-12-27 按推荐拍板，与本节 Q1~Q11 不是同一批；结论与连带动作见 `docs/design/WRITE_SERVICE.md` §7。
 
 > 拍板结论：Q1 判定 BL-026 是漏了入口并补；Q2 入口放工作台健康卡；Q3 v3.1.1 单独发版（**打包 / 发布 / 推送仍需另行批准**）；Q4 v3.2.0 立项、PRD §0 四项按默认建议；Q5 BL-001 与 BL-008 合并设计、实施分开；Q6 本轮文档入库（排除 `docs/skill/` 与 `dev/_*.txt`，后者加 `.gitignore`）；Q7 internal 回写只本地提交、不推远端；Q8 CLI 不带 ffmpeg（Phase 1 落地）；Q9 `E_FFMPEG_MISSING` 退出码 13；Q10 `E_INTERRUPTED` 退出码 130；Q11 部分失败新增 `E_PARTIAL_FAILED` + 退出码 6（`scan` / `apply` 通用）。
 
@@ -296,3 +317,5 @@
 | 2026-12-27 | v0.6 | v3.2.0 Phase 1 完成：只读 `scan` / `query` / `report` 落地（`cli/library.py`、`cli/rows.py`、`cli/commands/scan.py` / `query.py` / `report.py`，`cli/args.py` / `cli/app.py` 重写，`scan --format jsonl` 事件流，`report` json/md/html 共用同一份 doc）；Q8~Q11 全部落地（冻结 CLI 去 ffmpeg：364.0MB → 50.6MB，BL-028 关闭；`E_PARTIAL_FAILED`=6、`E_FFMPEG_MISSING`=13、`E_INTERRUPTED`=130 实测；失败不写 `--out`、DRM 行挂标记、`--mark` 取值校验三处坑已修）；新套件 `tests/test_ai_cli_phase1.py` 174 项，协议 132 项、冻结 19 项，全量门禁 53/53、动态巡检 60 入口通过；as-built 重写 `docs/design/AI_CLI.md`，回写 `TASK_AI_CLI_实施.md`（Phase 1 节）、`BACKLOG.md`、`ONBOARDING.md`、`handoff/INDEX.md`（续五）；下一批 = Phase 2。发版动作仍未执行 |
 | 2026-12-27 | v0.7 | v3.2.0 Phase 2 完成：只读 `duplicates` / `receipts` / `advise` 落地（`cli/dupdetect.py` 复用 `core.deduper.find_duplicate_groups`、`cli/commands/duplicates.py` / `receipts.py` / `advise.py`，`LibraryDB` 只读挂接不 close/checkpoint）；全局 `--redact-paths`（data / warnings / error.details / report 正文落盘 / scan jsonl 事件，`meta.out` 保留实际路径）；新增 `E_BATCH_NOT_FOUND`=10、退出码 10 含义扩写；`IMPLEMENTED` 9 命令、`PLANNED` 9 个；新套件 `tests/test_ai_cli_phase2.py` 87 项，协议 135 项、冻结 25 项，重新 PyInstaller 打包 51.1MB（不带 ffmpeg），全量门禁 54/54、动态巡检 60 入口通过；独立任务书 `docs/tasks/TASK_AI_CLI_Phase2.md`，as-built 回写 `docs/design/AI_CLI.md`（Phase 0+1+2 合订），回写 `BACKLOG.md`、`ONBOARDING.md`、`handoff/INDEX.md`（续六）；下一批（待用户定）= Phase 3 受控写操作（需先定 DEP-02 抽取方案）或 `verify` / `sentinel` / `export`。发版动作仍未执行 |
 | 2026-12-27 | v0.8 | v3.2.0 Phase 2B 完成：只读余项 `verify` / `sentinel` / `export` 落地（`cli/commands/verify.py` / `sentinel.py` / `export.py`、`cli/library.py::fetch_export_rows`、`cli/commands/report.py::collect_report_rows`）；新增 `E_NOTHING_TO_EXPORT`=3、`E_MANIFEST_INVALID`=13，退出码 5 首次落地（`E_VERIFY_MISMATCH`）；`IMPLEMENTED` 12 命令、`PLANNED` 只剩 Phase 3 六项；`writes_state_db` = `["scan","sentinel"]`；新套件 `tests/test_ai_cli_phase2b.py` 86 项，协议 136 项、冻结 29 项，重新打包 51.1MB（不带 ffmpeg），全量门禁 55/55、动态巡检 60 入口通过；任务书 `docs/tasks/TASK_AI_CLI_Phase2B.md`，as-built 回写 `docs/design/AI_CLI.md`，回写 `BACKLOG.md`、`ONBOARDING.md`、`handoff/INDEX.md`（续七）；下一批 = Phase 3 受控写操作（先定 DEP-02）。发版动作仍未执行 |
+| 2026-12-27 | v0.9 | v3.2.0 Phase 3 前置完成（纯文档 + 只读实测，代码未开工）：新增设计书 `docs/design/WRITE_SERVICE.md` v1.0（DEP-02 / DEP-03 / DEP-04 合并；12 条决策 D-01~D-12；四个新 `core` 模块边界；命令面与参数表；apply 零写入顺序；指纹冲突分类；与 PRD / 计划书 7 处偏差；补充验收 AC-P3-8~20）与任务书 `docs/tasks/TASK_AI_CLI_Phase3.md`（Step 0~6、AC、门禁命令、依赖表）；Q-01~Q-06 按推荐拍板（cancel 保留文件 / 其余 GUI 写入口同期不加锁 / `undo` 需 `--confirm` + `--dry-run` / 新增 `E_PLAN_INVALID`(13) / GUI 切换作 Step 5 独立提交 / TTL 默认 1440 分钟）；Step 0 设置读取实测（便携 INI 与注册表两条布局已验证，本机无真实用户设置）；回写 §0.1 / §2.2 / §2.4 / §4 与 `BACKLOG.md`（BL-002~004 转「待办」）、`handoff/INDEX.md`（续八）；下一批 = Phase 3 Step 1（`core/settings_reader.py` + `wlock.py` + `plan_store.py` + 三套单测）。发版动作仍未执行 |
+| 2026-12-27 | v0.10 | v3.2.0 Phase 3 Step 1 完成：新增 `core/settings_reader.py`（无 Qt 读设置，四来源 `portable-ini` / `registry` / `default` / `error`，只读）、`core/wlock.py`（`<root>/.soniccheck/write.lock` + `msvcrt.locking(LK_NBLCK)`，失败 → `LockBusy` / `E_LIB_LOCKED` 14；锁区 `LOCK_OFFSET=65536` 落在 EOF 之外；放锁清空 holder、锁文件保留；`probe_write_lock` 非破坏性）、`core/plan_store.py`（`<root>/.soniccheck/ai/plans/<plan_id>.json`、原子写、`cli.plan/1.0`、`plan_digest` 不含指纹、TTL 5..10080 默认 1440 懒过期、状态机 `created→applied/cancelled/conflict`、终态保留、plan_id 正则防穿越、损坏文件以 `state="invalid"` 列出、类型化异常带 `.code` / `.details`）；三套新单测 46/46、32/32（含跨进程）、81/81，全量门禁 58/58（基线 55 + 新增 3）、动态巡检 60 入口通过；零既有文件改动，`APP_VERSION` / `ENGINE_VERSION` / `SCHEMA_VERSION` / `analyzer` 全部未动；设计书升 v1.1 并回写三处实施偏离（probe 不取锁 / 低层类型化异常 / 锁区移出 EOF），任务书与 `handoff/INDEX.md`（续九）同步；代码 + 测试本地提交 `216cca6`，未推送；下一批 = Phase 3 Step 2（`core/write_ops.py` 服务层）。发版动作仍未执行 |

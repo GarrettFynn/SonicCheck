@@ -1,6 +1,6 @@
 # SonicCheck 写操作服务层设计书（DEP-02 / DEP-03 / DEP-04）
 
-> 状态：设计稿 **v1.0（2026-12-27 定稿）**：Q-01~Q-06 已按推荐拍板（§7），Step 0「设置读取实测」已完成（§1.3 / §3.4）；本文只定方案，**未实施代码**
+> 状态：设计稿 **v1.1（2026-12-27，Step 1 已实施）**：Q-01~Q-06 已按推荐拍板（§7），Step 0「设置读取实测」已完成（§1.3 / §3.4），**Step 1 三个模块 + 三套单测已落地并本地提交 `216cca6`**（实施偏离与门禁见 §9）；Step 2 服务层及以后**未实施**
 > 对应：PRD [PRD_v3.2.0_AI接入CLI.md](../tasks/PRD_v3.2.0_AI接入CLI.md) §2.2 DEP-02 / DEP-03 / DEP-04、§5 F-2 / F-3 / F-4、§6 EX-05~EX-09 / EX-16 / EX-17；计划书 [TASK_AI_CLI接口.md](../tasks/TASK_AI_CLI接口.md) §5.4、§七、§9.2；需求池 [BACKLOG.md](../tasks/BACKLOG.md) BL-002 / BL-003 / BL-004；排期 [ROADMAP_v3.1.1-v3.2.0.md](../tasks/ROADMAP_v3.1.1-v3.2.0.md) §2.4 Phase 3
 > 落地任务书：[TASK_AI_CLI_Phase3.md](../tasks/TASK_AI_CLI_Phase3.md)（按本文拆步）
 > 一句话：把「计划 → 确认 → 执行 → 记账 → 撤销」这套写操作编排从 `app_controllers.py` 抽成 **Qt-free 的 `core/` 服务层**，CLI 只做参数解析与 envelope 封装；配套补三件 CLI 现在没有的东西——**计划文件存储（TTL + 指纹 + 状态机）**、**曲库写锁（退出码 14）**、**无 Qt 读取用户设置（安全模式 + 质量标记）**。
@@ -135,6 +135,9 @@ def verify_plan(plan: PlanRecord) -> list[Conflict]
 | 状态机 | `created` → `applied`（成功）/ `cancelled`（cancel-plan）/ `conflict`（apply 指纹校验失败，作废）/ `expired`（超 TTL，读取时判定）。**冲突后不得复用**（PRD F-3） |
 | 终态保留 | `applied` / `cancelled` / `conflict` 文件保留（审计链，与 journal「只追加」一致）；`plans` 默认只列 `created` 且未过期 |
 | 字段 | `root` / `kind` / `params` / `safe_mode` + `safe_mode_source` / `marks_config` / `items[{src, dst, kind, reason, src_size, src_mtime}]` / `skipped[{path, why}]` / `stats` / `created_at` / `expires_at` / `state` / `batch_id` / `applied_at` / `cli_schema_version` / `app_version` / `engine_version` |
+| 异常 | 类型化异常带 `.code` / `.details`：`PlanNotFoundError`→`E_PLAN_NOT_FOUND`、`PlanInvalidError`→`E_PLAN_INVALID`、`PlanExpiredError`→`E_PLAN_EXPIRED`、`PlanCancelledError`→`E_PLAN_CANCELLED`、`PlanStateError`→`E_STATE_CONFLICT`；服务层 Step 2 统一包成 `WriteOpError`（§9 偏离 ②） |
+| 派生字段 | `load_plan` 返回值额外带 `expired` / `effective_state`（**不落盘**，过期的 `state` 仍是 `created`） |
+| 列表 | `list_plans(root, include_terminal=False, limit=50, now=None)` 返回摘要（无 `items`）；损坏文件以 `state="invalid"` + `error` 如实列出并占 `limit` 名额；按 `created_at` 倒序，损坏条目排最后 |
 
 > 与 PRD 的一处字面偏差：PRD F-2 写 `cancel-plan` 是「删除计划记录」。推荐改为**写 `state=cancelled` 并保留文件**（可审计、`show-plan` 仍可查、AI 误取消后能复盘）；如需严格按 PRD 删除，代价是丢失审计链。→ 见 §7 Q-01。
 
@@ -142,12 +145,27 @@ def verify_plan(plan: PlanRecord) -> list[Conflict]
 
 ```python
 @contextmanager
-def library_write_lock(root: str, *, command: str): ...   # 失败抛 WriteOpError("E_LIB_LOCKED")
-def probe_write_lock(root: str) -> dict                   # doctor 用：只读探测，不抛错
+def library_write_lock(root: str, *, command: str = ""): ...   # 拿不到抛 LockBusy
+def probe_write_lock(root: str) -> dict                        # doctor 用：只读探测，不抛错
+def lock_path(root: str) -> Path
+def read_holder(path) -> dict
 ```
 
-- 锁文件 `<root>/.soniccheck/write.lock`；用 `msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)` 锁第 1 字节，**非阻塞**；进程退出 / 崩溃由 OS 自动释放 → 不存在陈旧锁。
-- 持锁后把 `{pid, command, started_at, host}` 写进锁文件（仅诊断用）；`E_LIB_LOCKED` 的 `details` 给 `lock_path` + `holder`。
+- 锁文件 `<root>/.soniccheck/write.lock`；用 `msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)` **非阻塞**锁；
+  进程退出 / 崩溃由 OS 自动释放 → 不存在陈旧锁。
+- **锁区在 EOF 之外**：`LOCK_OFFSET = 65536`、`LOCK_BYTES = 1`，文件本体只放持有者诊断 JSON
+  （上限 `MAX_HOLDER_BYTES = 4096` < `LOCK_OFFSET`）。原因（2026-12-27 探针实测）：Windows 字节范围锁是
+  **强制锁**，锁住第 0 字节后别的句柄连**读**整个文件都 `PermissionError`，`doctor` / `LockBusy`
+  会拿不到持有者信息；锁在 EOF 之外则互斥照旧、诊断人人可读（详见 §9 偏离 ③）。
+- 持锁后把 `{pid, command, started_at, host}` 写进锁文件前部（仅诊断用）；`LockBusy.details` 给
+  `lock_path` + `holder`。**放锁后清空文件**（只清自己的记录），避免 `probe` 把「已放锁但进程还活着」
+  误判成占用；锁文件本身保留不删（删除后他人新建同名文件会让互斥失效）。
+- `probe_write_lock` **非破坏性**：不取锁、不建目录 / 文件、不写任何内容（详见 §9 偏离 ①）。
+  返回 `{lock_path, lock_file, locked, holder, holder_pid_alive, checked, error}`；
+  `locked = 锁文件有 holder 且其 pid 存活`（Windows 用 `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)`
+  + `GetExitCodeProcess == STILL_ACTIVE` 判活，**绝不** `os.kill(pid, 0)`；权限拒绝按存活处理）。
+- 异常：`LockBusy`（`code="E_LIB_LOCKED"`、`retryable=True`）、`LockUnavailable`（锁机制不可用，如目录建不了）。
+  低层抛类型化异常、**不直接抛 `WriteOpError`**——服务层 Step 2 统一包装（详见 §9 偏离 ②）。
 - 锁粒度 = 一次 `apply` / 一次 `undo`（含其 `begin_batch` 的整库 `.bak`）。只读命令不加锁。
 - `doctor` 增加 `write_lock` 检查项：探测到被占用 → `checks[].ok=false` + `locked=true`，**不抛错误码**（与 ffmpeg 检查同口径）。
 
@@ -269,14 +287,15 @@ mark_true = _read(r"settings\marks", "true", DEFAULT_MARK_TRUE)
 
 | 套件 | 覆盖 |
 |---|---|
-| `tests/test_write_ops_core.py`（新） | 服务层单测：计划构建与 core 原语等价、指纹与冲突分类、apply 记账口径（`reversible` / `ACTION_COPY`）、undo 预览与执行、Qt-free 导入审计 |
-| `tests/test_plan_store.py`（新） | 原子写、TTL 懒过期、状态机、`plan_digest` 稳定性、损坏 / 版本不符 → `E_PLAN_INVALID` |
-| `tests/test_wlock.py`（新） | 取锁 / 冲突 / 释放；跨进程用 `subprocess` 起第二个 CLI 验证 14 |
-| `tests/test_ai_cli_phase3.py`（新） | AC-P3-1~7 + §6 补充验收；零写入断言（缺 `--confirm` / 过期 / 指纹冲突 / 锁冲突 / 设置读不到）；错误码矩阵；`--redact-paths`；`undo --dry-run` |
+| `tests/test_write_ops_core.py`（新，Step 2） | 服务层单测：计划构建与 core 原语等价、指纹与冲突分类、apply 记账口径（`reversible` / `ACTION_COPY`）、undo 预览与执行、Qt-free 导入审计 |
+| `tests/test_settings_reader.py`（新，Step 1 ✅） | Qt-free 导入审计（不加载 PyQt6 / 不写注册表）、INI 布局与 bool 口径、注册表「键不存在 → default / 读不了 → error」、选路与 `resolve_safe_mode` / `describe` / `apply_marks_config` |
+| `tests/test_plan_store.py`（新，Step 1 ✅） | 原子写、TTL 懒过期、状态机、`plan_digest` 稳定性（含指纹不入摘要）、损坏 / 版本不符 / 缺字段 / 摘要不符 / plan_id 不一致 → `E_PLAN_INVALID`、防路径穿越、只写 plans 目录 |
+| `tests/test_wlock.py`（新，Step 1 ✅） | 取锁 / 冲突 / 释放、同进程与跨进程（`subprocess`）互斥、`probe` 非破坏性、陈旧 holder 判活、放锁清空 |
+| `tests/test_ai_cli_phase3.py`（新，Step 3+） | AC-P3-1~7 + §6 补充验收；零写入断言（缺 `--confirm` / 过期 / 指纹冲突 / 锁冲突 / 设置读不到）；错误码矩阵；`--redact-paths`；`undo --dry-run` |
 | `tests/test_ai_cli_protocol.py`（改） | 18 命令、`planned` 为空、`subcommands`、`E_PLAN_INVALID`、写命令 `read_only/writes/writes_state_db/writes_plan_file`、`write_operations.available` |
 | `tests/test_ai_cli_frozen.py`（改） | 冻结包冒烟：`plan rename`（只写计划文件）+ `undo --dry-run` + `apply` 缺 `--confirm` → 11 |
-| `tests/run_all.py` | 全绿（预计 58~60 套件） |
-| `dev/audit_slots_dynamic.py` | Step 5 改 GUI 接线后必跑（60 入口） |
+| `tests/run_all.py` | 全绿；Step 1 后实测 **58 套件**（基线 55 + 新增 3） |
+| `dev/audit_slots_dynamic.py` | Step 5 改 GUI 接线后必跑（60 入口）；Step 1 未改 GUI 接线，仍跑通（60 入口无异常） |
 
 不变量：`APP_VERSION` 仍 `3.1.0`（发版另批）、`ENGINE_VERSION=1`、`SCHEMA_VERSION=6`、`core/analyzer.py` 零改动、`cli/` 无 Qt import。
 
@@ -334,3 +353,33 @@ mark_true = _read(r"settings\marks", "true", DEFAULT_MARK_TRUE)
 | 计划文件含绝对路径 | 隐私 | stdout 用 `--redact-paths` 脱敏（`data` 给 `rel_path`）；计划文件必须保留真实路径才能执行 | 无 |
 | `msvcrt` 仅 Windows | 跨平台不可用 | 与 B-13「仅 Windows 10/11 x64」一致；非 Windows 直接 `E_INTERNAL` 并说明 | 无 |
 | 嵌套子命令改动 `cli/args.py` | 影响既有 12 个命令的解析 | 只在 `COMMAND_SUBCOMMANDS` 命中的命令启用；协议套件回归 136 项 | `git revert` args 改动 |
+
+---
+
+## 9. Step 1 实施记录（2026-12-27）
+
+Step 1 交付三个 Qt-free 模块 + 三套单测，**未改任何既有代码**（`core/analyzer.py`、`cli/`、GUI 全部零改动），
+代码与测试一个本地提交 `216cca6`（未推送、未发版）。
+
+| 模块 | 实测结果 |
+|---|---|
+| `core/settings_reader.py` | `tests/test_settings_reader.py` **46/46** |
+| `core/wlock.py` | `tests/test_wlock.py` **32/32**（含跨进程 `subprocess`） |
+| `core/plan_store.py` | `tests/test_plan_store.py` **81/81** |
+| 门禁 | `tests/run_all.py` **58/58 套件**（基线 55 + 新增 3）；`dev/audit_slots_dynamic.py` 60 入口无异常 |
+
+### 9.1 实施中对本设计书的三处主动偏离（已在上文 §3.2 / §3.3 同步）
+
+| # | 原设计 | 实际落地 | 理由 |
+|---|---|---|---|
+| ① | `probe_write_lock` 探测「能不能拿到锁」 | **非破坏性探测**：不取锁、不建目录 / 文件、不写盘；改为「锁文件是否有 holder + 其 pid 是否存活」 | 探测若真去取锁，会让并发的 `apply` 误报 `E_LIB_LOCKED`(14)——`doctor` 变成写操作的干扰源 |
+| ② | 低层直接抛统一 `WriteOpError(code, message, details)` | 低层抛**类型化异常**（`LockBusy` / `LockUnavailable` / `Plan*Error`），都带 `.code` + `.details`；`WriteOpError` 统一包装留到 **Step 2** 服务层 | core 低层不该依赖 CLI 的错误类型；类型化异常在 GUI 侧也能直接用；服务层仍统一成一个出口，CLI 映射不变 |
+| ③ | 锁「第 1 字节」 | **锁区落在 EOF 之外**（`LOCK_OFFSET=65536`），holder 诊断 JSON 写文件前部、上限 4096 字节；放锁后清空 holder、锁文件保留 | Windows 字节范围锁是**强制锁**：锁住第 0 字节后，其他句柄**读**该文件直接 `PermissionError`（探针实测），`doctor` 与 `LockBusy.details.holder` 会全部拿不到信息。锁在 EOF 之外互斥照旧、诊断人人可读 |
+
+### 9.2 落地确认的不变量
+
+- `APP_VERSION=3.1.0`、`ENGINE_VERSION=1`、`SCHEMA_VERSION=6`（计划走文件式存储，不升 schema）；`core/analyzer.py` 零改动。
+- 三个新模块 Qt-free（导入后 `sys.modules` 无 `PyQt6` / `widgets`；源码不 import Qt / GUI 模块、不出现 `QSettings`）；`settings_reader` 只读（不写注册表、不写设置文件）。
+- 计划文件只落在 `<root>/.soniccheck/ai/plans/`，`core.scanner` 已排除 `.soniccheck`（计划不会被当音频枚举）。
+- `wlock` 只在持锁期间写锁文件前部的诊断 JSON；`probe_write_lock` 全程零写入。
+

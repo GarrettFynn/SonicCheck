@@ -1,6 +1,6 @@
 # AI CLI 实施（v3.2.0 Phase 3：受控写操作 `plan` / `plans` / `show-plan` / `apply` / `undo` / `cancel-plan`）
 
-状态：**Step 0 已完成（2026-12-27），Step 1 待开工**｜前置设计书 [WRITE_SERVICE.md](../design/WRITE_SERVICE.md) **v1.0 已定稿**，Q-01~Q-06 已按推荐拍板｜对应计划书 [TASK_AI_CLI接口.md](TASK_AI_CLI接口.md) §5.4、§七、§9.2｜PRD [PRD_v3.2.0_AI接入CLI.md](PRD_v3.2.0_AI接入CLI.md) US-09~US-11、F-2~F-4、EX-05~EX-09、EX-16、EX-17、AC-P3-1~7｜需求池 [BACKLOG.md](BACKLOG.md) BL-002 / BL-003 / BL-004｜排期 [ROADMAP_v3.1.1-v3.2.0.md](ROADMAP_v3.1.1-v3.2.0.md) §2.4 Phase 3
+状态：**Step 0、Step 1 已完成（2026-12-27），Step 2 待开工**｜前置设计书 [WRITE_SERVICE.md](../design/WRITE_SERVICE.md) **v1.1（Step 1 已实施）**，Q-01~Q-06 已按推荐拍板｜对应计划书 [TASK_AI_CLI接口.md](TASK_AI_CLI接口.md) §5.4、§七、§9.2｜PRD [PRD_v3.2.0_AI接入CLI.md](PRD_v3.2.0_AI接入CLI.md) US-09~US-11、F-2~F-4、EX-05~EX-09、EX-16、EX-17、AC-P3-1~7｜需求池 [BACKLOG.md](BACKLOG.md) BL-002 / BL-003 / BL-004｜排期 [ROADMAP_v3.1.1-v3.2.0.md](ROADMAP_v3.1.1-v3.2.0.md) §2.4 Phase 3
 
 ## 背景与目标
 
@@ -70,7 +70,7 @@ Phase 3 是 v3.2.0 风险最高的一批：它第一次让 CLI 真正改用户�
 | 步 | 内容 | 主要改动文件 | 验证 | 回退 |
 |---:|---|---|---|---|
 | 0 | ✅ **已完成（2026-12-27）** 只读实测：注册表布局（`HKCU\Software\SonicCheck\SonicCheck\settings` 与 `...\settings\marks`）与便携 INI 复验；结论已回写设计书 §1.3 / §3.4 | 无代码改动（探针脚本放 `%TEMP%`） | 探针输出 + 设计书回写（见「实施记录」） | 无（只读；一次性测试键测完已删） |
-| 1 | 设置读取 + 写锁 + 计划存储三个 `core` 模块 | `core/settings_reader.py`、`core/wlock.py`、`core/plan_store.py`（新） | `tests/test_settings_reader.py`、`tests/test_wlock.py`、`tests/test_plan_store.py`；Qt-free 导入审计 | 删三个新文件（无既有文件改动） |
+| 1 | ✅ **已完成（2026-12-27）** 设置读取 + 写锁 + 计划存储三个 `core` 模块 | `core/settings_reader.py`、`core/wlock.py`、`core/plan_store.py`（新，零既有文件改动） | `tests/test_settings_reader.py` 46/46、`tests/test_wlock.py` 32/32、`tests/test_plan_store.py` 81/81；`run_all.py` 58/58；`audit_slots_dynamic.py` 60 入口 | 删三个新文件（无既有文件改动） |
 | 2 | 写操作服务层 | `core/write_ops.py`（新） | `tests/test_write_ops_core.py`：计划与 core 原语等价、指纹 / 冲突分类、记账口径（`reversible` / `ACTION_COPY`）、undo 预览与执行 | 删新文件 |
 | 3 | CLI 接线（六命令 + 子命令 + 错误码 + capabilities + doctor 锁检查） | `cli/args.py`、`cli/errors.py`、`cli/library.py`、`cli/app.py`、`cli/commands/{plan,plans,show_plan,apply,undo,cancel_plan}.py`（新）、`cli/commands/capabilities.py`、`cli/commands/doctor.py` | `python -m cli capabilities`（18 命令、`planned` 为空、`subcommands`）；六命令 `--help` envelope；`tests/test_ai_cli_protocol.py` 更新后全绿 | `git revert`（Phase 1/2/2B 行为不受影响） |
 | 4 | Phase 3 验收套件 + 打包 + 全量门禁 | `tests/test_ai_cli_phase3.py`（新）、`tests/test_ai_cli_protocol.py`、`tests/test_ai_cli_frozen.py` | 见「门禁」 | `git revert` |
@@ -105,7 +105,7 @@ $py = 'C:\Program Files\Python311\python.exe'
 & $py tests/test_ai_cli_phase1.py; & $py tests/test_ai_cli_phase2.py; & $py tests/test_ai_cli_phase2b.py
 & $py -m PyInstaller --noconfirm SonicCheckCLI.spec     # 冻结包重打包（不带 ffmpeg）
 & $py tests/test_ai_cli_frozen.py
-& $py tests/run_all.py                                   # 全量门禁（Phase 2B 后为 55 套件）
+& $py tests/run_all.py                                   # 全量门禁（Phase 2B 后 55 套件；Step 1 后实测 58 套件）
 & $py dev/audit_slots_dynamic.py                         # Step 5 改 GUI 接线后必跑
 ```
 
@@ -121,10 +121,10 @@ $py = 'C:\Program Files\Python311\python.exe'
 |---|---|---|
 | DEP-01 六态 Qt-free | ✅ 已完成（`core/verdicts.py`） | 计划构建吃 `core.incremental.item_from_cache` 的 ResultItem |
 | DEP-02 写操作服务层 | 📄 设计已定稿（本批 Step 2） | [WRITE_SERVICE.md](../design/WRITE_SERVICE.md) |
-| DEP-03 曲库写锁 | 📄 设计已定稿（本批 Step 1） | `core/wlock.py`；退出码 14 首次落地 |
-| DEP-04 无 Qt 读设置 | ✅ 布局已实测（2026-12-27，Step 0）；Step 1 落地 `core/settings_reader.py` | 便携 INI 与注册表两条路径都已验证；本机无真实用户设置 → 读到的是「键不存在 → 默认」 |
+| DEP-03 曲库写锁 | ✅ Step 1 已落地（`core/wlock.py`） | 退出码 14 首次落地；锁区在 EOF 之外（`LOCK_OFFSET=65536`），`probe` 非破坏性 |
+| DEP-04 无 Qt 读设置 | ✅ Step 0 布局实测 + Step 1 已落地（`core/settings_reader.py`） | 便携 INI 与注册表两条路径都已验证；本机无真实用户设置 → 读到的是「键不存在 → 默认」 |
 | DEP-05 冻结 console stdout | ✅ 已验证（AC-P0-4） | 写命令冻结冒烟沿用 |
-| DEP-06 门禁基线 | ✅ 55/55 | 每步收尾复跑 |
+| DEP-06 门禁基线 | ✅ 55/55 → **Step 1 后 58/58** | 每步收尾复跑 |
 | DEP-07 scanner 排除 `.soniccheck` | ✅ 满足 | 验收时顺带断言计划文件不被当音频枚举 |
 | 拍板 Q-01~Q-06 | ✅ 已拍板（2026-12-27，按推荐） | 见设计书 §7：cancel 标 `cancelled` 保留 / 其余 GUI 写入口同期不加锁 / `undo` 需 `--confirm` + `--dry-run` / 新增 `E_PLAN_INVALID`(13) / GUI 切换作 Step 5 独立提交 / TTL 默认 1440 分钟 |
 
@@ -163,6 +163,35 @@ $py = 'C:\Program Files\Python311\python.exe'
 3. `FileNotFoundError`（键 / 值不存在）→ 默认值；其他 `OSError` → `source="error"`（写命令拒绝执行）；
 4. 本批只读 `safe` 与 `marks/*`，`settings/threads` / `seconds` / `recent_folders` / `window_geometry` 等不读。
 
+### Step 1：三个 core 模块 + 三套单测（2026-12-27，已完成）
+
+**做了什么**：新增 3 个 Qt-free 模块 + 3 套单测，**零既有文件改动**；代码 + 测试一个本地提交 `216cca6`（未推送、未发版）。
+
+| 文件 | 交付内容 |
+|---|---|
+| `core/settings_reader.py` | `read_ini_settings` / `read_registry_settings` / `read_user_settings` / `apply_marks_config` / `resolve_safe_mode` / `describe` / `settings_source_is_usable`；四种来源 `portable-ini` / `registry` / `default` / `error`（`error` 时写命令必须拒绝执行） |
+| `core/wlock.py` | `library_write_lock`（`msvcrt.locking(LK_NBLCK)`，锁区 `LOCK_OFFSET=65536` 落在 EOF 之外）、`probe_write_lock`（非破坏性）、`lock_path` / `read_holder`；`LockBusy`（`E_LIB_LOCKED`）/ `LockUnavailable` |
+| `core/plan_store.py` | `build_record` / `save_plan`（临时文件 + `os.replace` 原子写）/ `load_plan` / `list_plans` / `mark_applied` / `mark_cancelled`（= `cancel_plan`）/ `mark_conflict` / `compute_digest` / `summarize`；`PLAN_SCHEMA="cli.plan/1.0"`、TTL 5..10080（默认 1440）、懒过期、终态保留、plan_id 正则防路径穿越、损坏文件以 `state="invalid"` 如实列出 |
+| 测试 | `tests/test_settings_reader.py` **46/46**、`tests/test_wlock.py` **32/32**（含跨进程 `subprocess`）、`tests/test_plan_store.py` **81/81** |
+
+**门禁**：`tests/run_all.py` **58/58 套件**（基线 55 + 新增 3）；`dev/audit_slots_dynamic.py` 60 入口无异常。
+不变量保持：`APP_VERSION=3.1.0`、`ENGINE_VERSION=1`、`SCHEMA_VERSION=6`、`core/analyzer.py` 零改动、`cli/` 无 Qt import；
+三个新模块导入后 `sys.modules` 无 `PyQt6` / `widgets`；`settings_reader` 只读（不写注册表、不写设置文件）。
+
+**实施中的三处主动偏离**（已同步设计书 §3.2 / §3.3 / §9）：
+
+1. `probe_write_lock` 改为**非破坏性**（不取锁、不建目录 / 文件、不写盘），用「锁文件 holder + pid 存活性」判定 —— 否则 `doctor` 探测会把并发的 `apply` 挤成 14；
+2. 低层抛**类型化异常**（`LockBusy` / `LockUnavailable` / `Plan*Error`，都带 `.code` + `.details`），`WriteOpError` 统一包装留到 **Step 2** 服务层；
+3. **锁区落在 EOF 之外**（`LOCK_OFFSET=65536`、holder 写入上限 4096 字节）+ 放锁后清空 holder、锁文件保留 —— 探针实测 Windows 字节范围锁是强制锁：锁第 0 字节后别的句柄**读**该文件直接 `PermissionError`，`doctor` 与 `LockBusy.details.holder` 会全部拿不到信息。
+
+**给 Step 2 的接口前提**（Step 1 已固化，勿绕过）：
+
+- 取锁：`with library_write_lock(root, command="apply")`，捕获 `LockBusy` → `WriteOpError("E_LIB_LOCKED", details={lock_path, holder})`；`--dry-run` / 只读命令不加锁。
+- 计划读写只走 `plan_store`（不要自己拼 JSON / 自己算摘要）；`load_plan` 已给 `expired` / `effective_state`，落盘记录不带这两个派生字段。
+- 设置：先 `read_user_settings()`，`settings_source_is_usable(settings)` 为 False → 拒绝写（`E_STATE_CONFLICT` + `reason="settings_unreadable"`）；构建计划前 `apply_marks_config(settings)` 注入标记，`resolve_safe_mode` / `describe` 给出 `safe_mode` + 来源。
+
 ## 验收结果（待填）
 
 （按 AC-P3-1 ~ AC-P3-20 逐条给 ✅ / ❌ 与实测证据；门禁数字与产物大小照 Phase 2B 格式列。）
+
+Step 1 局部结果：三套新单测全绿（46/46、32/32、81/81），`run_all.py` 58/58，`audit_slots_dynamic.py` 60 入口；AC-P3-1~20 属 Step 3 / Step 4 验收范围，尚未开始。

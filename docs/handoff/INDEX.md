@@ -151,4 +151,31 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | 未做 | 文档提交随本轮回写执行（代码 + 测试 `21eb8ae` 已本地提交）；不推送、不发版；Phase 3 六写命令仍 `PLANNED`；BL-008 未动；BL-027 仍挂；BL-022（internal 记忆回写）仍挂；`docs/skill/`、`ui-design-runs/` 仍未入库 |
 | 下一批 | Phase 3 受控写操作（`plan` / `plans` / `show-plan` / `apply --confirm` / `undo` / `cancel-plan`）：开工前先定 DEP-02 写操作抽取方案与 BL-002/003/004 落法，拆正式任务书再动代码；推送 / v3.1.1 发版 / v3.2.0 发版均待用户批准 |
 
+## 四（续八）、v3.2.0 Phase 3 前置状态（2026-12-27，设计与实测已落、代码未开工；**已被续九更新**）
+
+| 项 | 状态 |
+|---|---|
+| 在办批次 | v3.2.0 AI 接入 CLI **Phase 3（受控写操作）前置**：设计书 `../design/WRITE_SERVICE.md` **v1.0 定稿**（DEP-02 / DEP-03 / DEP-04 合并）、任务书 `../tasks/TASK_AI_CLI_Phase3.md`（Step 0~6）、排序与门禁 `../tasks/ROADMAP_v3.1.1-v3.2.0.md`（v0.9）；本地提交 `bdfa73e`（两份文档）+ `3c6ebce`（拍板与 Step 0 实测回写），未推送 |
+| 文档改动 | 新增 `../design/WRITE_SERVICE.md`（现状代码事实带行号、12 条决策 D-01~D-12、四个新 `core` 模块边界与签名、命令面与参数表、apply 零写入顺序、指纹冲突分类、与 PRD / 计划书 7 处偏差、补充验收 AC-P3-8~20、拍板记录、风险与回退）、`../tasks/TASK_AI_CLI_Phase3.md`（范围 12 项、明确不做、命令面与退出码矩阵、Step 0~6、AC、门禁命令、依赖表、实施记录 Step 0 已填 / 验收结果待填） |
+| 拍板 | Q-01~Q-06 按推荐定稿：`cancel-plan` 标 `cancelled` 并保留文件；其余 GUI 写入口（去重 / 隔离 / 还原 / 歌单 / 解锁）同期不加锁、登记为已知边界（靠指纹 + TTL 兜底）；`undo` 执行需 `--confirm` 并提供 `--dry-run`；新增 `E_PLAN_INVALID`(13)；GUI 切到服务层作 Step 5 独立提交独立验收；计划 TTL 默认 1440 分钟 |
+| Step 0 实测 | 只读探针（`%TEMP%`，可弃）：便携 INI = `[settings]` 段 + 键 `safe` / `marks\true` / `marks\fake` / `marks\position`（bool 存 `true`/`false`，`configparser` 可读）；注册表（一次性测试组织名，测完已删）`QSettings(ORG, APP)` → `HKCU\Software\<ORG>\<APP>`，`settings/safe` 是子键 `settings` 下的 **REG_SZ 字符串 `'true'`**，`settings/marks/*` 在子键 `settings\marks` 下，`winreg` 无 Qt 回读与 QSettings 一致。本机 `HKCU\Software\SonicCheck` 存在但为空、实际设置键 `HKCU\Software\SonicCheck\SonicCheck` 不存在 → 读取走「键不存在 → 默认值」，不是「读取失败」 |
+| 代码改动 | **无**（本轮零代码改动；`core/settings_reader.py` / `wlock.py` / `plan_store.py` / `write_ops.py` 与 CLI 六个写命令都还不存在） |
+| 不变量 | `APP_VERSION` 仍 `3.1.0`；`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 未变；`core/analyzer.py` 零改动；`cli/` 仍 12 命令、无 Qt import；门禁基线仍是 Phase 2B 收尾的 55/55 |
+| 未做 | Step 1~6 全部未开工；与 PRD / 计划书的 7 处偏差待回写 PRD（US-09~US-11、EX-17、F-2、计划书 §5.4）；`../guide/ONBOARDING.md` 未提 Phase 3 前置（留到 Step 6 一并回写）；BL-002 / BL-003 / BL-004 仍是「待办」（设计已定稿、代码未开工）；BL-008 未动；BL-027 仍挂；BL-022 仍挂；`docs/skill/`、`ui-design-runs/` 仍未入库；不推送、不发版 |
+| 下一批 | **Step 1**：`core/settings_reader.py` + `core/wlock.py` + `core/plan_store.py` 三个新模块 + `tests/test_settings_reader.py` / `test_wlock.py` / `test_plan_store.py`（全是新增文件、零回归面）；随后 Step 2 服务层、Step 3 CLI 接线、Step 4 验收与门禁、Step 5 GUI 切换（独立提交）、Step 6 文档回写；推送 / v3.1.1 发版 / v3.2.0 发版均待用户批准 |
+
+## 四（续九）、v3.2.0 Phase 3 Step 1 状态（2026-12-27，三个 core 模块 + 三套单测已落地）
+
+| 项 | 状态 |
+|---|---|
+| 在办批次 | v3.2.0 AI 接入 CLI **Phase 3 Step 1**：写锁 / 计划存储 / 无 Qt 设置读取三个 `core` 模块；设计书 `../design/WRITE_SERVICE.md` 升 **v1.1**（Step 1 已实施）、任务书 `../tasks/TASK_AI_CLI_Phase3.md`（Step 0/1 已完成、Step 2 待开工） |
+| 提交 | 代码 + 测试一个本地提交 `216cca6`（未推送、未发版）；文档指针与实施记录另行一个文档提交 |
+| 代码改动 | **全部为新增文件，零既有文件改动**：`core/settings_reader.py`、`core/wlock.py`、`core/plan_store.py`、`tests/test_settings_reader.py`、`tests/test_wlock.py`、`tests/test_plan_store.py` |
+| 交付要点 | `settings_reader`：四种来源 `portable-ini` / `registry` / `default` / `error`（`error` 时写命令必须拒绝执行），只读不写设置；`wlock`：`<root>/.soniccheck/write.lock` + `msvcrt.locking(LK_NBLCK)`，**锁区 `LOCK_OFFSET=65536` 落在 EOF 之外**、`probe_write_lock` 非破坏性、放锁后清空 holder、锁文件保留；`plan_store`：`<root>/.soniccheck/ai/plans/<plan_id>.json`、原子写、`cli.plan/1.0`、`plan_digest`（不含指纹字段）、TTL 5..10080（默认 1440）懒过期、状态机 `created→applied/cancelled/conflict`、终态保留、plan_id 正则防穿越、损坏文件以 `state="invalid"` 如实列出 |
+| 三处实施偏离 | ① `probe_write_lock` 不取锁（否则 doctor 探测会把并发 `apply` 挤成 14）；② 低层抛类型化异常（`LockBusy` / `LockUnavailable` / `Plan*Error`，带 `.code` / `.details`），`WriteOpError` 统一包装留到 Step 2；③ 锁区移到 EOF 之外 —— 探针实测 Windows 字节范围锁是强制锁，锁第 0 字节会让别的句柄**读**该文件直接 `PermissionError` |
+| 门禁 | `tests/test_settings_reader.py` 46/46、`tests/test_wlock.py` 32/32（含跨进程 `subprocess`）、`tests/test_plan_store.py` 81/81；`tests/run_all.py` **58/58 套件**（基线 55 + 新增 3）；`dev/audit_slots_dynamic.py` 60 入口无异常 |
+| 不变量 | `APP_VERSION` 仍 `3.1.0`；`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 未变；`core/analyzer.py` 零改动；`cli/` 仍 12 命令、无 Qt import；三个新模块导入后 `sys.modules` 无 `PyQt6` / `widgets` |
+| 未做 | Step 2~6 未开工（服务层 `core/write_ops.py`、CLI 六命令、验收套件、GUI 切换、文档收尾）；与 PRD / 计划书的 7 处偏差待回写 PRD；`../guide/ONBOARDING.md` 未提 Phase 3（留 Step 6）；BL-002 / BL-003 / BL-004 仍是「待办」（BL-003 / BL-004 的模块已落地、待服务层接线）；BL-008 未动；BL-027 仍挂；BL-022 仍挂；`docs/skill/`、`ui-design-runs/` 仍未入库；不推送、不发版 |
+| 下一批 | **Step 2**：新增 `core/write_ops.py`（只做编排，文件动作仍调既有 `core` 原语；统一 `WriteOpError` 包装）+ `tests/test_write_ops_core.py`；随后 Step 3 CLI 接线、Step 4 验收与门禁、Step 5 GUI 切换（独立提交）、Step 6 文档回写；推送 / v3.1.1 发版 / v3.2.0 发版均待用户批准 |
+
 代码事实以 `git log` 与源码为准。
