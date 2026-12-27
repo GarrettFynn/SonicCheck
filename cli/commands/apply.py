@@ -6,14 +6,36 @@
 设置 → 读计划 + 状态闸门 → ``--confirm`` / ``--expect-digest`` → 取写锁 →
 指纹全量校验 → 开状态库（整库 ``.bak``）→ 执行 → 记账 → 放锁 → 计划置 ``applied``。
 
-本模块只做三件事：
+本模块只做四件事：
 
 1. 参数适配与曲库根校验（``validate_root``，路径类错误一律 13）；
 2. 把服务层结果整理成 ``cli.apply/1.0``（失败条目给相对路径）；
 3. ``failed > 0`` → ``E_PARTIAL_FAILED``（6）：``data`` 为 null，失败清单 /
    ``batch_id`` / ``undo_hint`` 全部放 ``error.details``（EX-16 口径，
-   已执行的部分**不会**回滚，AI 必须读 ``batch_id`` 再决定是否 ``undo``）。
+   已执行的部分**不会**回滚，AI 必须读 ``batch_id`` 再决定是否 ``undo``）；
+4. 前置校验冲突（``E_STATE_CONFLICT``）的 ``details.conflicts`` 统一相对化，
+   与 ``show-plan`` 的 ``conflicts`` 同口径（``path_rel`` / ``dst_rel``）。
 """
+
+def _relativize_details(error, root):
+    """把冲突明细里的绝对路径改成相对曲库根（与 ``show-plan`` 同口径）。
+
+    服务层 ``run_apply`` 的冲突项带绝对 ``path`` / ``dst``（执行要用），但 envelope
+    默认不泄漏用户目录：这里统一过一遍 ``conflict_dict``，越出曲库根（如安全输出
+    目录）才保留绝对路径。``counts`` / ``truncated`` / ``hint`` 原样保留。
+    """
+    from cli.commands._write import conflict_dict
+    details = getattr(error, "details", None)
+    if not isinstance(details, dict):
+        return error
+    conflicts = details.get("conflicts")
+    if isinstance(conflicts, list):
+        details["conflicts"] = [
+            conflict_dict(c, root) if isinstance(c, dict) else c
+            for c in conflicts
+        ]
+    return error
+
 
 def run_apply(ctx, ns) -> dict:
     from cli.commands._write import rel_or_abs, to_cli_error
@@ -34,7 +56,7 @@ def run_apply(ctx, ns) -> dict:
                                      expect_digest=expect_digest,
                                      safe_mode_override=safe_override)
     except (write_ops.WriteOpError, PlanError) as exc:
-        raise to_cli_error(exc) from exc
+        raise _relativize_details(to_cli_error(exc), root) from exc
 
     failed_items = [
         {"src_rel": rel_or_abs(f.get("src"), root),

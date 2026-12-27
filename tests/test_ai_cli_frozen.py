@@ -6,7 +6,12 @@
 - exe 存在时严格校验：从**其它工作目录**调用 ``SonicCheckCLI.exe``，
   stdout 可完整解析为单个 JSON 对象、退出码 0、``ok:true``；
   stderr 允许有诊断日志，stdout 不得含日志行；
-- 顺带校验冻结包里的 app_version 与源码单源一致（兜底常量没漂）。
+- 顺带校验冻结包里的 app_version 与源码单源一致（兜底常量没漂）；
+- Phase 3 追加：capabilities 十八命令 + ``planned`` 清空 + 写命令面声明，
+  并用**源解释器**造一个已扫描曲库，让冻结 exe 走完
+  ``plan rename → plans → show-plan → apply（缺 --confirm 零写入）→
+  apply --confirm → undo --dry-run → undo --confirm → plan organize →
+  cancel-plan → plan dedupe`` 的写命令冒烟（不需要 ffmpeg）。
 
 打包命令：``python -m PyInstaller --noconfirm SonicCheckCLI.spec``
 """
@@ -46,6 +51,62 @@ def run(args, cwd, env):
     child_env.update(env)
     return subprocess.run([str(EXE), *args], cwd=str(cwd), env=child_env,
                           capture_output=True, timeout=180)
+
+
+def parse(proc):
+    """→ (stdout 是否单个 JSON, envelope, stdout 文本)。"""
+    text = proc.stdout.decode("utf-8", "replace")
+    try:
+        return True, json.loads(proc.stdout.decode("utf-8")), text
+    except Exception:  # noqa: BLE001
+        return False, None, text
+
+
+def biz_names(lib: Path):
+    """曲库业务文件相对路径（排除 .soniccheck），正斜杠归一。"""
+    return sorted(str(p.relative_to(lib)).replace("\\", "/")
+                  for p in lib.rglob("*")
+                  if p.is_file()
+                  and ".soniccheck" not in p.relative_to(lib).parts)
+
+
+def enable_portable(cfg: Path, ini_text: str) -> None:
+    """在隔离配置目录里启用便携模式，让设置来源确定（不读真实注册表）。"""
+    usb = cfg.parent / f"{cfg.name}_usb"
+    cfg_dir = usb / ".soniccheck" / "config"
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    (cfg_dir / "portable.json").write_text(
+        json.dumps({"version": 1, "root": str(usb)}, ensure_ascii=False),
+        encoding="utf-8")
+    (cfg_dir / "settings.ini").write_text(ini_text, encoding="utf-8")
+    (cfg / "portable_root.txt").write_text(str(usb), encoding="utf-8")
+
+
+def build_scanned_lib(lib: Path) -> None:
+    """源解释器造「已扫描」曲库：写文件 + 状态库行（不依赖 ffmpeg）。"""
+    from core.library_db import LibraryDB, to_rel
+    lib.mkdir(parents=True, exist_ok=True)
+    specs = [("a.flac", False, 128), ("sub/b.flac", True, 256)]
+    for rel, _is_fake, size in specs:
+        path = lib / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x" * size)
+    db = LibraryDB(str(lib)).open()
+    try:
+        for rel, is_fake, _size in specs:
+            path = lib / rel
+            st = path.stat()
+            db.upsert_track(
+                rel_path=to_rel(str(lib), str(path)),
+                size=st.st_size, mtime=st.st_mtime,
+                quick_hash="h_" + rel.replace("\\", "_").replace("/", "_"),
+                engine_version=1, analyze_seconds=30,
+                is_fake=bool(is_fake), insufficient=False, score=90.0,
+                fake_reasons=[], spectrum=None,
+                metrics={"meta": {"title": Path(rel).stem, "artist": "歌手",
+                                  "album": "专辑", "track": 1}})
+    finally:
+        db.close()
 
 
 def main() -> int:
@@ -95,10 +156,24 @@ def main() -> int:
         proc = run(["capabilities"], tmp, env)
         data = json.loads(proc.stdout.decode("utf-8"))["data"]
         names = [item["name"] for item in data["commands"]]
-        check("冻结包 capabilities 列出十二个命令",
+        check("冻结包 capabilities 列出十八个命令",
               names == ["capabilities", "version", "doctor", "scan", "query",
                         "report", "duplicates", "receipts", "advise",
-                        "verify", "sentinel", "export"], str(names))
+                        "verify", "sentinel", "export", "plan", "plans",
+                        "show-plan", "apply", "undo", "cancel-plan"],
+              str(names))
+        by_name = {item["name"]: item for item in data["commands"]}
+        check("冻结包 planned 已清空 + 写命令面声明",
+              data.get("planned") == []
+              and by_name["plan"]["writes_plan_file"] is True
+              and by_name["plan"]["writes_files"] is False
+              and by_name["apply"]["writes_files"] is True
+              and by_name["apply"]["writes_state_db"] is True
+              and by_name["undo"]["writes_state_db"] is True
+              and by_name["cancel-plan"]["writes_plan_file"] is True
+              and by_name["plans"]["read_only"] is True
+              and by_name["show-plan"]["read_only"] is True,
+              str(data.get("planned")))
         for command in ("duplicates", "receipts", "advise"):
             proc = run([command, str(lib), "--redact-paths"], tmp, env)
             ok_json = False
@@ -206,6 +281,124 @@ def main() -> int:
             (ROOT / "dist" / "SonicCheckCLI").rglob("ffprobe.exe"))
         check("Q8：冻结 CLI 包不带 ffmpeg / ffprobe（改找同包 GUI 的）",
               not bundled, str(bundled[:4]))
+
+        # ---------------- Phase 3 写命令冻结冒烟 ----------------
+        wcfg = tmp / "wcfg"
+        wcfg.mkdir()
+        enable_portable(wcfg, "[settings]\nsafe=false\n")
+        wenv = {"SONICCHECK_CONFIG_DIR": str(wcfg)}
+        wlib = tmp / "wlib"
+        build_scanned_lib(wlib)
+        names_before = biz_names(wlib)
+
+        proc = run(["plan", "rename", str(wlib), "--redact-paths"], tmp, wenv)
+        ok_json, envelope, text = parse(proc)
+        pdata = (envelope or {}).get("data") or {}
+        plan_id = pdata.get("plan_id")
+        digest = pdata.get("plan_digest")
+        check("冻结 plan rename：exit 0 / 落计划 / 脱敏 / 无日志污染",
+              proc.returncode == 0 and ok_json
+              and (envelope or {}).get("ok") is True
+              and pdata.get("saved") is True and bool(plan_id)
+              and pdata.get("root") == "<ROOT>"
+              and pdata.get("total") == 2
+              and LOG_LINE.search(text) is None,
+              f"exit={proc.returncode} stdout={text[:300]!r} "
+              f"stderr={proc.stderr[:200]!r}")
+        check("冻结 plan rename 只写计划文件",
+              biz_names(wlib) == names_before
+              and (wlib / ".soniccheck" / "ai" / "plans"
+                   / f"{plan_id}.json").is_file(),
+              str(biz_names(wlib)))
+        expected = sorted(str(it["dst_rel"]).replace("\\", "/")
+                          for it in pdata.get("items") or [])
+
+        proc = run(["plans", str(wlib)], tmp, wenv)
+        ok_json, envelope, text = parse(proc)
+        ldata = (envelope or {}).get("data") or {}
+        check("冻结 plans：exit 0 / 列出 created 计划",
+              proc.returncode == 0 and ok_json and ldata.get("count") == 1
+              and (ldata.get("plans") or [{}])[0].get("plan_id") == plan_id
+              and (ldata.get("plans") or [{}])[0].get("state") == "created",
+              f"exit={proc.returncode} stdout={text[:200]!r}")
+
+        proc = run(["show-plan", str(wlib), str(plan_id)], tmp, wenv)
+        ok_json, envelope, text = parse(proc)
+        sdata = (envelope or {}).get("data") or {}
+        check("冻结 show-plan：摘要一致 / 2 条目",
+              proc.returncode == 0 and ok_json
+              and sdata.get("plan_digest") == digest
+              and sdata.get("total") == 2 and sdata.get("state") == "created",
+              f"exit={proc.returncode} stdout={text[:200]!r}")
+
+        proc = run(["apply", str(wlib), str(plan_id)], tmp, wenv)
+        ok_json, envelope, text = parse(proc)
+        err = (envelope or {}).get("error") or {}
+        check("冻结 apply 缺 --confirm：exit 11 / 零写入",
+              proc.returncode == 11 and ok_json
+              and (envelope or {}).get("ok") is False
+              and err.get("code") == "E_CONFIRM_REQUIRED"
+              and (envelope or {}).get("data") is None
+              and biz_names(wlib) == names_before,
+              f"exit={proc.returncode} stdout={text[:200]!r}")
+
+        proc = run(["apply", str(wlib), str(plan_id), "--confirm",
+                    "--expect-digest", str(digest)], tmp, wenv)
+        ok_json, envelope, text = parse(proc)
+        adata = (envelope or {}).get("data") or {}
+        batch_id = int(adata.get("batch_id") or 0)
+        check("冻结 apply --confirm：exit 0 / 记账 / 落盘",
+              proc.returncode == 0 and ok_json
+              and (envelope or {}).get("ok") is True
+              and adata.get("applied") == 2 and adata.get("failed") == 0
+              and adata.get("journal_action") == "rename"
+              and batch_id >= 1 and biz_names(wlib) == expected,
+              f"exit={proc.returncode} stdout={text[:300]!r} "
+              f"names={biz_names(wlib)}")
+
+        proc = run(["undo", str(wlib), str(batch_id), "--dry-run"], tmp, wenv)
+        ok_json, envelope, text = parse(proc)
+        udata = (envelope or {}).get("data") or {}
+        check("冻结 undo --dry-run：exit 0 / 只读预览",
+              proc.returncode == 0 and ok_json and udata.get("dry_run") is True
+              and len(udata.get("will_undo") or []) == 2
+              and biz_names(wlib) == expected,
+              f"exit={proc.returncode} stdout={text[:200]!r}")
+
+        proc = run(["undo", str(wlib), str(batch_id), "--confirm"], tmp, wenv)
+        ok_json, envelope, text = parse(proc)
+        udata = (envelope or {}).get("data") or {}
+        check("冻结 undo --confirm：exit 0 / 文件复原",
+              proc.returncode == 0 and ok_json and udata.get("ok") == 2
+              and udata.get("failed") == 0
+              and biz_names(wlib) == names_before,
+              f"exit={proc.returncode} stdout={text[:200]!r} "
+              f"names={biz_names(wlib)}")
+
+        proc = run(["plan", "organize", str(wlib)], tmp, wenv)
+        ok_json, envelope, text = parse(proc)
+        odata = (envelope or {}).get("data") or {}
+        oplan = odata.get("plan_id")
+        check("冻结 plan organize：exit 0 / 落计划",
+              proc.returncode == 0 and ok_json and odata.get("saved") is True
+              and bool(oplan) and biz_names(wlib) == names_before,
+              f"exit={proc.returncode} stdout={text[:200]!r}")
+
+        proc = run(["cancel-plan", str(wlib), str(oplan)], tmp, wenv)
+        ok_json, envelope, text = parse(proc)
+        cdata = (envelope or {}).get("data") or {}
+        check("冻结 cancel-plan：exit 0 / state=cancelled",
+              proc.returncode == 0 and ok_json
+              and cdata.get("state") == "cancelled",
+              f"exit={proc.returncode} stdout={text[:200]!r}")
+
+        proc = run(["plan", "dedupe", str(wlib)], tmp, wenv)
+        ok_json, envelope, text = parse(proc)
+        err = (envelope or {}).get("error") or {}
+        check("冻结 plan dedupe：exit 2 / E_NOT_IMPLEMENTED",
+              proc.returncode == 2 and ok_json
+              and err.get("code") == "E_NOT_IMPLEMENTED",
+              f"exit={proc.returncode} stdout={text[:200]!r}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

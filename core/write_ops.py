@@ -168,6 +168,7 @@ def _draft(kind, params, ops, skipped, *, scanned=0, settings=None,
            safe_mode=False, safe_source="") -> dict:
     items = [_op_to_item(op) for op in ops]
     skip_dicts = [_skip_to_dict(s) for s in skipped or []]
+    settings = dict(settings or {})
     return {
         "kind": kind,
         "params": dict(params or {}),
@@ -178,6 +179,11 @@ def _draft(kind, params, ops, skipped, *, scanned=0, settings=None,
         "safe_mode": bool(safe_mode),
         "safe_mode_source": str(safe_source or ""),
         "marks_config": _marks_config(settings),
+        # 设置来源如实声明（AC-P3-19）：source ∈ portable-ini / registry /
+        # default / error；error 时写命令已在 _resolve_settings 拒绝，不会走到这里
+        "settings_source": str(settings.get("source") or ""),
+        "settings_path": str(settings.get("path") or ""),
+        "settings_error": str(settings.get("error") or ""),
     }
 
 

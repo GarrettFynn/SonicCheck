@@ -9,7 +9,7 @@
 - 范围默认「状态库 ``tracks`` 全部行」；``--verdict`` / ``--rel-path`` / ``--search``
   与 ``query`` 同口径；磁盘上已不存在的文件被排除（否则 apply 必然整批冲突）；
 - 未扫描曲库 / 过滤后为空 → **空计划**：``plan_id: null``、不落计划文件、
-  warning + 退出码 0（EX-14 口径）；
+  warning + 退出码 0（EX-14 口径）；未扫描时额外 warning 提示先 ``scan``（AC-P3-9）；
 - 安全模式开启时 ``plan organize`` 直接拒绝（``E_STATE_CONFLICT`` +
   ``safe_mode_blocks_organize``，不生成计划）；
 - envelope 里的条目一律给相对曲库根的路径（``src_rel`` / ``dst_rel``）。
@@ -37,6 +37,9 @@ def run_plan(ctx, ns) -> dict:
     items, scan_stats = load_items(ctx, root, verdicts=filters["verdict"],
                                    rel_paths=filters["rel_path"],
                                    search=filters["search"])
+    if not scan_stats.get("has_db"):
+        ctx.warn("该曲库尚未扫描（没有状态库）：先运行 scan <dir> 再生成计划；"
+                 "本次按空计划处理（exit 0）")
     if scan_stats.get("missing_on_disk"):
         ctx.warn(f"{scan_stats['missing_on_disk']} 个状态库条目在磁盘上已不存在，"
                  "已排除出计划（重新 scan 可同步状态库）")
@@ -100,6 +103,9 @@ def run_plan(ctx, ns) -> dict:
         "safe_mode": bool(draft.get("safe_mode")),
         "safe_mode_source": str(draft.get("safe_mode_source") or ""),
         "marks_config": dict(draft.get("marks_config") or {}),
+        "settings_source": str(draft.get("settings_source") or ""),
+        "settings_path": str(draft.get("settings_path") or ""),
+        "settings_error": str(draft.get("settings_error") or ""),
         "filters": filters,
         "total": len(plan_items),
         "items": [item_dict(it, root) for it in plan_items],
