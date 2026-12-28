@@ -16,9 +16,9 @@ argparse 默认出错会直接 ``exit(2)`` 并把 usage 打到 stderr；这里�
 - ``--format`` 的合法取值按命令区分（见 ``FORMAT_CHOICES``）：
   ``scan`` 额外支持 ``jsonl`` 事件流，``report`` 用 ``json`` / ``md`` / ``html``；
 - 每个命令的参数表 ``COMMAND_PARAMS`` 同时是解析器与 ``capabilities`` 的唯一来源；
-- Phase 3 起 ``plan`` 带二级子命令（``plan rename`` / ``plan organize``）：
-  参数表在 ``COMMAND_PARAMS["plan.<子命令>"]``，未实现的子命令（``dedupe`` /
-  ``tag-write``）返回 ``E_NOT_IMPLEMENTED``。
+- Phase 3 起 ``plan`` 带二级子命令（``plan rename`` / ``plan organize``；
+  v3.2.1 BL-005 起补 ``plan dedupe`` / ``plan tag-write``）：
+  参数表在 ``COMMAND_PARAMS["plan.<子命令>"]``。
 """
 
 import argparse
@@ -147,7 +147,8 @@ COMMAND_BRIEFS: Dict[str, str] = {
     "verify": "拿传输清单逐文件校验目标目录，输出结构化差异（只读；不一致退出码 5）",
     "sentinel": "新歌哨兵：默认 dry-run 只读检查新增 / 变化文件；--write 才写「新歌」标记与快照",
     "export": "把已扫描结果导出到指定文件（csv / html / md / json；--out 必填、原子写）",
-    "plan": "生成写操作计划（plan rename / plan organize），只写 .soniccheck/ai/plans/ 计划文件",
+    "plan": "生成写操作计划（plan rename / organize / dedupe / tag-write），"
+            "只写 .soniccheck/ai/plans/ 计划文件",
     "plans": "列出未过期未执行的计划摘要（--all 连同终态一起列；只读）",
     "show-plan": "查看单个计划的参数、状态与影响清单（只读；items 给相对路径）",
     "apply": "校验计划后执行写操作（必须 --confirm；指纹冲突 / 锁占用零写入）",
@@ -288,7 +289,8 @@ _SAFE_MODE_PARAM = {
     "default": "auto",
     "description": "安全模式：auto 按用户设置 / on 强制（rename 复制到 "
                    "<曲库父>/<曲库名>_安全输出，源文件零改动、不可自动撤销；"
-                   "organize 与 undo 执行直接拒绝）/ off 强制按原路径执行",
+                   "organize / dedupe / tag-write 与 undo 执行直接拒绝）/ "
+                   "off 强制按原路径执行",
 }
 
 #: plan 的范围参数（替代语义未定义的 --select；见设计书 §4 偏差 6）
@@ -310,20 +312,21 @@ _PLAN_RANGE_PARAMS: List[dict] = [
 
 #: 二级子命令（仅 plan）：解析器按 ``plan.<子命令>`` 的参数表建，capabilities 输出 subcommands
 COMMAND_SUBCOMMANDS: Dict[str, Tuple[str, ...]] = {
-    "plan": ("rename", "organize"),
+    "plan": ("rename", "organize", "dedupe", "tag-write"),
 }
 
-#: 已规划未实现的二级子命令：调用它们返回 E_NOT_IMPLEMENTED（BL-005 后置）
-PLANNED_SUBCOMMANDS: Dict[str, Tuple[str, ...]] = {
-    "plan": ("dedupe", "tag-write"),
-}
+#: 已规划未实现的二级子命令：调用它们返回 E_NOT_IMPLEMENTED。
+#: v3.2.1（BL-005）落地后已清空；空表保留，capabilities 的 planned_subcommands 仍输出 {}。
+PLANNED_SUBCOMMANDS: Dict[str, Tuple[str, ...]] = {}
 
 SUBCOMMAND_BRIEFS: Dict[str, Dict[str, str]] = {
     "plan": {
         "rename": "按命名策略生成重命名计划（只写计划文件）",
         "organize": "按目录模板生成归整计划（只写计划文件；安全模式直接拒绝）",
-        "dedupe": "重复组处理计划（BL-005 后置，未实现）",
-        "tag-write": "标签写入计划（BL-005 后置，未实现）",
+        "dedupe": "重复组去重计划：非保留项移入 <曲库根>/_待清除/（只写计划文件；"
+                  "已人工决定 keep / ignored 的组不动；安全模式直接拒绝）",
+        "tag-write": "按 --edits-json 的编辑清单生成标签写回计划（原地改写，只写计划文件；"
+                     "安全模式直接拒绝）",
     },
 }
 
@@ -345,6 +348,20 @@ COMMAND_PARAMS.update({
          "description": "目录模板（占位符 artist / album / title / track / "
                         "track2 / year；默认 {artist}/{album}/{track2}{title}）"},
         *[dict(spec) for spec in _PLAN_RANGE_PARAMS],
+    ],
+    "plan.dedupe": [
+        dict(_DIR_PARAM),
+        *[dict(spec) for spec in _PLAN_RANGE_PARAMS],
+    ],
+    "plan.tag-write": [
+        dict(_DIR_PARAM),
+        {"name": "--edits-json", "type": "path", "required": True, "default": "",
+         "description": "编辑清单 JSON 文件：{文件路径: {字段: 值}} 逐文件字段映射；"
+                        "字段仅 title / artist / album / track / year / cover，"
+                        "文件路径相对曲库根（或库内绝对路径）；"
+                        "省略的字段保持原值，显式空串 = 清空"},
+        *[dict(spec) for spec in _PLAN_RANGE_PARAMS
+          if spec["name"] == "--ttl-minutes"],
     ],
     "plans": [
         dict(_DIR_PARAM),
@@ -397,8 +414,8 @@ COMMAND_PARAMS.update({
 
 
 # 已规划未实现的命令：capabilities.planned 与 E_NOT_IMPLEMENTED 共用同一份表。
-# Phase 0–2B 的只读命令与 Phase 3 的六个写命令都已落地，这里清空；
-# 只剩 plan 的两个后置子命令（见 PLANNED_SUBCOMMANDS）。
+# Phase 0–2B 的只读命令与 Phase 3 的六个写命令都已落地；v3.2.1（BL-005）后
+# plan 的四个二级子命令也全部落地，这里与 PLANNED_SUBCOMMANDS 均为空表。
 PLANNED: Dict[str, dict] = {}
 
 

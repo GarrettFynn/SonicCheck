@@ -717,11 +717,12 @@ def t_capabilities():
     check("capabilities：planned 已清空（六命令落地）",
           data.get("planned") == [] and not planned,
           str(sorted(planned)))
-    check("capabilities：plan 声明 rename / organize + 两个未实现子命令",
+    check("capabilities：plan 声明 rename / organize / dedupe / tag-write 且全部已实现",
           [s.get("name") for s in by_name["plan"].get("subcommands") or []]
           == ["rename", "organize", "dedupe", "tag-write"]
-          and data.get("planned_subcommands")
-          == {"plan": ["dedupe", "tag-write"]},
+          and all(s.get("implemented") for s
+                  in by_name["plan"].get("subcommands") or [])
+          and data.get("planned_subcommands") == {},
           str(by_name["plan"].get("subcommands"))[:160])
     errs = {e["code"]: e for e in data.get("error_codes") or []}
     check("capabilities：错误码表含 E_NOTHING_TO_EXPORT(3) / E_MANIFEST_INVALID(13)",
@@ -736,13 +737,12 @@ def t_capabilities():
           and "校验不一致" in conv.get("exit_codes", ""),
           str(conv.get("state_db"))[:80])
     rc2, env2, _ = run_json(["plan", "dedupe", str(TMP_ROOT)])
-    expect_error(rc2, env2, 2, "E_NOT_IMPLEMENTED", "未实现子命令 plan dedupe")
-    det2 = (env2.get("error") or {}).get("details") or {}
-    check("plan dedupe → E_NOT_IMPLEMENTED：phase=3 / available 含 rename",
-          str(det2.get("phase")) == "3"
-          and det2.get("subcommand") == "dedupe"
-          and {"rename", "organize"} <= set(det2.get("available") or []),
-          str(det2))
+    d2 = env2.get("data") or {}
+    check("plan dedupe 已接线：未扫描目录 → exit 0 / 空计划（saved=false）",
+          rc2 == 0 and env2.get("ok") is True
+          and d2.get("subcommand") == "dedupe" and d2.get("saved") is False
+          and d2.get("plan_id") is None and d2.get("total") == 0,
+          f"exit={rc2} err={env2.get('error')}")
 
 
 # ---------------------------------------------------------------- main

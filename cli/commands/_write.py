@@ -96,6 +96,27 @@ def _rel_match(rel_path: str, prefixes) -> bool:
     return False
 
 
+def item_matches_filters(item, rel_path: str, *, verdicts=None,
+                         rel_paths=None, search: str = "") -> bool:
+    """范围三件套（``--verdict`` / ``--rel-path`` / ``--search``）的统一谓词。
+
+    ``load_items`` 与 ``plan dedupe`` 共用同一份口径：六态用 ``verdict_key``，
+    相对路径支持精确匹配或目录前缀，子串不区分大小写（相对路径 + 文件名）。
+    """
+    from core.verdicts import verdict_key
+
+    prefixes = [p for p in (rel_paths or []) if str(p).strip()]
+    if prefixes and not _rel_match(rel_path, prefixes):
+        return False
+    needle = str(search or "").strip().lower()
+    if needle and needle not in f"{rel_path}\n{os.path.basename(rel_path)}".lower():
+        return False
+    wanted = {str(v) for v in (verdicts or [])}
+    if wanted and verdict_key(item) not in wanted:
+        return False
+    return True
+
+
 def load_items(ctx, root, *, verdicts=None, rel_paths=None, search=""):
     """状态库 ``tracks`` → 计划构建用的 ``ResultItem`` 列表。
 
@@ -109,7 +130,6 @@ def load_items(ctx, root, *, verdicts=None, rel_paths=None, search=""):
     from cli.library import connect_readonly, fetch_track_rows
     from core.incremental import item_from_cache
     from core.library_db import to_abs
-    from core.verdicts import verdict_key
 
     root_str = str(root)
     conn = connect_readonly(root, ctx)
@@ -124,10 +144,6 @@ def load_items(ctx, root, *, verdicts=None, rel_paths=None, search=""):
         except Exception:  # noqa: BLE001 —— 只读连接关闭失败不影响结果
             pass
 
-    wanted = {str(v) for v in (verdicts or [])}
-    prefixes = [p for p in (rel_paths or []) if str(p).strip()]
-    needle = str(search or "").strip().lower()
-
     items = []
     missing = 0
     for row in db_rows:
@@ -138,12 +154,9 @@ def load_items(ctx, root, *, verdicts=None, rel_paths=None, search=""):
         if not os.path.isfile(abs_path):
             missing += 1
             continue
-        if prefixes and not _rel_match(rel, prefixes):
-            continue
-        if needle and needle not in f"{rel}\n{os.path.basename(rel)}".lower():
-            continue
         item = item_from_cache(abs_path, row)
-        if wanted and verdict_key(item) not in wanted:
+        if not item_matches_filters(item, rel, verdicts=verdicts,
+                                    rel_paths=rel_paths, search=search):
             continue
         items.append(item)
 
@@ -153,4 +166,4 @@ def load_items(ctx, root, *, verdicts=None, rel_paths=None, search=""):
 
 
 __all__ = ["to_cli_error", "rel_or_abs", "item_dict", "skip_dict",
-           "conflict_dict", "load_items"]
+           "conflict_dict", "item_matches_filters", "load_items"]

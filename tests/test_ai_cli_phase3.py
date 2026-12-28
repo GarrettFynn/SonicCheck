@@ -1250,10 +1250,9 @@ def t_filters_and_extras(cfg):
     by_name = {c["name"]: c for c in cd["commands"]}
     check("capabilities 18 命令", len(cd["commands"]) == 18,
           str(len(cd["commands"])))
-    check("planned 已清空 + 未实现子命令仍声明",
-          cd["planned"] == []
-          and cd.get("planned_subcommands", {}).get("plan")
-          == ["dedupe", "tag-write"], str(cd.get("planned_subcommands")))
+    check("planned 已清空 + 未实现子命令清空（BL-005 落地）",
+          cd["planned"] == [] and cd.get("planned_subcommands") == {},
+          str(cd.get("planned_subcommands")))
     check("写命令面声明（写入面 / 子命令）",
           by_name["plan"]["writes"] is True
           and by_name["plan"]["writes_files"] is False
@@ -1265,16 +1264,19 @@ def t_filters_and_extras(cfg):
           and by_name["plans"]["read_only"] is True
           and by_name["show-plan"]["read_only"] is True,
           str({k: by_name[k].get("writes") for k in ("plan", "apply", "undo")}))
-    check("plan 子命令声明 rename / organize",
-          {"rename", "organize"} <= {s.get("name") for s
-                                     in by_name["plan"]["subcommands"]},
+    check("plan 子命令声明 rename / organize / dedupe / tag-write（全部已实现）",
+          {"rename", "organize", "dedupe", "tag-write"}
+          <= {s.get("name") for s in by_name["plan"]["subcommands"]}
+          and all(s.get("implemented")
+                  for s in by_name["plan"]["subcommands"]),
           str(by_name["plan"]["subcommands"])[:160])
     rc, env, _ = run_json(["plan", "dedupe", str(lib)], cfg=cfg)
-    det = expect_error(rc, env, 2, "E_NOT_IMPLEMENTED", "plan dedupe")
-    check("plan dedupe 仍为 E_NOT_IMPLEMENTED",
-          det.get("subcommand") == "dedupe"
-          and {"rename", "organize"} <= set(det.get("available") or []),
-          str(det))
+    dd = expect_ok(rc, env, "plan dedupe（夹具库无重复组）")
+    check("plan dedupe 已接线：kind=dedupe / 无重复组 → 空计划 exit 0",
+          dd.get("subcommand") == "dedupe" and dd.get("kind") == "dedupe"
+          and dd.get("saved") is False and dd.get("plan_id") is None
+          and dd.get("stats", {}).get("groups_total") == 0,
+          str(dd.get("stats")))
 
     lib_d = build_lib("acdoc", [("a.flac", False, 100)])
     rc, env, _ = run_json(["doctor", "--dir", str(lib_d)], cfg=cfg)

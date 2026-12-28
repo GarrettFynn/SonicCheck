@@ -247,19 +247,29 @@ def t_capabilities_content(env):
     planned = {item["name"]: item for item in data["planned"]}
     check("planned 为空（六命令已全部落地）",
           data["planned"] == [], str(sorted(planned)))
-    check("planned_subcommands 只剩 plan dedupe / tag-write",
-          data.get("planned_subcommands") == {"plan": ["dedupe", "tag-write"]},
+    check("planned_subcommands 已清空（BL-005 落地）",
+          data.get("planned_subcommands") == {},
           str(data.get("planned_subcommands")))
     plan_entry = by_name["plan"]
-    check("plan 声明二级子命令 rename / organize（+ 两个未实现）",
+    check("plan 声明二级子命令 rename / organize / dedupe / tag-write 且全部已实现",
           [s["name"] for s in plan_entry["subcommands"]]
           == ["rename", "organize", "dedupe", "tag-write"]
-          and [s["name"] for s in plan_entry["subcommands"]
-               if s["implemented"]] == ["rename", "organize"],
-          str([s["name"] for s in plan_entry["subcommands"]]))
-    check("写操作已开放 rename / organize",
-          data["write_operations"]["available"] == ["rename", "organize"]
-          and data["write_operations"]["planned"] == [])
+          and all(s["implemented"] for s in plan_entry["subcommands"]),
+          str([(s["name"], s["implemented"]) for s in plan_entry["subcommands"]]))
+    _sub_params = {s["name"]: {p["name"] for p in s["params"]}
+                   for s in plan_entry["subcommands"]}
+    check("plan dedupe 声明范围三件套 + --ttl-minutes；"
+          "plan tag-write 声明 --edits-json + --ttl-minutes",
+          {"--verdict", "--rel-path", "--search", "--ttl-minutes"}
+          <= _sub_params.get("dedupe", set())
+          and {"--edits-json", "--ttl-minutes"} <= _sub_params.get("tag-write", set()),
+          str({k: sorted(v) for k, v in _sub_params.items()}))
+    check("写操作已开放 rename / organize / dedupe / tag-write",
+          data["write_operations"]["available"]
+          == ["rename", "organize", "dedupe", "tag-write"]
+          and data["write_operations"]["planned"] == []
+          and data["write_operations"].get("not_implemented") == [],
+          str(data["write_operations"].get("available")))
     apply_params = {p["name"]: p for p in by_name["apply"]["params"]}
     undo_params = {p["name"]: p for p in by_name["undo"]["params"]}
     rename_params = {p["name"]: p for s in plan_entry["subcommands"]
@@ -359,8 +369,8 @@ def t_error_paths(env, tmp):
         (["bogus"], 2, "E_BAD_ARGS", "未知子命令"),
         (["plan"], 2, "E_BAD_ARGS", "plan 缺子命令"),
         (["plan", "bogus", str(tmp)], 2, "E_BAD_ARGS", "plan 未知子命令"),
-        (["plan", "dedupe", str(tmp)], 2, "E_NOT_IMPLEMENTED",
-         "plan dedupe 未实现"),
+        (["plan", "tag-write", str(tmp)], 2, "E_BAD_ARGS",
+         "plan tag-write 缺 --edits-json"),
         (["apply", "--confirm", "x"], 2, "E_BAD_ARGS", "apply 缺 plan_id"),
         (["undo", str(tmp)], 2, "E_BAD_ARGS", "undo 缺 batch_id"),
         (["--format", "jsonl", "capabilities"], 2, "E_BAD_ARGS", "jsonl 拒绝"),
@@ -396,12 +406,11 @@ def t_error_paths(env, tmp):
         check(f"{label} → stdout 无日志行污染",
               LOG_LINE.search(proc.stdout) is None)
 
-    proc = run_cli(["plan", "dedupe", str(tmp)], env=env)
+    proc = run_cli(["plan", "tag-write", str(tmp)], env=env)
     details = parse_envelope(proc.stdout)["error"]["details"]
-    check("E_NOT_IMPLEMENTED（plan dedupe）带 subcommand / phase 与 available",
-          details.get("subcommand") == "dedupe"
-          and details.get("phase") == "3"
-          and "rename" in details.get("available", []), str(details))
+    check("plan tag-write 缺 --edits-json 带 param 与 usage",
+          details.get("param") == "--edits-json"
+          and "--edits-json" in str(details.get("usage") or ""), str(details))
     proc = run_cli(["bogus"], env=env)
     details = parse_envelope(proc.stdout)["error"]["details"]
     check("未知子命令带 available（planned 已清空）",

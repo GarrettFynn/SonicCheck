@@ -8,8 +8,9 @@
 
 Phase 3 起每个命令条目都带统一的写入面字段（``read_only`` / ``writes`` /
 ``writes_files`` / ``writes_state_db`` / ``writes_plan_file``），``plan`` 额外带
-``subcommands``（含未实现的 ``dedupe`` / ``tag-write``）；``write_operations``
-给出「plan → show-plan → apply --confirm」的写操作约定与写锁 / 安全模式口径。
+``subcommands``（v3.2.1 BL-005 起 rename / organize / dedupe / tag-write 全部已实现，
+``planned_subcommands`` 为空）；``write_operations`` 给出「plan → show-plan →
+apply --confirm」的写操作约定与写锁 / 安全模式口径。
 
 ``version`` 与 ``capabilities`` 共用同一份版本上下文，故放在同一模块
 （计划书 §9.1 的 commands 清单未给 version 单独文件，落点在此）。
@@ -133,13 +134,17 @@ def run_capabilities(ctx, ns=None) -> dict:
                          "apply 前做设置 / 计划状态 / 确认 / 写锁 / 指纹全量校验，"
                          "任一不过即零写入（计划只会被置为 conflict）；"
                          "undo 执行需 --confirm，--dry-run 为只读预览；"
-                         "plan 只写 <dir>/.soniccheck/ai/plans/，不改任何音频",
+                         "plan 只写 <dir>/.soniccheck/ai/plans/，不改任何音频；"
+                         "dedupe 只把非保留项移动进 <dir>/_待清除/（不删除）；"
+                         "tag-write 原地改写标签（先备份到 <dir>/.soniccheck/"
+                         "tag_backups/，写后读回校验再原子替换）",
             "lock": "apply / undo 取 <dir>/.soniccheck/write.lock 写锁；"
                     "被占用报 E_LIB_LOCKED（14，retryable=true）；"
                     "doctor 用非破坏性探测报告锁状态（不取锁、不建文件）",
             "safe_mode": "安全模式（用户设置或 --safe-mode on）：rename 复制到 "
                          "<曲库父>/<曲库名>_安全输出，源文件零改动、记 copy、"
-                         "不可自动撤销；organize 与 undo 执行直接拒绝（12）",
+                         "不可自动撤销；organize / dedupe / tag-write 与 undo "
+                         "执行直接拒绝（12）",
             "exit_codes": "0 成功 / 2 参数 / 3 无音频或无可导出结果 / 4 全部失败 / "
                           "5 校验不一致 / 6 部分失败 / 10 计划或回执批次不存在、"
                           "已过期或已取消 / 11 缺少 --confirm 或摘要不符 / "
@@ -155,17 +160,19 @@ def run_capabilities(ctx, ns=None) -> dict:
         "planned_subcommands": {name: list(subs) for name, subs
                                 in cli_args.PLANNED_SUBCOMMANDS.items()},
         "write_operations": {
-            "available": ["rename", "organize"],
+            "available": ["rename", "organize", "dedupe", "tag-write"],
             "planned": [],
             "policy": "plan → show-plan → apply --confirm；全程可撤销"
-                      "（安全模式副本除外）；不提供删除命令",
+                      "（安全模式副本除外）；不提供删除命令"
+                      "（dedupe 只把非保留项移入 <曲库根>/_待清除/，不删除）",
             "commands": {
-                "plan": "plan rename|organize <dir>（只写计划文件）",
+                "plan": "plan rename|organize|dedupe|tag-write <dir>（只写计划文件；"
+                        "tag-write 需 --edits-json <文件>）",
                 "apply": "apply <dir> <plan_id> --confirm",
                 "undo": "undo <dir> <batch_id> --confirm（--dry-run 预览）",
                 "cancel-plan": "cancel-plan <dir> <plan_id>",
             },
-            "not_implemented": ["plan dedupe", "plan tag-write"],
+            "not_implemented": [],
         },
         "exit_codes": exit_code_table(),
         "error_codes": error_catalog(),
