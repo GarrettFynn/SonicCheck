@@ -1,0 +1,139 @@
+# 任务书：v3.2.1 门禁稳定与 CLI 写面补全（BL-027 + BL-005）
+
+> 状态：**待拍板**（Q1~Q8 未定；未开工、未改代码）｜预计规模：**M**（BL-027 = S，BL-005 = M）
+> 关联：`docs/tasks/BACKLOG.md`（BL-005 L72 / BL-027 L109）、`docs/design/WRITE_SERVICE.md`（写操作服务层 v1.5）、`docs/design/AI_CLI.md`（CLI as-built）、`docs/tasks/TASK_AI_CLI_Phase3.md`（Phase 3 任务书）、`docs/tasks/TASK_v3.2.0_发布.md`（发版链路样例）
+> 版本口径：本批完成后**是否发 v3.2.1 另行批准**；本任务书只到「代码 + 测试 + 文档 + 门禁全绿」，不含打包与发版。
+> 前置事实：v3.2.0 已发布（GitHub Release `499497430` / AtomGit attach `499677`）；`a97a48e`（两个打包 spec 入库）已推送 origin / github，CI 复验中；main 工作区干净（仅 `docs/skill/`、`ui-design-runs/` 未跟踪，禁入库）。
+
+---
+
+## 1. 背景与目标
+
+- **BL-027（门禁判读被污染）**：`tests/test_theme_p2d.py` 断言 22/22 全绿后，在解释器退出阶段偶发 access violation（`0xC0000005`），`tests/run_all.py` 按子进程退出码判失败 → 全量门禁偶发不绿，每次都要人工分辨「真失败 / 已知 BL-027」。2026-12-27 复现率：单跑 8 次 1 次、3 次 1 次，全量 2 次里 1 次。
+- **BL-005（写面留白）**：v3.2.0 对外只开放 `plan rename|organize`；`plan dedupe` / `plan tag-write` 在 `cli/args.py` 层直接报 `E_NOT_IMPLEMENTED`（退出码 2）。AI 端遇到去重 / 写标签需求只能退回 GUI。
+- **目标**：
+  1. 门禁稳定可判读：BL-027 根因定位 + 修复 + 复现率量化到 0（20 次连跑）。
+  2. CLI 写面补全：`plan dedupe` / `plan tag-write` 走与 rename / organize **同一套**「plan → show-plan → apply --confirm → undo」闭环、同一把曲库写锁、同一套指纹校验与 journal 记账。
+  3. 收口 Q-01 遗留边界（可选，见 Q7）：GUI 的去重 / 隔离 / 写标签入口是否同批切服务层并加锁。
+
+## 2. 范围
+
+- **BL-027**：`tests/test_theme_p2d.py` 退出阶段崩溃的根因定位与最小修复；必要时给 `tests/run_all.py` 增加「断言全绿但退出码异常」的**显式分类**（只标注、不静默通过）。
+- **BL-005**：服务层 `plan_dedupe` / `plan_tag_write`；`core/plan_store.py::ALLOWED_KINDS` 扩展；`verify_plan` / `apply_plan` / undo 路径按新 kind 适配；CLI 接线（`cli/args.py` 子命令迁移、`cli/commands/plan.py` 分支、`capabilities` 输出）；协议 / Phase 3 / 冻结三套验收扩项。
+- **文档**：设计书 as-built（`WRITE_SERVICE.md` / `AI_CLI.md`）、`BACKLOG.md` 状态、handoff 续十七、README / `使用说明.txt`（仅当命令面变化）。
+
+## 3. 明确不做
+
+- 不动判定口径：`core/analyzer.py` 零改动、`ENGINE_VERSION=1` 不变；**不做 BL-008**（二态→六态契约迁移，留 v3.3.0）。
+- 不接 LLM（BL-006）、不做 MCP（BL-007）。
+- **不改 `SCHEMA_VERSION`**（保持 6）；journal 动作优先复用既有 `ACTION_MOVE` / `ACTION_TAG_WRITE`，不新增表结构。
+- dedupe **不做真删除**：只做「移入 `_待清除/`」（可还原 / 可撤销），与 GUI 现行口径一致。
+- 不重打包、不发版、不推 tag、不动既有 Release。
+- 不碰 `docs/skill/`、`ui-design-runs/`；提交一律显式列文件，禁用 `git add -A`。
+
+## 4. 现状代码事实（开工前只读复核，勿凭记忆改）
+
+**计划与执行骨架（`core/write_ops.py`）**
+- 计划条目结构：`_op_to_item`(:154) → `{src, dst, kind, reason, src_size, src_mtime}`；草稿 `_draft`(:182)；`plan_rename`(:205) / `plan_organize`(:235)；落盘 `create_plan`(:267)（空计划不落盘）。
+- 指纹与校验：`fingerprint_ops`(:302) 用 **size + mtime**；`verify_plan`(:346) 冲突四类 `src_missing` / `src_changed` / `dst_exists` / `parent_conflict`；安全模式按 `safe_map`(:318) 映射目标；`dst` 为空时**跳过**目标冲突检查（`if eff_dst and ...`）。
+- 执行与记账：`apply_plan`(:413) 要求 `kind in plan_store.ALLOWED_KINDS`（现为 `("rename", "organize")`，`core/plan_store.py:52`），**安全模式下仅允许 rename**；`_journal_action`(:404) 按 kind / policy 推导 journal 动作；`run_apply`(:592) / `preview_undo`(:751) / `undo_batch`(:788) / `run_undo`(:844)。
+- journal 侧动作**已存在**：`core/journal.py:23-31` 有 `ACTION_MOVE`（去重清除：移入 `_待清除/`）、`ACTION_TAG_WRITE`（写回标签，**从备份恢复**）、`ACTION_RESTORE`；`REVERSIBLE_ACTIONS`(:35) 已含 move / tag_write；`build_undo_plan`(:121) / `execute_undo`(:171) 负责反向移动与备份恢复 → **undo 侧大概率不用新造轮子，但必须实测确认**（Step 0）。
+
+**去重原语（`core/deduper.py`）**
+- `MoveOp`(:46)：`old_path` / `new_path` / `kind`（`audio` / `lrc`）/ `group_label`（**无 `reason` 字段** → `_op_to_item` 会把 reason 置空，需决定是否把 `group_label` 映射进 `reason`）。
+- `DupGroup`(:54)：`keep` = `items[0]`（评分最高）或 `keep_override`；`clear` = 其余。
+- `find_duplicate_groups`(:115) / `build_clear_plan`(:237) / `build_quarantine_plan`(:251) / `execute_move_plan`(:262) / `record_restore_map`(:277) / `load_restore_map`(:292) / `build_restore_plan`(:303) / `prune_restore_map`(:340)。
+- GUI 现行口径：`app_controllers.py::_run_dedupe`(:3160)——安全模式**不碰文件**（只从结果列表移除）；否则 `build_clear_plan` → `execute_move_plan` → `record_restore_map` + journal `ACTION_MOVE`。
+- CLI 只读侧已有封装：`cli/dupdetect.py::discover_duplicates(root, conn, *, marks_map=None, …)`(:172)，复用同一 `find_duplicate_groups`，只读状态库缓存、不现场采集、不写库 → **`plan dedupe` 应复用它，不另写分组口径**；需核对它重建的 `ResultItem` 与 GUI 喂给 `build_clear_plan` 的字段是否一致。
+
+**标签写回原语（`core/tag_writer.py`）**
+- `TagEdit`(:51) / `TagSkip`(:62) / `TagWriteOp`(:68)；`read_tags`(:135)；`build_write_plan(edits, root)`(:341)；`execute_write_plan(plan, backup_root)`(:428)；`record_tag_writes(db, batch_id, results)`(:458)；`default_backup_root(root, batch_id)`(:481)；`refresh_track_cache`(:486)；`parse_post_hash`(:508)；`restore_backup`(:513)；内容哈希 `_sha256_file`(:327)。
+- GUI 现行口径：`app_controllers.py::_organize_tag_write`(:2742)——**编辑内容来自 `TagWriteDialog` 人工输入**；安全模式直接取消；v3.2.0 Step 5 **只加锁、未切服务层**。
+
+**CLI 接线**
+- `cli/args.py`：`COMMAND_SUBCOMMANDS`(:312) / `PLANNED_SUBCOMMANDS`(:317) / `SUBCOMMAND_BRIEFS`(:321) / `subcommand_specs`(:671)；`capabilities` 里 `planned_subcommands`(:708)。
+- `cli/commands/plan.py:48-56`：只接线 `rename` / `organize`，其它子命令在 args 层就报 `E_NOT_IMPLEMENTED`；`plan` 的范围过滤走 `load_items`（状态库 `tracks` 行 + `--verdict` / `--rel-path` / `--search`）。
+
+**BL-027 现场**
+- `tests/test_theme_p2d.py:191-199`：`win.close()` → `app.processEvents()` → `QSettings().clear()` → `return` → `sys.exit(main())`；崩溃在解释器退出阶段（faulthandler 定位到文件末尾 line 199）。
+- 多个 GUI 套件都有 `QSettings().clear()`（`test_theme_p1/p2a/p2b/p2b2/p2c/p3/review_fixes`），但只有 p2d 复现 → **按 p2d 自身收尾顺序修，不要全局改**。
+
+## 5. 待拍板（Q1~Q8；未拍板不开工 Step 2）
+
+| # | 问题 | 我的推荐 |
+|---|---|---|
+| Q1 | **`plan tag-write` 的编辑来源**（CLI 没有对话框）：(a) `--edits-json <文件>` 逐文件字段映射；(b) 从既有重命名 / 标签改名计划派生；(c) 全局 `--set field=value` 套用 | **(a)**：机器可复核、可参与 `plan_digest`、可 `--expect-digest` 锁定；(c) 误写面太大，不做 |
+| Q2 | **`plan dedupe` 保留策略与范围**：默认沿用 `DupGroup.keep = items[0]`（评分最高）；是否加 `--keep-strategy {score,shortest-path,oldest}`、是否支持 `--group` / `--rel-path` 限定 | 默认只给 `score`；范围参数沿用 `plan` 现有三件套（`--verdict` / `--rel-path` / `--search`），不新增策略开关 |
+| Q3 | **安全模式口径**：dedupe（移动原文件）与 tag-write（原地改文件）在安全模式下是否统一**拒绝生成计划** | **拒绝**（`E_STATE_CONFLICT` + `safe_mode_blocks_dedupe` / `safe_mode_blocks_tag_write`），与 organize 一致；不做「安全输出副本」 |
+| Q4 | **指纹口径**：dedupe 用 size + mtime 是否够？tag-write 是否加内容指纹 | dedupe 沿用 size + mtime；**tag-write 增 `src_sha256`**（复用 `core.tag_writer._sha256_file` / `parse_post_hash`），否则计划生成到 apply 之间文件被改写检测不到 |
+| Q5 | **`dst` 语义**：tag-write 为原地改写（`dst` 留空或等于 `src`），确认 `verify_plan` 跳过目标冲突检查 | `dst` 留空；`verify_plan` 现状已跳过（`if eff_dst and …`），Step 0 实测确认即可 |
+| Q6 | **journal / undo 与还原清单**：是否直接复用 `ACTION_MOVE` / `ACTION_TAG_WRITE`（不新增动作、不升 schema）；CLI `apply` dedupe 后是否也写 `record_restore_map`（供 GUI「还原清除」） | 复用既有动作；**写** `record_restore_map`（保持 GUI 还原可用），undo 走 journal 既有反向 / 备份恢复；备份缺失时 fail-closed 拒绝撤销 |
+| Q7 | **GUI 是否同批切服务层 + 加锁**（`on_dedupe` / `_run_quarantine` / `_organize_tag_write`，补 Q-01 遗留边界） | **同批做**，但作为独立 Step 独立提交独立门禁；若想先收 CLI，可拍板「本版只做 CLI，GUI 边界保留」 |
+| Q8 | **错误码**：是否新增专用码（`E_TAG_WRITE_FAILED` / `E_DEDUPE_NO_GROUPS`） | **不扩码面**：复用现有 26 码（`E_BAD_ARGS` / `E_STATE_CONFLICT` / `E_PARTIAL_FAILED` / `E_INTERNAL`），26 码已对外承诺 |
+
+> 另需拍板：**v3.2.1 是否发版**（发版另写任务书，参考 `TASK_v3.2.0_发布.md`）；本任务书默认**不发版**。
+
+## 6. 分步实施（每步可独立提交、独立门禁、独立回退）
+
+- **Step 0　只读勘察（不改代码）**
+  - 读 `core/journal.py::build_undo_plan` / `execute_undo` + `tests/test_journal_undo.py`，实测确认 `ACTION_MOVE` / `ACTION_TAG_WRITE` 的撤销行为（反向移动 / 从备份恢复）与失败模式。
+  - 核对 `cli/dupdetect.discover_duplicates` 重建的 `ResultItem` 能否直接喂 `build_clear_plan`（字段 / 排序 / `keep` 口径）。
+  - 核对 `MoveOp` → 计划条目（`reason` 取 `group_label`？）、`TagWriteOp` → 计划条目（`src` / `src_sha256` / 变更字段 / 备份路径）需要哪些字段扩展。
+  - 产出：把结论与 Q1~Q8 拍板回写本任务书「实施记录」，零代码。
+- **Step 1　BL-027**
+  - 复现量化：循环 20 次记录复现率（`$env:QT_QPA_PLATFORM='offscreen'`）。
+  - 最小修法：调整收尾顺序（先 `win.close()` → `win.deleteLater()` → `app.processEvents()` → 释放引用 → 最后 `QSettings().clear()`），**不用 `os._exit`**（会跳过 atexit / 临时目录清理，需先证明无泄漏才可考虑）。
+  - 复跑 20 次 + 全量门禁；若仍偶发，再给 `tests/run_all.py` 加「断言全绿但退出码异常」显式分类（标 flaky，要求人工确认，**不静默通过**）。
+- **Step 2　服务层**：`plan_dedupe` / `plan_tag_write` + `ALLOWED_KINDS` 扩展 + `verify_plan` / `apply_plan` / undo 适配 + `tests/test_write_ops_core.py` 扩节。
+- **Step 3　CLI 接线**：`cli/args.py` 把两个子命令从 `PLANNED_SUBCOMMANDS` 移到 `COMMAND_SUBCOMMANDS`（含 briefs / specs）+ `cli/commands/plan.py` 分支 + `capabilities.planned_subcommands` 清空 + `tests/test_ai_cli_protocol.py` 扩项。
+- **Step 4　验收**：`tests/test_ai_cli_phase3.py` 补 dedupe / tag-write 的 AC；`tests/test_ai_cli_frozen.py` 冻结冒烟补两条链路；全量门禁 + `dev/audit_slots_dynamic.py`。
+- **Step 5（仅当 Q7 拍板同批）　GUI**：`on_dedupe` / `_run_quarantine` / `_organize_tag_write` 切服务层 + 加锁；`tests/test_gui_write_ops.py` 扩项；独立提交。
+- **Step 6　文档收尾**：`WRITE_SERVICE.md`（as-built + 锁矩阵 + 新 kind）、`AI_CLI.md`（子命令表 / 错误码 / `planned_subcommands` 清空）、`BACKLOG.md`（BL-005 / BL-027 状态）、handoff 续十七、README / `使用说明.txt`（命令面变化时）、`docs/release/release_notes_v3.2.1.md`（仅当拍板发版）。
+
+## 7. 验收标准（可执行）
+
+```powershell
+$root = 'D:\Dev\SoundProject\SonicCheck'
+$env:QT_QPA_PLATFORM='offscreen'; $env:PYTHONIOENCODING='utf-8'
+# BL-027：20 次连跑全 exit 0
+1..20 | ForEach-Object { & 'C:\Program Files\Python311\python.exe' "$root\tests\test_theme_p2d.py" | Select-Object -Last 1; "exit=$LASTEXITCODE" }
+# 写面：不再 E_NOT_IMPLEMENTED，planned 清空
+& 'C:\Program Files\Python311\python.exe' -m cli plan dedupe <dir>        # 期望 exit 0 + 计划文件（或空计划 exit 0）
+& 'C:\Program Files\Python311\python.exe' -m cli plan tag-write <dir>     # 同上
+& 'C:\Program Files\Python311\python.exe' -m cli capabilities             # planned_subcommands 为空
+# 套件
+& 'C:\Program Files\Python311\python.exe' "$root\tests\test_write_ops_core.py"
+& 'C:\Program Files\Python311\python.exe' "$root\tests\test_ai_cli_protocol.py"
+& 'C:\Program Files\Python311\python.exe' "$root\tests\test_ai_cli_phase3.py"
+& 'C:\Program Files\Python311\python.exe' "$root\tests\test_ai_cli_frozen.py"
+& 'C:\Program Files\Python311\python.exe' "$root\tests\run_all.py"        # 全绿（套件数按实际）
+& 'C:\Program Files\Python311\python.exe' "$root\dev\audit_slots_dynamic.py"   # 60 入口无异常
+```
+
+- 不变量复核：`git -C $root diff --stat core/analyzer.py` 为空；`APP_VERSION` 仍 `3.2.0`（发版前不改版本号）；`ENGINE_VERSION=1`、`SCHEMA_VERSION=6`。
+- 写安全复核：锁占用时 `E_LIB_LOCKED`(14) 且零写入；指纹冲突计划置 `conflict` 并返回 `E_STATE_CONFLICT`(12)；单条失败不中断、整批 `E_PARTIAL_FAILED`(6)；tag-write 撤销在备份缺失时 fail-closed。
+
+## 8. 风险与回退
+
+- **误写面扩大**：dedupe 是「移动原文件到 `_待清除/`」、tag-write 是「原地改文件内容」，风险高于 rename / organize → 必须 plan → show-plan → apply --confirm，apply 前整库 `.bak`，全程持曲库写锁；每步独立提交，异常可 `git revert <sha>` 单独回退。
+- **tag-write 撤销依赖备份**（`default_backup_root` + `restore_backup`）：备份缺失 / 校验不符必须拒绝撤销并如实报错，**不得静默跳过**。
+- **BL-027 修法风险**：`os._exit` 会跳过 atexit 与临时目录清理 → 默认不用；显式释放顺序若仍偶发，先加「断言全绿但退出码异常」分类再评估。
+- **GUI 同批（Q7）会扩大回归面**：若同批，Step 5 独立提交独立门禁，失败只回退该步，不影响 CLI 侧成果。
+- **发版不在本任务范围**：如需 v3.2.1 发版，另写发版任务书（草稿先行、资产核对、Publish、AtomGit 同步、回填），并单独取得批准。
+
+## 9. 依赖
+
+- v3.2.0 已发布；main 干净；`a97a48e` 已推送（CI 复验中）。
+- **Q1~Q8 拍板后方可开工 Step 2**；Step 0 / Step 1 可先行。
+- 外部条件：Windows 本机 + `C:\Program Files\Python311\python.exe`；冻结冒烟需要 PyInstaller 6.21.0。
+
+## 10. 实施记录（执行者填）
+
+| 项 | 实际值 |
+|---|---|
+| 拍板时间 / Q1~Q8 结论 | |
+| Step 0 勘察结论（journal undo / dupdetect 字段 / 条目字段扩展） | |
+| Step 1 复现率（修前 → 修后） | |
+| 各 Step 提交 SHA | |
+| 门禁结果（套件数 / 唯一失败） | |
+| 卡点 | |
