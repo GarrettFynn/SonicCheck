@@ -142,8 +142,56 @@ $env:QT_QPA_PLATFORM='offscreen'; $env:PYTHONIOENCODING='utf-8'
 | 项 | 实际值 |
 |---|---|
 | 拍板时间 / Q1~Q8 结论 | 2026-12-29 所有者确认「按推荐」：Q1~Q8 全部按推荐执行（详见 §5.1）；本批不发版 |
-| Step 0 勘察结论（journal undo / dupdetect 字段 / 条目字段扩展） | |
-| Step 1 复现率（修前 → 修后） | |
-| 各 Step 提交 SHA | |
-| 门禁结果（套件数 / 唯一失败） | |
+| Step 0 勘察结论（journal undo / dupdetect 字段 / 条目字段扩展） | 已完成（2026-12-29，只读零改动），结论见 **§11**；含对 §5.1 的 4 处**实现方式**修正（口径不变） |
+| Step 1 复现率（修前 → 修后） | 修前 **3/20**（退出码 `-1073741819` = 0xC0000005，末行仍为「结果: 22/22 通过」）；修后 **0/30**，断言仍 22/22。修法：收尾按「控件 → 设置」显式释放（`del lp, dlg, dlg2, orig_unlock` → `win.deleteLater()` + `sendPostedEvents(None, DeferredDelete)` → `del win` → 最后 `QSettings().clear()`），未用 `os._exit`；`run_all.py` 未改（不需要「断言全绿但退出码异常」分类） |
+| 各 Step 提交 SHA | Step 0（文档，§11）+ Step 1（`tests/test_theme_p2d.py` + `BACKLOG.md` BL-027 状态）已**本地提交、未推送**；SHA 见 `git log` |
+| 门禁结果（套件数 / 唯一失败） | 2026-12-29（Step 1 修后）：`tests/run_all.py` **全部 61 个测试套件通过**，exit 0，无失败项 |
 | 卡点 | |
+
+---
+
+## 11. Step 0 勘察结论（2026-12-29，只读，零改动）
+
+### 11.1 undo 侧零改动（好消息）
+
+- `core/library_db.py:1078 undoable_entries` 只按 `ok=1 AND reversible=1 AND undone=0` 过滤，**无 action 白名单** → `ACTION_MOVE` / `ACTION_TAG_WRITE` 天然可撤销，不需要改 journal / DB。
+- `core/journal.py:121 build_undo_plan`：`ACTION_TAG_WRITE` 走专用分支（要求 `src`=原文件、`dst`=备份文件均存在，且 `parse_post_hash(reason)` 与当前文件 `_sha256_file` 一致，否则跳过 → **fail-closed** ✓）；`execute_undo:171` 走 `restore_backup` + `refresh_track_cache`。`ACTION_MOVE` 走通用反向 rename（原位置被占用 / 文件不在记录位置则跳过）。
+- **硬约束**：tag-write 记账**必须**用 `core/tag_writer.py:458 record_tag_writes`（它写 `src=filepath` / `dst=backup_path` / `reason="写回标签 […] | post_sha256=…"`）。若走通用 `record_ops`，`post_sha256` 会丢 → 撤销侧 `parse_post_hash` 拿不到校验值，撤销链路失效。
+
+### 11.2 plan_store 的三条隐藏约束（决定 Step 2 写法）
+
+- `core/plan_store.py:165 _normalize_items` 是**白名单**：只保留 `src / dst / kind / reason / src_size / src_mtime`，**额外键被静默丢弃** → tag-write 的编辑字段与指纹**不能放 item**。
+- 同处 `src / dst / kind` **必须非空**（否则 `PlanInvalidError("缺少 dst")`）→ **§5.1 Q5 的「`dst` 留空」不可行**。
+- `core/plan_store.py:149 compute_digest` 只覆盖 `{kind, params, items(src/dst/kind), safe_mode, marks_config}`，且 `_validate_record:260` 在**读回时重新比对摘要** → **摘要口径不能改**，否则历史 rename / organize 计划会变 `E_PLAN_INVALID`。
+- **最小改动方案**（不改摘要口径、不改白名单）：
+  - 编辑字段 → `params.edits`（`{src: {title, artist, album, track, year, cover}}`）：`params` 已在摘要内 ✓、落盘原样保留 ✓、`_validate_record` 不校验 params 结构 ✓。
+  - 指纹 → **顶层 `fingerprints`**（`build_record` 的 `versions` 形参可注入任意顶层键，`create_plan(..., versions=...)` 已有通路）：**不进摘要**，保持「摘要 = 操作身份、指纹 = 现场状态」的既有口径。
+  - `ALLOWED_KINDS`（:52）扩 `dedupe` / `tag-write`（`build_record:191` 与 `_validate_record:276` 双重校验，两处都要过）。
+
+### 11.3 dedupe 分组必须与 `duplicates` 命令同源
+
+- `cli/dupdetect.py:172 discover_duplicates` 返回 **dict**（`group_key / label / keep_rel_path / members[role]`）并**丢弃无证据的组**（`if not evidence: continue`）；`core/deduper.py:237 build_clear_plan` 要的是 **`DupGroup` 对象**（`.keep.filename` / `.clear[].filepath` / `.label`）。
+- → Step 2/3 在 `cli/dupdetect.py` 抽一个 **Qt-free 入口返回 `DupGroup` 列表**，与 `discover_duplicates` 共用 items / fingerprints / evidence 过滤；**`duplicates` 命令输出必须逐字节不变**（协议套件守护）。core 不 import cli。
+- `MoveOp`（`core/deduper.py:46`）第 4 字段名是 **`group_label`**，而 `_plan_moves` 传进去的是 reason 文案（`"{label}（保留: {keep_name}）"`）；`core/write_ops.py:154 _op_to_item` 取 `reason` 会拿到空串 → dedupe 需**显式转换**（`group_label` → `reason`），**不要改 `MoveOp` 字段名**（GUI / 还原清单都在用）。
+
+### 11.4 tag-write 编辑来源（Q1）落地细节
+
+- `core/tag_writer.py:341 build_write_plan(edits, root)` 接受 `TagEdit` 或**同名字段 dict**（`TagEdit(**raw)`），字段 = `filepath / title / artist / album / track / year / cover`；`filepath` 直接 `Path().is_file()`（相对路径按**进程 CWD** 解析）→ CLI 必须自己把 `rel_path` 解析为**库内绝对路径**，并**拒绝 `..` 越界 / 库外路径**（`cover` 同理）。
+- 已有跳过口径：文件不存在 / 格式不支持（仅 FLAC / MP3 / M4A / OGG / OPUS）/ `track` 非「数字或数字/总数」/ 封面不可用 / 读标签失败 / **标签无变化**。
+- 执行侧 `execute_write_plan:428`：备份到 `backup_root/<rel_path>`（唯一化）→ 临时副本 → 写 → **读回校验** → 时长 / 采样率 / 声道校验 → `os.replace` 原子替换 → 记 `post_sha256`；失败项原文件不动。备份根 `default_backup_root:481` = `<root>/.soniccheck/tag_backups/batch_<id>`。
+
+### 11.5 apply 侧分流（Q3 / Q6）
+
+- `core/write_ops.py:413 apply_plan` 现要求 `kind in ALLOWED_KINDS`、安全模式仅 rename、单条失败不中断 → 需按 kind 分流：
+  - `dedupe`：`execute_move_plan` + journal `ACTION_MOVE` + `record_restore_map(<root>/_待清除/, moved)`；
+  - `tag-write`：**不能走**通用 `execute_ops` + `record_ops` → 专用分支：按 `params.edits` 重跑 `build_write_plan`（重新读标签 / 重算 changed / 跳过无变化）→ `execute_write_plan` → `record_tag_writes` → 逐条 `refresh_track_cache`；`_journal_action:404` 需避免重复记账。
+- 安全模式（Q3）：与 `plan_organize:243` 同款——`E_STATE_CONFLICT` + `reason`（`safe_mode_blocks_dedupe` / `safe_mode_blocks_tag_write`），**不生成计划**。
+
+### 11.6 对 §5.1 拍板的必要修正（口径不变，只改实现方式）
+
+| 拍板项 | 原表述 | 修正后 | 原因 |
+|---|---|---|---|
+| Q5 | `dst` 留空 | **`dst = src`**，`verify_plan` 对 `kind=="tag-write"` 跳过 `dst_exists` | `plan_store._normalize_items` 要求 `dst` 非空 |
+| Q1 | 编辑内容参与 `plan_digest` | 放 **`params.edits`**（已在摘要内），**不放 item** | items 白名单会静默丢键 |
+| Q4 | tag-write 增 `src_sha256` | 放**顶层 `fingerprints`**（`versions` 注入），**不进摘要** | 保持「摘要=操作身份、指纹=现场状态」；改 `compute_digest` 会让历史计划失效 |
+| Q6 | 复用 `ACTION_MOVE` / `ACTION_TAG_WRITE` | 追加硬约束：tag-write **必须**用 `record_tag_writes` 记账 | 否则丢 `post_sha256`，撤销侧无法校验 |
