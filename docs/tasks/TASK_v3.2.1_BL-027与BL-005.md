@@ -1,6 +1,6 @@
 # 任务书：v3.2.1 门禁稳定与 CLI 写面补全（BL-027 + BL-005）
 
-> 状态：**待拍板**（Q1~Q8 未定；未开工、未改代码）｜预计规模：**M**（BL-027 = S，BL-005 = M）
+> 状态：**进行中**（Q1~Q8 已于 2026-12-29 拍板，全部按推荐执行；Step 0 / Step 1 开工）｜预计规模：**M**（BL-027 = S，BL-005 = M）
 > 关联：`docs/tasks/BACKLOG.md`（BL-005 L72 / BL-027 L109）、`docs/design/WRITE_SERVICE.md`（写操作服务层 v1.5）、`docs/design/AI_CLI.md`（CLI as-built）、`docs/tasks/TASK_AI_CLI_Phase3.md`（Phase 3 任务书）、`docs/tasks/TASK_v3.2.0_发布.md`（发版链路样例）
 > 版本口径：本批完成后**是否发 v3.2.1 另行批准**；本任务书只到「代码 + 测试 + 文档 + 门禁全绿」，不含打包与发版。
 > 前置事实：v3.2.0 已发布（GitHub Release `499497430` / AtomGit attach `499677`）；`a97a48e`（两个打包 spec 入库）已推送 origin / github，CI 复验中；main 工作区干净（仅 `docs/skill/`、`ui-design-runs/` 未跟踪，禁入库）。
@@ -14,7 +14,7 @@
 - **目标**：
   1. 门禁稳定可判读：BL-027 根因定位 + 修复 + 复现率量化到 0（20 次连跑）。
   2. CLI 写面补全：`plan dedupe` / `plan tag-write` 走与 rename / organize **同一套**「plan → show-plan → apply --confirm → undo」闭环、同一把曲库写锁、同一套指纹校验与 journal 记账。
-  3. 收口 Q-01 遗留边界（可选，见 Q7）：GUI 的去重 / 隔离 / 写标签入口是否同批切服务层并加锁。
+  3. 收口 Q-01 遗留边界（Q7 已拍板同批做，见 Step 5）：GUI 的去重 / 隔离 / 写标签入口切服务层并加锁。
 
 ## 2. 范围
 
@@ -58,9 +58,9 @@
 - `tests/test_theme_p2d.py:191-199`：`win.close()` → `app.processEvents()` → `QSettings().clear()` → `return` → `sys.exit(main())`；崩溃在解释器退出阶段（faulthandler 定位到文件末尾 line 199）。
 - 多个 GUI 套件都有 `QSettings().clear()`（`test_theme_p1/p2a/p2b/p2b2/p2c/p3/review_fixes`），但只有 p2d 复现 → **按 p2d 自身收尾顺序修，不要全局改**。
 
-## 5. 待拍板（Q1~Q8；未拍板不开工 Step 2）
+## 5. 拍板（Q1~Q8；2026-12-29 所有者确认「按推荐」，结论见 §5.1）
 
-| # | 问题 | 我的推荐 |
+| # | 问题 | 推荐（**已全部采纳**） |
 |---|---|---|
 | Q1 | **`plan tag-write` 的编辑来源**（CLI 没有对话框）：(a) `--edits-json <文件>` 逐文件字段映射；(b) 从既有重命名 / 标签改名计划派生；(c) 全局 `--set field=value` 套用 | **(a)**：机器可复核、可参与 `plan_digest`、可 `--expect-digest` 锁定；(c) 误写面太大，不做 |
 | Q2 | **`plan dedupe` 保留策略与范围**：默认沿用 `DupGroup.keep = items[0]`（评分最高）；是否加 `--keep-strategy {score,shortest-path,oldest}`、是否支持 `--group` / `--rel-path` 限定 | 默认只给 `score`；范围参数沿用 `plan` 现有三件套（`--verdict` / `--rel-path` / `--search`），不新增策略开关 |
@@ -71,7 +71,17 @@
 | Q7 | **GUI 是否同批切服务层 + 加锁**（`on_dedupe` / `_run_quarantine` / `_organize_tag_write`，补 Q-01 遗留边界） | **同批做**，但作为独立 Step 独立提交独立门禁；若想先收 CLI，可拍板「本版只做 CLI，GUI 边界保留」 |
 | Q8 | **错误码**：是否新增专用码（`E_TAG_WRITE_FAILED` / `E_DEDUPE_NO_GROUPS`） | **不扩码面**：复用现有 26 码（`E_BAD_ARGS` / `E_STATE_CONFLICT` / `E_PARTIAL_FAILED` / `E_INTERNAL`），26 码已对外承诺 |
 
-> 另需拍板：**v3.2.1 是否发版**（发版另写任务书，参考 `TASK_v3.2.0_发布.md`）；本任务书默认**不发版**。
+### 5.1 拍板结论（2026-12-29，所有者确认「按推荐」）
+
+- **Q1** 采用 (a)：`plan tag-write --edits-json <文件>` 逐文件字段映射；编辑内容参与 `plan_digest`、可 `--expect-digest` 锁定；不做 (b) 派生、不做 (c) 全局 `--set`。
+- **Q2** 保留策略固定 `score`（`DupGroup.keep = items[0]`）；范围沿用 `plan` 现有 `--verdict` / `--rel-path` / `--search`；不加 `--keep-strategy` / `--group`。
+- **Q3** 安全模式下 dedupe / tag-write **一律拒绝生成计划**（`E_STATE_CONFLICT` + `safe_mode_blocks_dedupe` / `safe_mode_blocks_tag_write`），与 organize 一致；不做安全输出副本。
+- **Q4** dedupe 沿用 size + mtime；tag-write 计划条目增 `src_sha256`（复用 `core.tag_writer._sha256_file` / `parse_post_hash`）。
+- **Q5** tag-write 条目 `dst` 留空，`verify_plan` 跳过目标冲突检查（Step 0 实测确认）。
+- **Q6** 复用既有 `ACTION_MOVE` / `ACTION_TAG_WRITE`，不新增 journal 动作、不升 `SCHEMA_VERSION`；apply dedupe 后写 `record_restore_map`（保持 GUI「还原清除」可用）；tag-write 撤销走备份恢复，备份缺失 fail-closed 拒绝撤销。
+- **Q7** **同批做**：GUI `on_dedupe` / `_run_quarantine` / `_organize_tag_write` 切服务层 + 加锁，作为 Step 5 独立提交、独立门禁。
+- **Q8** **不扩码面**：复用现有 26 码（`E_BAD_ARGS` / `E_STATE_CONFLICT` / `E_PARTIAL_FAILED` / `E_INTERNAL`）。
+- **发版**：本批**不发版**；v3.2.1 若要发版，另写发版任务书（参考 `TASK_v3.2.0_发布.md`）并另行批准。
 
 ## 6. 分步实施（每步可独立提交、独立门禁、独立回退）
 
@@ -124,14 +134,14 @@ $env:QT_QPA_PLATFORM='offscreen'; $env:PYTHONIOENCODING='utf-8'
 ## 9. 依赖
 
 - v3.2.0 已发布；main 干净；`a97a48e` 已推送（CI 复验中）。
-- **Q1~Q8 拍板后方可开工 Step 2**；Step 0 / Step 1 可先行。
+- Q1~Q8 已于 2026-12-29 拍板（见 §5.1），Step 0~6 可依次开工；每步**本地提交**，**推送与发版另行批准**。
 - 外部条件：Windows 本机 + `C:\Program Files\Python311\python.exe`；冻结冒烟需要 PyInstaller 6.21.0。
 
 ## 10. 实施记录（执行者填）
 
 | 项 | 实际值 |
 |---|---|
-| 拍板时间 / Q1~Q8 结论 | |
+| 拍板时间 / Q1~Q8 结论 | 2026-12-29 所有者确认「按推荐」：Q1~Q8 全部按推荐执行（详见 §5.1）；本批不发版 |
 | Step 0 勘察结论（journal undo / dupdetect 字段 / 条目字段扩展） | |
 | Step 1 复现率（修前 → 修后） | |
 | 各 Step 提交 SHA | |
