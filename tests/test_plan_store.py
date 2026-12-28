@@ -152,7 +152,10 @@ def section_b() -> None:
     check("B9b ttl_minutes 非整数被拒",
           isinstance(_expect(ValueError, _mk, lib, ttl_minutes="abc"), ValueError))
     check("B10 未知 kind 被拒",
-          isinstance(_expect(ValueError, _mk, lib, kind="dedupe"), ValueError))
+          isinstance(_expect(ValueError, _mk, lib, kind="bogus"), ValueError))
+    check("B10b dedupe / tag-write 已是合法 kind",
+          ps.ALLOWED_KINDS == ("rename", "organize", "dedupe", "tag-write"),
+          str(ps.ALLOWED_KINDS))
     exc = _expect(ps.PlanInvalidError, _mk, lib,
                   items=[{"src": "a", "kind": "rename"}])
     check("B11 item 缺 dst → PlanInvalidError",

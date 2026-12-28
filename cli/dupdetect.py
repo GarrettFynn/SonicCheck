@@ -169,25 +169,21 @@ def _group_evidence(root: str, group, sims: dict, hash_map: dict) -> list:
     return evidence
 
 
-def discover_duplicates(root, conn, *, marks_map: dict = None,
-                        decisions: dict = None) -> dict:
-    """只读发现库内重复组。
+def discover_dup_groups(root, conn, *, marks_map: dict = None) -> dict:
+    """只读发现库内重复组，返回 **DupGroup 对象**（供 ``plan dedupe`` 复用）。
 
-    返回 ``{"groups": [...], "total_tracks": n, "fp_groups": n, "stats": {...}}``；
-    ``groups[]`` 每组：
-    ``{group_key, label, keep_rel_path, keep_path, member_count, fp_note,
-    evidence[], decision_state, decided, members[]}``；
-    ``members[]`` 为标准 23 字段行 + ``role``（keep / candidate）。
+    与 ``discover_duplicates`` **同源**：同样的库行 → ``ResultItem`` 重建、
+    同样的指纹缓存判据、同样的 evidence 过滤（无证据的组不返回），
+    保证「只读查重看到的组」与「计划里的组」完全一致。
+    返回 ``{"groups": [DupGroup], "evidence": {id(g): [...]},
+    "rows_by_abs": {abs: row}, "total_tracks": n, "stats": {...}}``。
     """
-    from cli.library import fetch_dup_rows, fetch_duplicate_decisions, \
-        fetch_marks, is_decided_state
+    from cli.library import fetch_dup_rows, fetch_marks
     from cli.rows import row_from_db_row
 
     root_str = str(root)
     db_rows = fetch_dup_rows(conn)
     marks_map = marks_map if marks_map is not None else fetch_marks(conn)
-    decisions = decisions if decisions is not None \
-        else fetch_duplicate_decisions(conn)
     fingerprints, hash_map, stats = _valid_caches(db_rows, root_str)
 
     items, rows_by_abs = [], {}
@@ -202,7 +198,7 @@ def discover_duplicates(root, conn, *, marks_map: dict = None,
                               marks=marks_map.get(rel, []))
         rows_by_abs[abs_path] = row
 
-    groups_out = []
+    groups, evidence_map = [], {}
     if items:
         durations = {i.filepath: i.detail.get("meta", {}).get("duration", 0)
                      for i in items}
@@ -213,31 +209,58 @@ def discover_duplicates(root, conn, *, marks_map: dict = None,
             items, fingerprints=fingerprints or None,
             fp_matches=matches if fingerprints else None)
         for g in raw_groups:
-            rels = [to_rel(root_str, i.filepath) for i in g.items]
-            key = group_key_of(rels)
             evidence = _group_evidence(root_str, g, sims, hash_map)
             if not evidence:
                 continue  # 没有任何证据的组不输出
-            keep_abs = g.keep.filepath if g.keep is not None else ""
-            members = []
-            for item in g.items:
-                row = dict(rows_by_abs.get(item.filepath) or {})
-                row["role"] = "keep" if item is g.keep else "candidate"
-                members.append(row)
-            state = str(decisions.get(key) or "none")
-            groups_out.append({
-                "group_key": key,
-                "label": g.label,
-                "keep_rel_path": to_rel(root_str, keep_abs) if keep_abs else "",
-                "keep_path": keep_abs,
-                "member_count": len(members),
-                "fp_note": getattr(g, "fp_note", "") or "",
-                "evidence": evidence,
-                "decision_state": state,
-                "decided": is_decided_state(state),
-                "members": members,
-            })
-    groups_out.sort(key=lambda g: (str(g["label"]).lower(), g["group_key"]))
-    return {"groups": groups_out, "total_tracks": len(db_rows),
-            "fp_groups": sum(1 for g in groups_out if g["fp_note"]),
+            groups.append(g)
+            evidence_map[id(g)] = evidence
+    return {"groups": groups, "evidence": evidence_map,
+            "rows_by_abs": rows_by_abs, "total_tracks": len(db_rows),
             "stats": {"tracks": len(db_rows), **stats}}
+
+
+def discover_duplicates(root, conn, *, marks_map: dict = None,
+                        decisions: dict = None) -> dict:
+    """只读发现库内重复组。
+
+    返回 ``{"groups": [...], "total_tracks": n, "fp_groups": n, "stats": {...}}``；
+    ``groups[]`` 每组：
+    ``{group_key, label, keep_rel_path, keep_path, member_count, fp_note,
+    evidence[], decision_state, decided, members[]}``；
+    ``members[]`` 为标准 23 字段行 + ``role``（keep / candidate）。
+    """
+    from cli.library import fetch_duplicate_decisions, is_decided_state
+
+    root_str = str(root)
+    decisions = decisions if decisions is not None \
+        else fetch_duplicate_decisions(conn)
+    found = discover_dup_groups(root, conn, marks_map=marks_map)
+    rows_by_abs = found["rows_by_abs"]
+
+    groups_out = []
+    for g in found["groups"]:
+        rels = [to_rel(root_str, i.filepath) for i in g.items]
+        key = group_key_of(rels)
+        keep_abs = g.keep.filepath if g.keep is not None else ""
+        members = []
+        for item in g.items:
+            row = dict(rows_by_abs.get(item.filepath) or {})
+            row["role"] = "keep" if item is g.keep else "candidate"
+            members.append(row)
+        state = str(decisions.get(key) or "none")
+        groups_out.append({
+            "group_key": key,
+            "label": g.label,
+            "keep_rel_path": to_rel(root_str, keep_abs) if keep_abs else "",
+            "keep_path": keep_abs,
+            "member_count": len(members),
+            "fp_note": getattr(g, "fp_note", "") or "",
+            "evidence": found["evidence"][id(g)],
+            "decision_state": state,
+            "decided": is_decided_state(state),
+            "members": members,
+        })
+    groups_out.sort(key=lambda g: (str(g["label"]).lower(), g["group_key"]))
+    return {"groups": groups_out, "total_tracks": found["total_tracks"],
+            "fp_groups": sum(1 for g in groups_out if g["fp_note"]),
+            "stats": found["stats"]}

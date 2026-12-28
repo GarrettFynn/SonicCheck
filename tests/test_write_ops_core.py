@@ -11,7 +11,9 @@ F. apply_plan 记账口径（rename / copy / organize、单条失败不中断、
 G. run_apply 零写入门禁（confirm / digest / 设置 / 冲突 / 锁 / 状态机）；
 H. undo（预览只读、执行、批次不存在、安全模式、条目级、WAL 只读路径、锁）；
 I. safe_output_root / safe_map 口径；
-J. Step 5 GUI 复用扩展（apply_plan 可选参数默认与 CLI 一致、ops_to_items）。
+J. Step 5 GUI 复用扩展（apply_plan 可选参数默认与 CLI 一致、ops_to_items）；
+K. v3.2.1 BL-005：plan_dedupe / plan_tag_write（草稿、指纹、apply、undo、
+   还原清单、安全模式拒绝、run_apply 端到端）。
 运行: python tests/test_write_ops_core.py
 """
 
@@ -506,7 +508,7 @@ def section_f() -> None:
               isinstance(exc, wo.WriteOpError) and exc.code == "E_PLAN_INVALID",
               str(getattr(exc, "code", exc)))
         exc = _expect(wo.apply_plan, db5,
-                      {"kind": "dedupe", "root": str(lib5),
+                      {"kind": "bogus", "root": str(lib5),
                        "items": [{"src": "a", "dst": "b", "kind": "audio"}]})
         check("F15 未知 kind → E_PLAN_INVALID",
               isinstance(exc, wo.WriteOpError) and exc.code == "E_PLAN_INVALID",
@@ -873,6 +875,190 @@ def section_j() -> None:
         db3.close()
 
 
+def section_k() -> None:
+    print("\n[K] v3.2.1 BL-005：plan dedupe / plan tag-write")
+    import copy
+    import subprocess
+
+    from core.deduper import CLEAR_DIR_NAME, DupGroup, load_restore_map
+    from core.journal import ACTION_MOVE, ACTION_TAG_WRITE, execute_undo
+
+    check("K1 ALLOWED_KINDS 含 dedupe / tag-write",
+          ps.ALLOWED_KINDS == ("rename", "organize", "dedupe", "tag-write"),
+          str(ps.ALLOWED_KINDS))
+
+    # ---------------- dedupe ----------------
+    lib = _lib("lib_k1", {"x.flac": b"x" * 100, "x(1).flac": b"x" * 100,
+                          "y.flac": b"y" * 50})
+    a = _item(lib / "x.flac", title="歌", artist="歌手")
+    b = _item(lib / "x(1).flac", title="歌", artist="歌手")
+    grp = DupGroup(label="歌 - 歌手", items=[a, b])
+    before = _biz(lib)
+    draft = wo.plan_dedupe(lib, [grp], settings=_settings())
+    it0 = draft["items"][0] if draft["items"] else {}
+    check("K2 plan_dedupe 草稿：只清非保留项 + 目标在 _待清除/",
+          draft["kind"] == "dedupe" and len(draft["items"]) == 1
+          and it0.get("src") == str(b.filepath)
+          and CLEAR_DIR_NAME in str(it0.get("dst"))
+          and draft["params"] == {"keep_strategy": "score"}, str(it0))
+    check("K3 plan_dedupe reason 带组名与保留文件名",
+          "保留" in str(it0.get("reason")) and "x.flac" in str(it0.get("reason")),
+          str(it0.get("reason")))
+    check("K4 plan_dedupe 零写入", _biz(lib) == before, str(_biz(lib)))
+    exc = _expect(wo.plan_dedupe, lib, [grp], settings=_settings(safe=True))
+    check("K5 安全模式拒绝生成 dedupe 计划",
+          isinstance(exc, wo.WriteOpError) and exc.code == "E_STATE_CONFLICT"
+          and exc.details.get("reason") == "safe_mode_blocks_dedupe",
+          str(getattr(exc, "details", exc)))
+
+    created = wo.create_plan(lib, draft)
+    rec = created["record"]
+    db = LibraryDB(str(lib)).open()
+    try:
+        res = wo.apply_plan(db, rec, safe_mode=False, with_results=True)
+        check("K6 apply dedupe：移入 _待清除/ + 记账 move",
+              res["journal_action"] == ACTION_MOVE and res["applied"] == 1
+              and res["failed"] == 0 and res["reversible"] is True
+              and (lib / CLEAR_DIR_NAME / "x(1).flac").is_file()
+              and not (lib / "x(1).flac").exists(), str(res))
+        rmap = load_restore_map(str(lib / CLEAR_DIR_NAME))
+        check("K7 还原清单写入 new→old",
+              rmap == {str(lib / CLEAR_DIR_NAME / "x(1).flac"): str(b.filepath)},
+              str(rmap))
+        undo_batch = db.begin_batch("undo", "K8 撤销")
+        ok, fail, skipped = execute_undo(db, res["batch_id"], undo_batch)
+        db.end_batch(undo_batch, "K8 撤销")
+        check("K8 journal 撤销把文件移回原位",
+              ok == 1 and fail == 0 and (lib / "x(1).flac").is_file()
+              and not (lib / CLEAR_DIR_NAME / "x(1).flac").exists(),
+              f"ok={ok} fail={fail} skipped={skipped}")
+    finally:
+        db.close()
+
+    # run_apply 端到端（dedupe）
+    lib3 = _lib("lib_k3", {"p.flac": b"p" * 100, "p(1).flac": b"p" * 100})
+    g3 = DupGroup(label="P", items=[_item(lib3 / "p.flac"),
+                                    _item(lib3 / "p(1).flac")])
+    created3 = wo.create_plan(lib3, wo.plan_dedupe(lib3, [g3],
+                                                  settings=_settings()))
+    exc = _expect(wo.run_apply, lib3, created3["plan_id"], settings=_settings())
+    check("K9 run_apply 缺 --confirm → E_CONFIRM_REQUIRED",
+          isinstance(exc, wo.WriteOpError) and exc.code == "E_CONFIRM_REQUIRED",
+          str(getattr(exc, "code", exc)))
+    exc = _expect(wo.run_apply, lib3, created3["plan_id"], confirm=True,
+                  settings=_settings(safe=True))
+    check("K10 run_apply 安全模式拒绝 dedupe",
+          isinstance(exc, wo.WriteOpError) and exc.code == "E_STATE_CONFLICT"
+          and exc.details.get("reason") == "safe_mode_blocks_dedupe",
+          str(getattr(exc, "details", exc)))
+    res3 = wo.run_apply(lib3, created3["plan_id"], confirm=True,
+                        settings=_settings())
+    check("K11 run_apply dedupe 端到端",
+          res3["applied"] == 1 and res3["failed"] == 0
+          and (lib3 / CLEAR_DIR_NAME / "p(1).flac").is_file()
+          and res3["plan_state"] == ps.STATE_APPLIED, str(res3))
+
+    # ---------------- tag-write ----------------
+    from core.ffmpeg_locator import find_ffmpeg
+    ffmpeg = find_ffmpeg()
+    if not ffmpeg:
+        print("  - 未找到 ffmpeg，跳过 tag-write 断言")
+        return
+    lib2 = Path(_TMP) / "lib_k2"
+    lib2.mkdir(parents=True, exist_ok=True)
+    song = lib2 / "song.flac"
+    r = subprocess.run(
+        [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+         "-i", "anoisesrc=color=pink:duration=1.2:sample_rate=44100:"
+               "amplitude=0.2",
+         "-c:a", "flac", str(song)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode != 0 or not song.is_file():
+        print(f"  - 生成样本失败，跳过 tag-write 断言：{r.stderr[:120]}")
+        return
+
+    edits = [{"filepath": str(song), "title": "晴天", "artist": "周杰伦",
+              "album": "叶惠美", "track": "3", "year": "2003", "cover": ""}]
+    before2 = _biz(lib2)
+    draft2 = wo.plan_tag_write(lib2, edits, settings=_settings())
+    it = draft2["items"][0] if draft2["items"] else {}
+    check("K12 plan_tag_write 草稿：dst == src + params.edits + fingerprints",
+          draft2["kind"] == "tag-write" and len(draft2["items"]) == 1
+          and it.get("dst") == it.get("src") == str(song)
+          and draft2["params"]["edits"][str(song)]["title"] == "晴天"
+          and len(draft2["fingerprints"][str(song)]) == 64, str(it))
+    check("K13 plan_tag_write 零写入", _biz(lib2) == before2, str(_biz(lib2)))
+    exc = _expect(wo.plan_tag_write, lib2, edits, settings=_settings(safe=True))
+    check("K14 安全模式拒绝生成 tag-write 计划",
+          isinstance(exc, wo.WriteOpError) and exc.code == "E_STATE_CONFLICT"
+          and exc.details.get("reason") == "safe_mode_blocks_tag_write",
+          str(getattr(exc, "details", exc)))
+
+    created2 = wo.create_plan(lib2, draft2)
+    rec2 = created2["record"]
+    check("K15 计划落盘：fingerprints 顶层键存在",
+          isinstance(rec2.get("fingerprints"), dict)
+          and rec2["fingerprints"].get(str(song))
+          == draft2["fingerprints"][str(song)],
+          str(sorted(k for k in rec2 if k == "fingerprints")))
+    rec2b = copy.deepcopy(rec2)
+    rec2b["params"]["edits"][str(song)]["title"] = "别的歌"
+    check("K16 编辑字段参与 plan_digest（改标签值 → 摘要变化）",
+          ps.compute_digest(rec2) != ps.compute_digest(rec2b),
+          ps.compute_digest(rec2)[:12])
+    check("K17 verify_plan tag-write 无冲突（不判 dst_exists）",
+          wo.verify_plan(rec2) == [], str(wo.verify_plan(rec2)))
+
+    db2 = LibraryDB(str(lib2)).open()
+    try:
+        res2 = wo.apply_plan(db2, rec2, safe_mode=False, with_results=True)
+        check("K18 apply tag-write：写回成功 + 记账 tag_write",
+              res2["journal_action"] == ACTION_TAG_WRITE
+              and res2["applied"] == 1 and res2["failed"] == 0
+              and res2["reversible"] is True,
+              str({k: res2[k] for k in
+                   ("journal_action", "applied", "failed")}))
+        from core.tag_writer import read_tags
+        tags = read_tags(str(song))
+        check("K19 标签已写入文件",
+              tags.get("title") == "晴天" and tags.get("artist") == "周杰伦",
+              str(tags))
+        rows = db2.conn.execute(
+            "SELECT action, src, dst, reason, reversible FROM journal"
+            " WHERE batch_id=?", (res2["batch_id"],)).fetchall()
+        check("K20 journal：src=原文件 / dst=备份 / reason 带 post_sha256",
+              len(rows) == 1 and rows[0][0] == ACTION_TAG_WRITE
+              and rows[0][1] == str(song) and rows[0][2]
+              and "post_sha256=" in (rows[0][3] or "") and rows[0][4] == 1,
+              str([tuple(x) for x in rows]))
+        undo_batch = db2.begin_batch("undo", "K21 撤销")
+        ok, fail, skipped = execute_undo(db2, res2["batch_id"], undo_batch)
+        db2.end_batch(undo_batch, "K21 撤销")
+        tags2 = read_tags(str(song))
+        check("K21 撤销从备份恢复原标签",
+              ok == 1 and fail == 0 and not tags2.get("title"),
+              f"ok={ok} fail={fail} skipped={skipped} tags={tags2}")
+    finally:
+        db2.close()
+
+    # 指纹校验（fail-closed）
+    created4 = wo.create_plan(
+        lib2, wo.plan_tag_write(lib2, edits, settings=_settings()))
+    rec4 = created4["record"]
+    with open(song, "ab") as fh:
+        fh.write(b"\x00")
+    c = wo.verify_plan(rec4)
+    check("K22 计划生成后内容被改 → src_changed（按 sha256）",
+          [x["kind"] for x in c] == ["src_changed"]
+          and "sha256" in (c[0].get("expected") or {}), str(c))
+    rec5 = dict(rec4)
+    rec5["fingerprints"] = {}
+    c5 = wo.verify_plan(rec5)
+    check("K23 缺指纹 → 按冲突处理（fail-closed）",
+          [x["kind"] for x in c5] == ["src_changed"] and "note" in c5[0],
+          str(c5))
+
+
 def main() -> int:
     global _TMP
     _TMP = tempfile.mkdtemp(prefix="sc_write_ops_")
@@ -888,6 +1074,7 @@ def main() -> int:
         section_h()
         section_i()
         section_j()
+        section_k()
     finally:
         qm.set_config(mark_true="_真无损", mark_fake="_假无损",
                       position="suffix")

@@ -37,8 +37,9 @@ from pathlib import Path
 from core import plan_store
 from core import receipts as receipts_mod
 from core.incremental import MTIME_TOL
-from core.journal import (ACTION_COPY, ACTION_ORGANIZE, ACTION_RENAME,
-                          ACTION_TAG_RENAME, REVERSIBLE_ACTIONS, record_ops)
+from core.journal import (ACTION_COPY, ACTION_MOVE, ACTION_ORGANIZE,
+                          ACTION_RENAME, ACTION_TAG_RENAME, ACTION_TAG_WRITE,
+                          REVERSIBLE_ACTIONS, record_ops)
 from core.library_db import LibraryDB
 from core.organizer import (DEFAULT_TEMPLATE, build_organize_plan,
                             execute_organize_plan, validate_template)
@@ -67,6 +68,12 @@ SAFE_SUFFIX = "_安全输出"
 REASON_SETTINGS = "settings_unreadable"
 REASON_SAFE_ORGANIZE = "safe_mode_blocks_organize"
 REASON_SAFE_UNDO = "safe_mode_blocks_undo"
+
+#: v3.2.1（BL-005）新增计划 kind
+KIND_DEDUPE = "dedupe"
+KIND_TAG_WRITE = "tag-write"
+REASON_SAFE_DEDUPE = "safe_mode_blocks_dedupe"
+REASON_SAFE_TAG_WRITE = "safe_mode_blocks_tag_write"
 
 CONFLICT_SRC_MISSING = "src_missing"
 CONFLICT_SRC_CHANGED = "src_changed"
@@ -141,6 +148,26 @@ def _marks_config(settings) -> dict:
             "position": str(marks.get("position") or DEFAULT_POSITION)}
 
 
+def _safe_blocked(kind, *, stage, plan_id=None, safe_source=""):
+    """安全模式下拒绝 organize / dedupe / tag-write（都会移动或改写曲库原文件）。
+
+    ``stage``：``plan`` = 生成计划时拒绝（不生成计划）；``apply`` = 执行时拒绝。
+    """
+    reason, what = {
+        "organize": (REASON_SAFE_ORGANIZE, "目录归整会移动曲库原文件"),
+        KIND_DEDUPE: (REASON_SAFE_DEDUPE, "去重清除会移动曲库原文件"),
+        KIND_TAG_WRITE: (REASON_SAFE_TAG_WRITE, "写回标签会修改曲库原文件"),
+    }.get(str(kind), (REASON_SAFE_ORGANIZE, "该操作会移动或改写曲库原文件"))
+    tail = "已拒绝（不生成计划）" if stage == "plan" else "已拒绝执行"
+    details = {"reason": reason}
+    if plan_id is not None:
+        details["plan_id"] = str(plan_id)
+    if safe_source:
+        details["safe_mode_source"] = str(safe_source)
+    return WriteOpError("E_STATE_CONFLICT",
+                        f"安全模式已开启：{what}，{tail}", details)
+
+
 # ---------------------------------------------------------------- 计划构建
 
 def _stat(path):
@@ -179,9 +206,44 @@ def ops_to_items(ops) -> list:
     return [_op_to_item(op) for op in ops or []]
 
 
+def _move_op_to_item(op) -> dict:
+    """``deduper.MoveOp`` → 计划 item。
+
+    ``MoveOp`` 第 4 个字段名是 ``group_label``，而 ``_plan_moves`` 传进去的是
+    「组名（保留: 保留文件名）」文案；``_op_to_item`` 取 ``reason`` 会拿到空串，
+    所以这里显式取 ``group_label``（不改 ``MoveOp`` 字段名，GUI / 还原清单都在用）。
+    """
+    src = str(getattr(op, "old_path", "") or "")
+    size, mtime = _stat(src)
+    return {"src": src,
+            "dst": str(getattr(op, "new_path", "") or ""),
+            "kind": str(getattr(op, "kind", "") or ""),
+            "reason": str(getattr(op, "group_label", "")
+                          or getattr(op, "reason", "") or ""),
+            "src_size": size, "src_mtime": mtime}
+
+
+def _tag_op_to_item(op) -> dict:
+    """``tag_writer.TagWriteOp`` → 计划 item（原地改写：``dst = src``）。
+
+    ``plan_store._normalize_items`` 要求 ``src / dst / kind`` 非空，所以原地
+    改写用 ``dst = src`` 表达；``verify_plan`` 对 ``tag-write`` 跳过目标冲突判定。
+    """
+    from core.tag_writer import FIELD_LABELS
+
+    src = str(getattr(op, "filepath", "") or "")
+    size, mtime = _stat(src)
+    labels = "、".join(FIELD_LABELS.get(str(k), str(k))
+                      for k in (getattr(op, "changed", []) or []))
+    return {"src": src, "dst": src, "kind": KIND_TAG_WRITE,
+            "reason": f"写回标签 [{labels}]" if labels else "写回标签",
+            "src_size": size, "src_mtime": mtime}
+
+
 def _draft(kind, params, ops, skipped, *, scanned=0, settings=None,
-           safe_mode=False, safe_source="") -> dict:
-    items = [_op_to_item(op) for op in ops]
+           safe_mode=False, safe_source="", items=None) -> dict:
+    items = (list(items) if items is not None
+             else [_op_to_item(op) for op in ops])
     skip_dicts = [_skip_to_dict(s) for s in skipped or []]
     settings = dict(settings or {})
     return {
@@ -264,6 +326,78 @@ def plan_organize(root, items, template=DEFAULT_TEMPLATE, *, settings=None,
                   safe_mode=safe_mode, safe_source=safe_source)
 
 
+def plan_dedupe(root, groups, *, settings=None,
+                safe_mode_override="auto") -> dict:
+    """去重清除计划草稿（不落盘、不写任何文件）。
+
+    ``groups`` 为 ``core.deduper.DupGroup`` 列表：每组保留 ``group.keep``
+    （默认评分最高者），其余移入 ``<root>/_待清除/``——**只移动、不删除**，
+    可经 journal 撤销，也可经还原清单移回。调用方（CLI）必须与只读
+    ``duplicates`` 命令**同源分组**，本函数不重新判定重复。
+    安全模式开启时**直接拒绝**（会移动曲库原文件）。
+    """
+    from core.deduper import build_clear_plan
+
+    settings, safe_mode, safe_source = _resolve_settings(settings,
+                                                         safe_mode_override)
+    _inject_marks(settings)
+    if safe_mode:
+        raise _safe_blocked(KIND_DEDUPE, stage="plan",
+                            safe_source=safe_source)
+    groups = list(groups or [])
+    scanned = sum(len(getattr(g, "items", []) or []) for g in groups)
+    try:
+        ops, skipped = build_clear_plan(groups, str(root))
+    except Exception as exc:  # noqa: BLE001 —— 原语异常统一收口
+        raise WriteOpError("E_INTERNAL", f"去重计划构建失败：{exc}",
+                           {"groups": len(groups)}) from exc
+    items = [_move_op_to_item(op) for op in ops]
+    return _draft(KIND_DEDUPE, {"keep_strategy": "score"}, ops, skipped,
+                  scanned=scanned, settings=settings, safe_mode=safe_mode,
+                  safe_source=safe_source, items=items)
+
+
+def plan_tag_write(root, edits, *, settings=None,
+                   safe_mode_override="auto") -> dict:
+    """标签写回计划草稿（原地改写文件标签；不落盘、不写任何文件）。
+
+    ``edits`` 元素为 ``tag_writer.TagEdit`` 或同名字段 dict，``filepath``
+    必须是**库内绝对路径**（调用方负责解析，并拒绝 ``..`` 越界 / 库外路径）。
+    编辑字段落在 ``params.edits``（**参与 plan_digest**），内容指纹落在草稿
+    ``fingerprints``（``create_plan`` 注入顶层键，**不进摘要**，与
+    rename / organize「摘要 = 操作身份、指纹 = 现场状态」口径一致）。
+    安全模式开启时**直接拒绝**（会改写曲库原文件）。
+    """
+    from core.tag_writer import TAG_FIELDS, _sha256_file, build_write_plan
+
+    settings, safe_mode, safe_source = _resolve_settings(settings,
+                                                         safe_mode_override)
+    _inject_marks(settings)
+    if safe_mode:
+        raise _safe_blocked(KIND_TAG_WRITE, stage="plan",
+                            safe_source=safe_source)
+    edits = list(edits or [])
+    try:
+        ops, skipped = build_write_plan(edits, str(root))
+    except Exception as exc:  # noqa: BLE001
+        raise WriteOpError("E_INTERNAL", f"标签写回计划构建失败：{exc}",
+                           {"edits": len(edits)}) from exc
+    items = [_tag_op_to_item(op) for op in ops]
+    params_edits, fingerprints = {}, {}
+    for op in ops:
+        src = str(getattr(op, "filepath", "") or "")
+        new = dict(getattr(op, "new", {}) or {})
+        params_edits[src] = {
+            **{k: str(new.get(k, "") or "") for k in TAG_FIELDS},
+            "cover": str(getattr(op, "cover_path", "") or "")}
+        fingerprints[src] = _sha256_file(src)
+    draft = _draft(KIND_TAG_WRITE, {"edits": params_edits}, ops, skipped,
+                   scanned=len(edits), settings=settings, safe_mode=safe_mode,
+                   safe_source=safe_source, items=items)
+    draft["fingerprints"] = fingerprints
+    return draft
+
+
 def create_plan(root, draft, *, ttl_minutes=plan_store.DEFAULT_TTL_MINUTES,
                 versions=None) -> dict:
     """草稿 → 计划文件。空计划不落盘（``saved=False`` / ``plan_id=None``）。"""
@@ -271,6 +405,11 @@ def create_plan(root, draft, *, ttl_minutes=plan_store.DEFAULT_TTL_MINUTES,
     if not items:
         return {"plan_id": None, "record": None, "path": "", "saved": False,
                 "reason": "empty_plan"}
+    versions = dict(versions or {})
+    fps = (draft or {}).get("fingerprints")
+    if fps:
+        # tag-write 的内容指纹：顶层键、不进摘要（plan_store 白名单会丢掉 item 额外键）
+        versions.setdefault("fingerprints", dict(fps))
     try:
         record = plan_store.build_record(
             root=str(root), kind=draft.get("kind"),
@@ -348,8 +487,12 @@ def verify_plan(plan, *, safe_mode=False, safe_root="", root="") -> list:
 
     冲突分类：``src_missing`` / ``src_changed`` / ``dst_exists`` /
     ``parent_conflict``；安全模式下目标按安全输出映射后的路径判定。
+    ``tag-write``（原地改写，``dst == src``）按顶层 ``fingerprints`` 的内容
+    sha256 校验，缺指纹按冲突处理，且不判目标冲突。
     """
     plan = plan or {}
+    kind = str(plan.get("kind") or "")
+    fingerprints = dict(plan.get("fingerprints") or {})
     base_root = str(root or plan.get("root") or "")
     conflicts = []
     for item in plan.get("items") or []:
@@ -358,6 +501,32 @@ def verify_plan(plan, *, safe_mode=False, safe_root="", root="") -> list:
         eff_dst = safe_map(dst, base_root, safe_root) if safe_mode else dst
         if not src:
             conflicts.append({"kind": CONFLICT_SRC_MISSING, "path": src})
+            continue
+        if kind == KIND_TAG_WRITE:
+            # 原地改写（dst == src）：按**内容指纹**校验，size+mtime 不足以发现
+            # 内容被改；且不判 dst_exists / parent_conflict。
+            if not Path(src).is_file():
+                conflicts.append({"kind": CONFLICT_SRC_MISSING, "path": src})
+                continue
+            expected = str(fingerprints.get(src) or "")
+            if not expected:
+                conflicts.append({
+                    "kind": CONFLICT_SRC_CHANGED, "path": src,
+                    "note": "计划缺少内容指纹，无法校验（按冲突处理）"})
+                continue
+            from core.tag_writer import _sha256_file
+            try:
+                actual = _sha256_file(src)
+            except OSError as exc:
+                conflicts.append({
+                    "kind": CONFLICT_SRC_CHANGED, "path": src,
+                    "note": f"读取文件计算指纹失败：{exc}"})
+                continue
+            if actual != expected:
+                conflicts.append({
+                    "kind": CONFLICT_SRC_CHANGED, "path": src,
+                    "expected": {"sha256": expected},
+                    "actual": {"sha256": actual}})
             continue
         size, mtime = _stat(src)
         if size is None:
@@ -405,6 +574,10 @@ def _journal_action(plan) -> str:
     kind = str((plan or {}).get("kind") or "")
     if kind == "organize":
         return ACTION_ORGANIZE
+    if kind == KIND_DEDUPE:
+        return ACTION_MOVE
+    if kind == KIND_TAG_WRITE:
+        return ACTION_TAG_WRITE
     policy = str(((plan or {}).get("params") or {}).get("policy")
                  or POLICY_QUALITY)
     return JOURNAL_BY_POLICY.get(policy, ACTION_RENAME)
@@ -441,10 +614,14 @@ def apply_plan(db, plan, *, safe_mode=False, safe_root="",
         raise WriteOpError("E_PLAN_INVALID", f"计划 kind 非法：{kind!r}",
                            {"kind": kind, "plan_id": plan.get("plan_id")})
     if safe_mode and kind != "rename":
-        raise WriteOpError(
-            "E_STATE_CONFLICT",
-            "安全模式已开启：目录归整会移动曲库原文件，已拒绝执行",
-            {"reason": REASON_SAFE_ORGANIZE, "plan_id": plan.get("plan_id")})
+        raise _safe_blocked(kind, stage="apply",
+                            plan_id=plan.get("plan_id"))
+    if kind == KIND_TAG_WRITE:
+        # 原地改写文件内容：不能走通用 execute_ops + record_ops（会丢
+        # post_sha256，撤销侧 parse_post_hash 无从校验），走专用分支。
+        return _apply_tag_write(db, plan, journal_action=journal_action,
+                                begin_note=begin_note, end_summary=end_summary,
+                                with_results=with_results)
 
     journal_action = str(journal_action or "") or _journal_action(plan)
     ops = [RenameOp(str(it.get("src") or ""), str(it.get("dst") or ""),
@@ -469,6 +646,9 @@ def apply_plan(db, plan, *, safe_mode=False, safe_root="",
             results = execute_copy_plan(ops)
         elif kind == "organize":
             results = execute_organize_plan(ops)
+        elif kind == KIND_DEDUPE:
+            from core.deduper import execute_move_plan
+            results = execute_move_plan(ops)
         else:
             results = execute_plan(ops)
     except Exception as exc:  # noqa: BLE001 —— 原语不应抛；真抛了也要收口批次
@@ -483,6 +663,17 @@ def apply_plan(db, plan, *, safe_mode=False, safe_root="",
         ok = sum(1 for _, flag, _ in results if flag)
         fail = len(results) - ok
         notes.append(journal_error)
+    if kind == KIND_DEDUPE:
+        # 还原清单（GUI「还原清除」用）：new→old 映射；写失败不影响已移动文件
+        from core.deduper import CLEAR_DIR_NAME, record_restore_map
+        moved = [(str(op.new_path), str(op.old_path))
+                 for op, flag, _err in results if flag]
+        if moved:
+            try:
+                record_restore_map(
+                    str(Path(plan_root) / CLEAR_DIR_NAME), moved)
+            except OSError as exc:
+                notes.append(f"还原清单写入失败（不影响已移动文件）：{exc}")
     try:
         if callable(end_summary):
             summary = str(end_summary(ok, fail))
@@ -529,6 +720,116 @@ def apply_plan(db, plan, *, safe_mode=False, safe_root="",
             {"src": str(op.old_path), "dst": str(op.new_path),
              "kind": str(getattr(op, "kind", "") or ""),
              "ok": bool(flag), "error": str(err or "")}
+            for op, flag, err in results]
+    return result
+
+
+def _apply_tag_write(db, plan, *, journal_action="", begin_note=None,
+                     end_summary=None, with_results=False) -> dict:
+    """``tag-write`` 专用执行：重算计划 → 备份 → 写 → 读回校验 → 原子替换 → 记账。
+
+    - 记账**必须**走 ``core.tag_writer.record_tag_writes``（``src`` = 原文件 /
+      ``dst`` = 备份 / ``reason`` 带 ``post_sha256``），否则撤销侧
+      ``parse_post_hash`` 无从校验；
+    - apply 时按 ``params.edits`` **重算**计划（重新读标签、重算 ``changed``、
+      跳过「标签无变化」），不信任计划里记录的旧 ``changed``；
+    - 单条失败不中断；失败项原文件保持不动（``execute_write_plan`` 保证）。
+    """
+    from core.tag_writer import (TAG_FIELDS, build_write_plan,
+                                 default_backup_root, execute_write_plan,
+                                 record_tag_writes, refresh_track_cache)
+
+    plan = plan or {}
+    plan_root = str(plan.get("root") or "")
+    items = list(plan.get("items") or [])
+    edits_map = dict((plan.get("params") or {}).get("edits") or {})
+    raw_edits = []
+    for it in items:
+        src = str(it.get("src") or "")
+        fields = dict(edits_map.get(src) or {})
+        if not src or not fields:
+            raise WriteOpError(
+                "E_PLAN_INVALID", f"计划条目缺少编辑字段：{src or '(空)'}",
+                {"plan_id": plan.get("plan_id"), "src": src})
+        raw_edits.append({
+            "filepath": src,
+            **{k: str(fields.get(k, "") or "") for k in TAG_FIELDS},
+            "cover": str(fields.get("cover") or "")})
+
+    action = str(journal_action or "") or ACTION_TAG_WRITE
+    notes = []
+    begin_note = (f"CLI {KIND_TAG_WRITE}" if begin_note is None
+                  else str(begin_note))
+    try:
+        batch_id = db.begin_batch(action, begin_note)
+    except sqlite3.Error as exc:
+        raise WriteOpError("E_INTERNAL", f"状态库开启批次失败：{exc}",
+                           {"plan_id": plan.get("plan_id")}) from exc
+
+    results = []
+    ok = fail = 0
+    backup_root = ""
+    try:
+        ops, skipped = build_write_plan(raw_edits, plan_root)
+        if skipped:
+            notes.append("apply 时重算跳过 %d 条：%s" % (
+                len(skipped),
+                "；".join(f"{Path(s.path).name}←{s.why}"
+                          for s in skipped[:5])))
+        base_root = plan_root or str(Path(items[0]["src"]).parent)
+        backup_root = default_backup_root(base_root, batch_id)
+        results = execute_write_plan(ops, backup_root)
+        ok, fail = record_tag_writes(db, batch_id, results)
+        for op, flag, _err in results:
+            if flag:
+                try:
+                    refresh_track_cache(db, op.filepath)
+                except Exception:  # noqa: BLE001 —— 缓存刷新失败不改已写入事实
+                    pass
+    except Exception as exc:  # noqa: BLE001 —— 原语不应抛；真抛了也要收口批次
+        notes.append(f"执行阶段异常，已按整批失败记账：{type(exc).__name__}: {exc}")
+        results = []
+        ok, fail = 0, len(items)
+
+    try:
+        if callable(end_summary):
+            summary = str(end_summary(ok, fail))
+        elif end_summary is None:
+            summary = f"CLI {KIND_TAG_WRITE}：成功 {ok}，失败 {fail}"
+        else:
+            summary = str(end_summary)
+        db.end_batch(batch_id, summary)
+    except sqlite3.Error as exc:
+        notes.append(f"批次收尾失败：{exc}")
+
+    failed_items = [{"src": str(op.filepath), "dst": str(op.filepath),
+                     "error": str(err or "")}
+                    for op, flag, err in results if not flag]
+    reversible = action in REVERSIBLE_ACTIONS
+    batch = int(batch_id or 0)
+    result = {
+        "plan_id": plan.get("plan_id"),
+        "kind": KIND_TAG_WRITE,
+        "batch_id": batch,
+        "journal_action": action,
+        "total": len(items),
+        "applied": int(ok),
+        "failed": int(fail),
+        "failed_items": failed_items[:MAX_DETAIL_ITEMS],
+        "failed_truncated": len(failed_items) > MAX_DETAIL_ITEMS,
+        "reversible": bool(reversible),
+        "db_backup": True,
+        "safe_mode": False,
+        "safe_root": "",
+        "undo_hint": (f"undo {plan_root} {batch} --confirm"
+                      if reversible and batch else ""),
+        "notes": notes,
+        "backup_root": backup_root,
+    }
+    if with_results:
+        result["results"] = [
+            {"src": str(op.filepath), "dst": str(op.filepath),
+             "kind": KIND_TAG_WRITE, "ok": bool(flag), "error": str(err or "")}
             for op, flag, err in results]
     return result
 
@@ -604,11 +905,8 @@ def run_apply(root, plan_id, *, confirm=False, expect_digest="",
     record = _load_plan_for_write(root, plan_id)
     kind = str(record.get("kind") or "")
     if safe_mode and kind != "rename":
-        raise WriteOpError(
-            "E_STATE_CONFLICT",
-            "安全模式已开启：目录归整会移动曲库原文件，已拒绝执行",
-            {"reason": REASON_SAFE_ORGANIZE, "plan_id": str(plan_id),
-             "safe_mode_source": safe_source})
+        raise _safe_blocked(kind, stage="apply", plan_id=str(plan_id),
+                            safe_source=safe_source)
     if not confirm:
         raise WriteOpError(
             "E_CONFIRM_REQUIRED",
