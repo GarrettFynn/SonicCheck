@@ -144,9 +144,10 @@ $env:QT_QPA_PLATFORM='offscreen'; $env:PYTHONIOENCODING='utf-8'
 | 拍板时间 / Q1~Q8 结论 | 2026-12-29 所有者确认「按推荐」：Q1~Q8 全部按推荐执行（详见 §5.1）；本批不发版 |
 | Step 0 勘察结论（journal undo / dupdetect 字段 / 条目字段扩展） | 已完成（2026-12-29，只读零改动），结论见 **§11**；含对 §5.1 的 4 处**实现方式**修正（口径不变） |
 | Step 1 复现率（修前 → 修后） | 修前 **3/20**（退出码 `-1073741819` = 0xC0000005，末行仍为「结果: 22/22 通过」）；修后 **0/30**，断言仍 22/22。修法：收尾按「控件 → 设置」显式释放（`del lp, dlg, dlg2, orig_unlock` → `win.deleteLater()` + `sendPostedEvents(None, DeferredDelete)` → `del win` → 最后 `QSettings().clear()`），未用 `os._exit`；`run_all.py` 未改（不需要「断言全绿但退出码异常」分类） |
-| 各 Step 提交 SHA | Step 0（文档，§11）+ Step 1（`tests/test_theme_p2d.py` + `BACKLOG.md` BL-027 状态）已**本地提交、未推送**；SHA 见 `git log` |
-| 门禁结果（套件数 / 唯一失败） | 2026-12-29（Step 1 修后）：`tests/run_all.py` **全部 61 个测试套件通过**，exit 0，无失败项 |
-| 卡点 | |
+| Step 2 实施要点（服务层 dedupe / tag-write） | 2026-12-29 完成。`plan_store.ALLOWED_KINDS` 扩 `dedupe` / `tag-write`；`write_ops` 新增 `plan_dedupe`（`params={"keep_strategy":"score"}`，调 `build_clear_plan`）/ `plan_tag_write`（`params.edits` 参与摘要、顶层 `fingerprints` 不进摘要）；安全模式**生成计划与执行双拒**（`_safe_blocked`，organize 消息逐字不变）；`verify_plan` 对 tag-write 按 sha256 校验、**缺指纹 fail-closed**、不判目标冲突；dedupe 走 `execute_move_plan` + 记账后写 `record_restore_map`；tag-write 走 `record_tag_writes`（保 `post_sha256`，撤销侧 `parse_post_hash` 可校验）。`cli/dupdetect` 新增 Qt-free 入口 `discover_dup_groups`（`discover_duplicates` 消费它，输出逐字节不变）。新增测试 `test_write_ops_core.section_k`（K1–K23）+ `test_plan_store` B10b |
+| 各 Step 提交 SHA | Step 0（文档 §11 + BL-027 状态）`3d734c4`、Step 1（BL-027 修复）`c983a9d`——**已推送** origin + github；Step 2（服务层 5 文件，+564/−53）本地提交 **`38f3458`**，**未推送**（待批准） |
+| 门禁结果（套件数 / 唯一失败） | 2026-12-29（Step 1 修后）：`tests/run_all.py` **全部 61 个测试套件通过**，exit 0，无失败项；2026-12-29（Step 2 后）：受影响的 8 个套件单跑全绿（write_ops_core 127/127、plan_store 82/82、ai_cli_protocol 156、ai_cli_phase3 313、file_ops 51、gui_write_ops 42、journal_undo 20、receipts 63），全量 `run_all.py` **全部 61 个测试套件通过**，exit 0 |
+| 卡点 | 代码侧无卡点。**推送待批准**（`38f3458`）；AtomGit 镜像需所有者在网页手动「立即同步」（现落后 6 个提交：`a97a48e`/`8f3b083`/`adb6e37`/`3d734c4`/`c983a9d`/`38f3458`），本机连不上 atomgit.com 无法核验 |
 
 ---
 
