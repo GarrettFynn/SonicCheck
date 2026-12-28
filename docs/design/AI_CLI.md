@@ -1,4 +1,4 @@
-# SonicCheck AI CLI（v3.2.0 Phase 0 + Phase 1 + Phase 2 + Phase 2B + Phase 3 as-built）
+# SonicCheck AI CLI（v3.2.0 Phase 0 + Phase 1 + Phase 2 + Phase 2B + Phase 3 as-built；v3.2.1 补丁批次 BL-005 / Q7 已回写）
 
 > 一句话：给 AI 助手用的机器优先命令行入口——**stdout 只有 JSON（`scan` 可切 JSONL 事件流）、
 > 失败必结构化、默认只读、写操作走 `plan → show-plan → apply --confirm → undo`**。
@@ -8,19 +8,20 @@
 > `advise`（纯规则建议，不接 LLM）与全局 `--redact-paths`；Phase 2B 补齐只读余项 `verify`（拿传输清单校验目标介质）
 > / `sentinel`（新歌哨兵，默认 dry-run） / `export`（csv / html / md / json 统一导出）；
 > **Phase 3 落地受控写操作**：`plan rename|organize` / `plans` / `show-plan` / `apply --confirm` / `undo` / `cancel-plan`
-> 六个写命令（`PLANNED` 清空，只剩 `plan dedupe` / `plan tag-write` 两个后置子命令），底层是四个新 Qt-free `core` 模块
-> （`write_ops.py` / `plan_store.py` / `wlock.py` / `settings_reader.py`）；**GUI 五处写入口已切到同一服务层并共用同一把曲库写锁**。
+> 六个写命令（`PLANNED` 清空），底层是四个新 Qt-free `core` 模块
+> （`write_ops.py` / `plan_store.py` / `wlock.py` / `settings_reader.py`）；**GUI 五处写入口已切到同一服务层并共用同一把曲库写锁**（v3.2.1 再收编三处，共八处）。
+> **v3.2.1 补丁批次（BL-005 + Q7，源码已落、未发版）**：`plan dedupe` / `plan tag-write` 上线（`plan` 四子命令全部实现，`planned_subcommands` 清空）；GUI 写回标签 / 去重清除 / 隔离区处置三入口也切到服务层并加锁（GUI 写入口共八处）。
 
-状态（2026-12-27）：Phase 0 + Phase 1 + Phase 2 + Phase 2B + Phase 3（Step 0 ~ Step 6）已完工，**已随 v3.2.0 发布**（2026-12-27 推送 origin / GitHub 并发布；GitHub Release id `499497430`、AtomGit attach id `499677`）。
-验收：`tests/test_ai_cli_protocol.py` 156 项、`tests/test_ai_cli_phase1.py` 174 项、
-`tests/test_ai_cli_phase2.py` 87 项、`tests/test_ai_cli_phase2b.py` 87 项、`tests/test_ai_cli_phase3.py` 313 项、
-`tests/test_ai_cli_frozen.py` 41 项全过；服务层单测 `tests/test_write_ops_core.py` 104 项、
-`tests/test_settings_reader.py` 46 项、`tests/test_wlock.py` 32 项、`tests/test_plan_store.py` 81 项、
-`tests/test_gui_write_ops.py` 42 项；全量门禁 **61 套件全绿**、`dev/audit_slots_dynamic.py` 60 入口无异常。
-`APP_VERSION` = `3.2.0`（v3.2.0 已发布），`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 未变，`core/analyzer.py` 零改动。
+状态（2026-12-29）：Phase 0 + Phase 1 + Phase 2 + Phase 2B + Phase 3（Step 0 ~ Step 6）**已随 v3.2.0 发布**（2026-12-27 推送 origin / GitHub 并发布；GitHub Release id `499497430`、AtomGit attach id `499677`）；**v3.2.1 补丁批次（Step 0 ~ Step 6）代码 / 测试 / 文档已完成于本地 `main`，拍板「先不发版」**（`APP_VERSION` 仍 `3.2.0`，冻结包 `dist/SonicCheckCLI` 已按最新源码重打：113 文件 / 51.3MB / 不带 ffmpeg）。
+验收（v3.2.1 Step 5 实测）：`tests/test_ai_cli_protocol.py` 157 项、`tests/test_ai_cli_phase1.py` 174 项、
+`tests/test_ai_cli_phase2.py` 87 项、`tests/test_ai_cli_phase2b.py` 87 项、`tests/test_ai_cli_phase3.py` 373 项、
+`tests/test_ai_cli_frozen.py` 49 项全过；服务层单测 `tests/test_write_ops_core.py` 133 项、
+`tests/test_settings_reader.py` 46 项、`tests/test_wlock.py` 32 项、`tests/test_plan_store.py` 82 项、
+`tests/test_gui_write_ops.py` 78 项；全量门禁 **61 套件全绿**、`dev/audit_slots_dynamic.py` 60 入口无异常。
+`APP_VERSION` = `3.2.0`，`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 未变，`core/analyzer.py` 零改动。
 
-配套设计书：[WRITE_SERVICE.md](WRITE_SERVICE.md)（写操作服务层 DEP-02 / DEP-03 / DEP-04，v1.5）；
-实施任务书：[TASK_AI_CLI_Phase3.md](../tasks/TASK_AI_CLI_Phase3.md)（Step 0~6）。
+配套设计书：[WRITE_SERVICE.md](WRITE_SERVICE.md)（写操作服务层 DEP-02 / DEP-03 / DEP-04，v1.6，v3.2.1 实施记录见 §14）；
+实施任务书：[TASK_AI_CLI_Phase3.md](../tasks/TASK_AI_CLI_Phase3.md)（Step 0~6）、[TASK_v3.2.1_BL-027与BL-005.md](../tasks/TASK_v3.2.1_BL-027与BL-005.md)（v3.2.1，Step 0~6）。
 
 ## 目标与非目标
 
@@ -30,7 +31,7 @@
   → 只读扫描曲库（`scan`，写状态库分析缓存）→ 过滤 / 排序 / 分页查结果（`query`）→ 出报告（`report`，json / md / html）
   → 查重（`duplicates`）→ 查回执（`receipts`）→ 拿带证据的规则建议（`advise`）
   → 传输校验（`verify`）→ 哨兵检查新歌（`sentinel`）→ 导出结果文件（`export`）；需要把输出交给外部模型时加 `--redact-paths`。
-- **受控写操作（Phase 3）**：`plan rename|organize`（只写计划文件）→ `plans` / `show-plan` 复核 →
+- **受控写操作（Phase 3 + v3.2.1 BL-005）**：`plan rename|organize|dedupe|tag-write`（只写计划文件）→ `plans` / `show-plan` 复核 →
   `apply --confirm`（校验计划状态 / 确认 / 写锁 / 指纹后执行 + journal 批次）→ `undo`（`--dry-run` 预览、执行需 `--confirm`；
   `--entry` 条目级）→ `cancel-plan`（标 `cancelled` 并保留文件）。写操作与 GUI 共用同一服务层
   `core/write_ops.py` 与同一把曲库写锁 `core/wlock.py`。
@@ -39,12 +40,11 @@
 
 **非目标（本期不做）**
 
-- `plan dedupe` / `plan tag-write` 两个子命令不实现（`E_NOT_IMPLEMENTED`，`PLANNED_SUBCOMMANDS`，BL-005 后置）；
-  不提供删除命令（`delete` / `rm`），清理只走既有隔离区路径；`export` 只导扫描结果，不接回执 / 变更报告导出（仍只由 GUI 用）。
+- ~~`plan dedupe` / `plan tag-write` 两个子命令不实现（`E_NOT_IMPLEMENTED`，`PLANNED_SUBCOMMANDS`，BL-005 后置）~~ → **v3.2.1 BL-005 已实现**（`E_NOT_IMPLEMENTED` 仅保留注册，当前无命令到达）；
+  不提供删除命令（`delete` / `rm`），清理只走既有隔离区路径（dedupe 只把非保留项移入 `_待清除/`，不删除）；`export` 只导扫描结果，不接回执 / 变更报告导出（仍只由 GUI 用）。
 - 不接 LLM（`llm_advisory` 恒为 `null`，不读凭据、不联网）；不做 MCP；不做遥测。
 - 不改旧 CLI（`main.py --scan / --export-manifest / --verify / --sentinel` 原样保留）；不改判定口径。
-- GUI 只把**五处写入口**（改名 / 归整 / 写标签 / 撤销上一批 / 回执撤销）切到服务层并加锁；
-  其余 GUI 写入口（去重 / 隔离 / 还原 / 歌单 / 格式解锁）**同期不加锁**（Q-02 已知边界，靠指纹 + TTL 兜底）；
+- GUI 写入口：Phase 3 Step 5 已切 **五处**（改名 / 归整 / 写标签（当时仅加锁）/ 撤销上一批 / 回执撤销）；**v3.2.1 Step 5（Q7）再收编三处**——写回标签（改调服务层 `plan_tag_write → apply_plan`）、去重清除（`plan_dedupe → apply_plan`）、隔离区处置（`move_ops_to_items → apply_plan`），共 **八处**；仍不加锁的 GUI 写入口只剩 `on_restore`（还原清除）/ `on_playlist` / 格式解锁产出（Q-02 已知边界，靠指纹 + TTL 兜底）；
   GUI 不加指纹校验门（CLI 的 `verify_plan` 是因为由 AI 驱动）。
 - 不动 `core/analyzer.py`（判定与评分口径冻结）。
 
@@ -57,14 +57,14 @@
 | `cli/__init__.py` | 包说明与约束（禁止 import Qt 的清单写在 docstring） |
 | `cli/__main__.py` | `python -m cli` 入口（等价 `cli_main.py`） |
 | `cli/app.py` | 命令注册表 `COMMANDS`（18 个）、`Context`（含 `event_sink` / `handled_out` / `out_info` / `redact_roots` / `add_redact_root()` / `redact_enabled` / `redact()`）、`main()`、`_run()`、`_emit()`、`_fail()`；help envelope 增 `planned_subcommands` |
-| `cli/args.py` | `PROG="soniccheck-cli"`、全局参数（含 `--redact-paths`）、`COMMAND_BRIEFS` / `COMMAND_PARAMS` / `IMPLEMENTED`（18 个）/ `COMMAND_PHASES` / `COMMAND_OUTPUT_SCHEMAS` / `PLANNED={}` / `COMMAND_SUBCOMMANDS={"plan":("rename","organize")}` / `PLANNED_SUBCOMMANDS={"plan":("dedupe","tag-write")}` / `SUBCOMMAND_BRIEFS` / `subcommand_specs()` / `FORMAT_CHOICES`（含六写命令 `json\|text`）/ `MARK_KINDS`、`split_argv()`（只扫子命令之前的 token）、`parse_command()`（命令解析器同时接受共享全局选项，后写覆盖先写）、`help_text()`；位置参数支持 `type=int` 与 `metavar`；参数类型新增 `string_list`（`action="append"`，用于 `--rel-path` / `--entry`） |
+| `cli/args.py` | `PROG="soniccheck-cli"`、全局参数（含 `--redact-paths`）、`COMMAND_BRIEFS` / `COMMAND_PARAMS` / `IMPLEMENTED`（18 个）/ `COMMAND_PHASES` / `COMMAND_OUTPUT_SCHEMAS` / `PLANNED={}` / `COMMAND_SUBCOMMANDS={"plan":("rename","organize","dedupe","tag-write")}` / `PLANNED_SUBCOMMANDS={}` / `SUBCOMMAND_BRIEFS` / `subcommand_specs()` / `FORMAT_CHOICES`（含六写命令 `json\|text`）/ `MARK_KINDS`、`split_argv()`（只扫子命令之前的 token）、`parse_command()`（命令解析器同时接受共享全局选项，后写覆盖先写）、`help_text()`；位置参数支持 `type=int` 与 `metavar`；参数类型新增 `string_list`（`action="append"`，用于 `--rel-path` / `--entry`） |
 | `cli/protocol.py` | `CLI_SCHEMA_VERSION="1.0"`、`build_envelope()`、`dumps()`、`jsonl_line()`、`write_stdout()`、`write_text_atomic()`（同目录临时文件 + `os.replace` + fsync，失败转 `E_PATH_NOT_WRITABLE`）、`write_out_file()`、`render_text()`（dict 列表显示「N 条」）、**`redact_paths(obj, roots)`（Phase 2：根路径替换为 `<ROOT>`，大小写不敏感 + 正/反斜杠变体 + 最长优先）** |
 | `cli/errors.py` | `ERROR_SPECS`（**26 个**错误码 → 退出码 / retryable / 说明，含 `E_PARTIAL_FAILED`=6、`E_BATCH_NOT_FOUND`=10、`E_NOTHING_TO_EXPORT`=3、`E_MANIFEST_INVALID`=13，**Phase 3 新增** `E_PLAN_NOT_FOUND` / `E_PLAN_EXPIRED` / `E_PLAN_CANCELLED`（10）、`E_CONFIRM_REQUIRED` / `E_CONFIRM_MISMATCH`（11）、`E_STATE_CONFLICT`（12）、`E_PLAN_INVALID`（13）、`E_LIB_LOCKED`（14，retryable））、`EXIT_CODE_MEANINGS`、`CliError`、`error_catalog()`、`exit_code_table()` |
 | `cli/runtime.py` | `Runtime`（`meta()` 六项）、`resolve_app_version()`、`configure_logging()` |
 | `cli/library.py` | `validate_root()`（与 doctor 同口径的 13 类路径错误）、`connect_readonly()`（只读打开状态库：无库 → warn；`-wal` 有字节 → `mode=ro`；否则 `immutable=1`；坏库 → 调 `LibraryDB.open()` 自愈隔离重建并 warn）、`fetch_track_rows()`、`fetch_marks()`、`db_last_checked()`、`drm_rows_on_disk()`（从磁盘补齐 DRM 行并挂状态库标记）；**Phase 2 追加**：`fetch_dup_rows()`（tracks 全列含声纹 / 哈希缓存，不取 spectrum）、`fetch_duplicate_decisions()` / `is_decided_state()`（duplicate 标记决定状态）、`count_batches()`、`receipt_db()`（只读连接挂接到 `LibraryDB`，不 open / close / checkpoint）；**Phase 2B 追加**：`fetch_export_rows()`（tracks 全列含 `spectrum`，`bytes` 化，供 `export` 的 CSV / HTML 重建用，仍只读） |
 | `cli/rows.py` | 行口径转换 `item_from_analysis()` / `item_from_drm()` / `row_from_item()` / `row_from_db_row()`、`count_rows_by_verdict()` |
-| `cli/dupdetect.py` | **Phase 2 新增**：库内重复组只读发现 `discover_duplicates(root, conn)`——复用 `core.deduper.find_duplicate_groups`；声纹 / 全文件哈希只读状态库已缓存且当前文件 stat 仍匹配的值（不现场采集、不写库）；每组证据 `evidence[]`（`tag` / `filename_signature` / `content_signature` / `fingerprint` / `content_hash`），无证据的组不输出；`decision_state` / `decided` 来自 duplicate 标记；成员行为标准 23 字段 + `role`（keep / candidate） |
-| `cli/commands/capabilities.py` | `run_capabilities()`（含 `writes` / `writes_files` / `writes_state_db` / `writes_plan_file`、`subcommands`、`phase`、`output_schema`、`exit_codes`、`conventions.write_ops / lock / safe_mode / redact_paths`、`safety.write_requires_confirm / lock_before_write`、`write_operations.available=["rename","organize"]`）、`run_version()`、`COMMAND_EXIT_CODES`（18 命令）、`writes_state_db` = `scan` / `sentinel`（只 `--write`）/ `apply` / `undo` |
+| `cli/dupdetect.py` | **Phase 2 新增**：库内重复组只读发现 `discover_duplicates(root, conn)`——复用 `core.deduper.find_duplicate_groups`；声纹 / 全文件哈希只读状态库已缓存且当前文件 stat 仍匹配的值（不现场采集、不写库）；每组证据 `evidence[]`（`tag` / `filename_signature` / `content_signature` / `fingerprint` / `content_hash`），无证据的组不输出；`decision_state` / `decided` 来自 duplicate 标记；成员行为标准 23 字段 + `role`（keep / candidate）。**v3.2.1 追加**：Qt-free 入口 `discover_dup_groups(root, conn, *, marks_map=None)` 返回 `{groups:[DupGroup], evidence, rows_by_abs, total_tracks, stats}`（`discover_duplicates` 改消费它、输出逐字节不变），`plan dedupe` 与 `duplicates` 同源分组 |
+| `cli/commands/capabilities.py` | `run_capabilities()`（含 `writes` / `writes_files` / `writes_state_db` / `writes_plan_file`、`subcommands`、`phase`、`output_schema`、`exit_codes`、`conventions.write_ops / lock / safe_mode / redact_paths`、`safety.write_requires_confirm / lock_before_write`、`write_operations.available=["rename","organize","dedupe","tag-write"]` / `not_implemented=[]` / `planned_subcommands={}`）、`run_version()`、`COMMAND_EXIT_CODES`（18 命令）、`writes_state_db` = `scan` / `sentinel`（只 `--write`）/ `apply` / `undo` |
 | `cli/commands/doctor.py` | `run_doctor()` 与九类检查项（路径校验委托 `cli.library.validate_root`）；**Phase 3 起 `lock` 检查改用非破坏性 `core.wlock.probe_write_lock`**（`absent` / `free` / `held` / `unavailable`） |
 | `cli/commands/scan.py` | `run_scan()`：前置 ffmpeg 检查、并发分析、缓存复用、批次记录、进度事件、失败分级、Ctrl+C 收尾 |
 | `cli/commands/query.py` | `run_query()`：读状态库 + 磁盘 DRM 补齐 → 过滤 / 排序 / 分页 |
@@ -75,21 +75,22 @@
 | `cli/commands/verify.py` | **Phase 2B 新增**：`run_verify()`——`read_manifest` + `verifier.verify` 只读比对目标介质；不一致抛 `E_VERIFY_MISMATCH`（5），详情（与成功同结构）放 `error.details`；`--limit` 按类截断 |
 | `cli/commands/sentinel.py` | **Phase 2B 新增**：`run_sentinel_cli()`——默认 dry-run（`connect_readonly` + `receipt_db` 只读挂接传给 `core.sentinel.run_sentinel(db=…, dry_run=True)`）；`--write` 才写「新歌」marks 与哨兵快照 |
 | `cli/commands/export.py` | **Phase 2B 新增**：`run_export()`——csv（`CSV_COLUMNS` + `item_to_row`）/ html（`core.html_report.export_html_report` + 同目录临时文件 + `write_text_atomic`）/ md / json（`build_report_doc(..., include_rows=True)`）；`--out` 必填、原子写、`meta.out` 三元组 |
-| `cli/commands/_write.py` | **Phase 3 新增**：CLI 侧共用适配——`to_cli_error()`（`WriteOpError` / `PlanError` → `CliError`）、`rel_or_abs()`、`item_dict()`（`src_rel` / `dst_rel`）、`skip_dict()`、`conflict_dict()`（`path_rel` / `dst_rel`）、`load_items()`（读状态库 + 范围过滤 + 剔除磁盘上已不存在的行） |
-| `cli/commands/plan.py` | **Phase 3 新增**：`run_plan()`——`plan rename` / `plan organize`：范围过滤 → `write_ops.plan_rename` / `plan_organize` → `write_ops.create_plan`（只写 `.soniccheck/ai/plans/`）；空计划不落盘；未扫描库额外 warning「先运行 scan」 |
+| `cli/commands/_write.py` | **Phase 3 新增**：CLI 侧共用适配——`to_cli_error()`（`WriteOpError` / `PlanError` → `CliError`）、`rel_or_abs()`、`item_dict()`（`src_rel` / `dst_rel`）、`skip_dict()`、`conflict_dict()`（`path_rel` / `dst_rel`）、`load_items()`（读状态库 + 范围过滤 + 剔除磁盘上已不存在的行）；**v3.2.1 追加** `item_matches_filters()`（范围三件套统一谓词，`load_items` 改消费它） |
+| `cli/commands/plan.py` | **Phase 3 新增 / v3.2.1 扩**：`run_plan()`——`plan rename` / `plan organize`：范围过滤 → `write_ops.plan_rename` / `plan_organize` → `write_ops.create_plan`（只写 `.soniccheck/ai/plans/`）；空计划不落盘；未扫描库额外 warning「先运行 scan」。**v3.2.1 追加** `_dedupe_draft()` / `_tag_write_draft()` 与 `dedupe` / `tag-write` 分支（详见下文命令面） |
+| `cli/tag_edits.py` | **v3.2.1 新增**：`--edits-json` 编辑清单解析校验（`load_tag_edits` / `resolve_in_root` / `ALLOWED_FIELDS`）——逐文件字段映射、省略字段保持原值、显式 `""` 清空、`cover` 省略/空不改；未知字段 / 非对象 / 空对象 / 值非字符串或布尔 / 同文件重复 → `E_BAD_ARGS`(2)，`..` 逃逸 / 库外 → `E_PATH_FORBIDDEN`(13)，清单不存在 → `E_PATH_NOT_FOUND`(13) |
 | `cli/commands/plans.py` | **Phase 3 新增**：`run_plans()`——只读列出计划（默认只列未过期且 `created` 的；`--all` 含终态与 `invalid`） |
 | `cli/commands/show_plan.py` | **Phase 3 新增**：`run_show_plan()`——只读展示单个计划全量 + `items[]`（`--items-limit` 可截断）+ `conflicts[]`；终态 / 过期计划照常 exit 0 + warning |
 | `cli/commands/apply.py` | **Phase 3 新增**：`run_apply()`——`write_ops.run_apply`（设置 → 计划状态 → `--confirm` / `--expect-digest` → 写锁 → 指纹 → 执行 → journal）；`E_STATE_CONFLICT` 明细经 `_relativize_details()` 相对化；`failed>0` → `E_PARTIAL_FAILED`(6) |
 | `cli/commands/undo.py` | **Phase 3 新增**：`run_undo()`——`--dry-run` 只读预览（不加锁）；执行需 `--confirm`，走 `write_ops.run_undo`；`--entry <source>:<id>` 条目级；`failed>0` → 6 |
 | `cli/commands/cancel_plan.py` | **Phase 3 新增**：`run_cancel_plan()`——计划置 `state="cancelled"` 并保留文件（不删除） |
 | `cli_main.py` | 独立 console 入口（冻结打包用） |
-| `SonicCheckCLI.spec` | PyInstaller spec：`console=True`、onedir、`excludes=['tests']`、**不带 ffmpeg**（Q8）、`upx=False`；属本地打包脚本不入库（`.gitignore` 含 `*.spec`） |
+| `SonicCheckCLI.spec` | PyInstaller spec：`console=True`、onedir、`excludes=['tests']`、**不带 ffmpeg**（Q8）、`upx=False`；**v3.2.0 发布时已入库**（`a97a48e`，与 GUI spec 一同入库，CI 复验转绿） |
 | `core/ffmpeg_locator.py` | 追加 `_sibling_gui_dirs()` 与 `candidate_paths()`（Q8：内置目录 → 同包 GUI 目录 `<包根>/_internal/resources/ffmpeg/` 与 `<包根>/SonicCheck/resources/ffmpeg/` → `_MEIPASS` → PATH） |
-| `core/write_ops.py` | **Phase 3 Step 2 新增 / Step 5 扩展**：写操作服务层（Qt-free、不 import `cli/`、**只做编排**、异常统一 `WriteOpError`）。入口：`plan_rename` / `plan_organize`（草稿零写入；安全模式下 organize 拒绝）/ `create_plan`（空计划不落盘）/ `fingerprint_ops` / `verify_plan`（`src_missing` / `src_changed` / `dst_exists` / `parent_conflict`，缺指纹 fail-closed）/ `apply_plan`（调用方保证已持锁；Step 5 追加四个可选参数 `journal_action` / `begin_note` / `end_summary` / `with_results`）/ `run_apply`（零写入顺序全流程）/ `preview_undo` / `undo_batch` / `run_undo`（`dry_run` 只读不加锁）/ `readonly_db` / `safe_output_root` / `safe_map` / `ops_to_items`（Step 5 公开，计划里已有的 `RenameOp` 转 items） |
+| `core/write_ops.py` | **Phase 3 Step 2 新增 / Step 5 扩展 / v3.2.1 扩**：写操作服务层（Qt-free、不 import `cli/`、**只做编排**、异常统一 `WriteOpError`）。入口：`plan_rename` / `plan_organize` / **`plan_dedupe`**（v3.2.1，`params={"keep_strategy":"score"}`）/ **`plan_tag_write`**（v3.2.1，编辑字段落 `params.edits`、内容指纹落顶层 `fingerprints`）/ **`move_ops_to_items`**（v3.2.1 公开；MoveOp → 计划条目，`group_label` → `reason`）/ `create_plan`（空计划不落盘；注入 `fingerprints`）/ `fingerprint_ops` / `verify_plan`（`src_missing` / `src_changed` / `dst_exists` / `parent_conflict`，缺指纹 fail-closed；tag-write 按 `src_sha256` 校验且不判目标冲突）/ `apply_plan`（调用方保证已持锁；Step 5 追加 `journal_action` / `begin_note` / `end_summary` / `with_results`；**v3.2.1 追加 `batch_kind`**，批次 kind 与 journal 动作解耦；tag-write 走专用分支 `_apply_tag_write`，`with_results` 行增 `backup`）/ `run_apply`（零写入顺序全流程）/ `preview_undo` / `undo_batch` / `run_undo`（`dry_run` 只读不加锁）/ `readonly_db` / `safe_output_root` / `safe_map` / `ops_to_items` |
 | `core/plan_store.py` | **Phase 3 Step 1 新增**：计划存储 `<root>/.soniccheck/ai/plans/<plan_id>.json`；临时文件 + `os.replace` 原子写；`cli.plan/1.0`；`plan_digest` 不含指纹 / 时间；TTL `5..10080` 默认 1440 分钟懒过期；状态机 `created→applied/cancelled/conflict`（终态保留）；plan_id 正则 `pln_<14 位时间>_<8 位 hex>` 防穿越；损坏文件以 `state="invalid"` 列出；类型化异常 `PlanError` 带 `.code` / `.details` |
 | `core/wlock.py` | **Phase 3 Step 1 新增**：曲库写锁 `<root>/.soniccheck/write.lock` + `msvcrt.locking(LK_NBLCK)` 非阻塞；被占用 → `LockBusy`（`code="E_LIB_LOCKED"`，带 `.holder` / `.lock_path`）；不可用 → `LockUnavailable`；**锁区 `LOCK_OFFSET=65536` 落在 EOF 之外**（Windows 字节范围锁是强制锁，锁第 0 字节会让别的句柄读文件直接 `PermissionError`）；holder 诊断 JSON 写文件前部、放锁后清空、锁文件保留；`probe_write_lock` 非破坏性（不取锁、不建文件）；**同进程第二个句柄也会 `EACCES` → 禁止嵌套取锁** |
 | `core/settings_reader.py` | **Phase 3 Step 1 新增**：无 Qt 读用户设置（只读不写设置）；四来源 `portable-ini` / `registry` / `default` / `error`；`resolve_safe_mode` / `describe` / `apply_marks_config`；读不到 ≠ 未设置 → 写命令拒绝执行（`E_STATE_CONFLICT` + `reason="settings_unreadable"`） |
-| `app_controllers.py` | **Phase 3 Step 5 改**：新增模块级 `_GuiWriteLock` 与控制器 `_write_root()` / `_write_lock()`；五处写入口切服务层 / 加锁（见下文「GUI 五处写入口」） |
+| `app_controllers.py` | **Phase 3 Step 5 改 / v3.2.1 Step 5 扩**：新增模块级 `_GuiWriteLock` 与控制器 `_write_root()` / `_write_lock()` / `_write_settings()`（`source="gui"` 设置快照，不读注册表）；写入口共八处切服务层 / 加锁：Phase 3 五处 + v3.2.1 三处（`_organize_tag_write` 由「仅加锁」改为调 `plan_tag_write → apply_plan`；`_run_dedupe` 调 `plan_dedupe → apply_plan(batch_kind="dedupe")`；`_run_quarantine` 调 `move_ops_to_items → apply_plan(batch_kind="quarantine")`，见下文「GUI 八处写入口」） |
 
 ### envelope（`schema_version = "1.0"`）
 
@@ -146,16 +147,16 @@
 | `verify <dir> --manifest <p>` | 2 | ✅（目标目录零修改） | ❌ | ❌ | `cli.verify/1.0` |
 | `sentinel <dir>` | 2 | ✅（默认 dry-run；`--write` 写状态库） | ❌（音频零改动） | 仅 `--write`：新歌 marks + 哨兵快照 | `cli.sentinel/1.0` |
 | `export <dir> --out <p>` | 2 | ✅ | ❌（`--out` 只写用户指定导出文件） | ❌ | `cli.export/1.0` |
-| `plan rename <dir>` / `plan organize <dir>` | 3 | ❌（只读状态库，**只写计划文件**） | ❌ | ❌ | `cli.plan/1.0` |
+| `plan rename <dir>` / `plan organize <dir>` / `plan dedupe <dir>` / `plan tag-write <dir> --edits-json <文件>` | 3 | ❌（只读状态库；tag-write 不读状态库，**只写计划文件**） | ❌ | ❌ | `cli.plan/1.0` |
 | `plans <dir>` | 3 | ✅ | ❌ | ❌ | `cli.plans/1.0` |
 | `show-plan <dir> <plan_id>` | 3 | ✅ | ❌ | ❌ | `cli.show-plan/1.0` |
-| `apply <dir> <plan_id> --confirm` | 3 | ❌ | ✅（rename 移动 / 安全模式复制；organize 移动） | ✅ journal 批次 + 整库 `.bak` + 计划状态 | `cli.apply/1.0` |
+| `apply <dir> <plan_id> --confirm` | 3 | ❌ | ✅（rename 移动 / 安全模式复制；organize 移动；dedupe 移入 `_待清除/`；tag-write 原地改写） | ✅ journal 批次 + 整库 `.bak` + 计划状态 | `cli.apply/1.0` |
 | `undo <dir> <batch_id>` | 3 | ❌（`--dry-run` 只读） | ✅（还原 / 写回） | ✅ journal + 整库 `.bak` | `cli.undo/1.0` |
 | `cancel-plan <dir> <plan_id>` | 3 | ❌（只改计划文件状态） | ❌ | ❌ | `cli.cancel-plan/1.0` |
 
-`plan` 有两个二级子命令 `rename` / `organize`；`dedupe` / `tag-write` 在 `PLANNED_SUBCOMMANDS` 里（调用报 `E_NOT_IMPLEMENTED`，2，`details` 带 `phase` / `available` / `planned`）。
+`plan` 的四个二级子命令 `rename` / `organize` / `dedupe` / `tag-write` **全部已接线**（`implemented=true`）；`PLANNED_SUBCOMMANDS = {}`（v3.2.1 BL-005 起 `E_NOT_IMPLEMENTED` 无命令到达，仅保留注册）。
 
-`capabilities.data` 关键键：`commands`（**18 项**；每项含 `name` / `phase` / `params`（含 `min`/`max`/`choices`/`default`/`positional`）/ `output_schema` / `read_only` / `writes` / `writes_files` / `writes_state_db` / `writes_plan_file` / `subcommands` / `exit_codes`）、`planned`（**空**）、`planned_subcommands`（`plan`: `dedupe` / `tag-write`）、`global_params`、`exit_codes`、`error_codes`、`write_operations`（`available:["rename","organize"]`、`policy:"plan → show-plan → apply --confirm；全程可撤销"`、每命令调用形态）、`safety`（`write_requires_confirm` / `lock_before_write` / `undoable`）、`conventions`（含 `state_db` / `exit_codes` / `redact_paths` / `write_ops` / `lock` / `safe_mode` 说明）、`platform`。
+`capabilities.data` 关键键：`commands`（**18 项**；每项含 `name` / `phase` / `params`（含 `min`/`max`/`choices`/`default`/`positional`）/ `output_schema` / `read_only` / `writes` / `writes_files` / `writes_state_db` / `writes_plan_file` / `subcommands` / `exit_codes`）、`planned`（**空**）、`planned_subcommands`（**`{}`**，v3.2.1 起清空）、`global_params`、`exit_codes`、`error_codes`、`write_operations`（`available:["rename","organize","dedupe","tag-write"]`、`not_implemented:[]`、`policy:"plan → show-plan → apply --confirm；全程可撤销（安全模式副本除外）；不提供删除命令（dedupe 只把非保留项移入 <曲库根>/_待清除/，不删除）"`、每命令调用形态）、`safety`（`write_requires_confirm` / `lock_before_write` / `undoable`）、`conventions`（含 `state_db` / `exit_codes` / `redact_paths` / `write_ops` / `lock` / `safe_mode` 说明；`safe_mode`：rename 复制到安全输出，organize / dedupe / tag-write 与 undo 执行直接拒绝（12））、`platform`。
 各命令 `exit_codes`：`duplicates` `[0,2,13,20]`；`receipts` `[0,2,10,13,20]`；`advise` `[0,2,13,20]`；`verify` `[0,2,5,13,20]`；`sentinel` `[0,2,13,20]`；`export` `[0,2,3,13,20]`；`plan` `[0,2,12,13,20]`；`plans` `[0,2,13,20]`；`show-plan` `[0,2,10,13,20]`；`apply` `[0,2,6,10,11,12,13,14,20,130]`；`undo` `[0,2,6,10,11,12,13,14,20,130]`（含 12：安全模式拒绝执行撤销，Q-07）；`cancel-plan` `[0,2,10,12,13,20]`（含 12：计划已执行 / 已作废时拒绝取消）。
 写面字段：`writes_state_db` = `scan` / `sentinel`（只 `--write`）/ `apply` / `undo`；`writes_files` = `apply` / `undo`；`writes_plan_file` = `plan` / `apply` / `cancel-plan`（`apply` 写计划状态为 `applied` / `conflict`）。
 
@@ -262,6 +263,26 @@
 - 安全模式：`safe_mode:true` 且 `kind=rename` 时给 note「apply 会复制到 `<曲库父>/<曲库名>_安全输出`、源文件零改动、副本不可自动撤销」；`plan organize` 在安全模式下直接拒绝（12 + `details.reason="safe_mode_blocks_organize"`，不生成计划）；设置读不到 → 12 + `reason="settings_unreadable"`（hint 提示 `--safe-mode on|off` 覆盖）；
 - 计划文件落 `<root>/.soniccheck/ai/plans/<plan_id>.json`（`params` 只存 `policy` / `template`；`filters` 只进 envelope）；`plan_digest` 不含指纹 / 时间。
 
+**`plan dedupe <dir>`**（v3.2.1 BL-005，只写计划文件；参数：位置 `dir`；范围参数 `--verdict` / `--rel-path` / `--search`、`--ttl-minutes 5..10080` 默认 1440）
+
+- 重复组与只读 `duplicates` 命令**同源**（`cli.dupdetect.discover_dup_groups`，同一套库行 → `ResultItem` 重建、指纹判据、evidence 过滤）；保留项固定 `DupGroup.keep = items[0]`（评分最高，`params={"keep_strategy":"score"}`），**保留项永不动**；
+- 已人工决定（duplicate 标记 `keep` / `ignored` / `mixed`）的组整组跳过（`stats.skipped_decided`）；保留项文件缺失的组整组跳过（`skipped_missing_keep`，不猜）；范围三件套**只筛被清除的候选文件**（`--search` 只命中保留项 → 无候选，`skipped_no_candidate`，空计划 exit 0 + warning）；
+- 动作口径：把非保留项**移入 `<root>/_待清除/`**（只移动、不删除）；`kind="dedupe"`、条目 `reason` 为组标签；
+- 未扫描库（无状态库）：空计划（`plan_id:null`、`saved:false`、exit 0）+ warning「该曲库尚未扫描（没有状态库）：先运行 scan <dir> 再生成计划…」；
+- `data` 与 `plan rename/organize` 同构；`stats` 额外键：`has_db / scanned / matched / missing_on_disk / groups_total / groups_planned / skipped_decided / skipped_missing_keep / skipped_no_candidate`；`notes` 追加两条：「dedupe 只把非保留项移入 `<root>/_待清除/`（只移动、不删除）；保留项不动；已人工决定 keep / ignored 的重复组不纳入计划」「可 undo 撤销；apply 后另写还原清单（GUI「还原清除」用）」；
+- 安全模式直接拒绝（12 + `details.reason="safe_mode_blocks_dedupe"`，不生成计划）；设置读不到 → 12 `settings_unreadable`。
+
+**`plan tag-write <dir> --edits-json <文件>`**（v3.2.1 BL-005，只写计划文件；参数：位置 `dir`；`--edits-json <文件>` 必填；`--ttl-minutes 5..10080` 默认 1440；**不依赖状态库**，未扫描曲库照常出计划）
+
+- `--edits-json` 为 UTF-8 JSON，顶层对象是**逐文件字段映射**：`{"Album A/01.flac": {"title": "新歌名", "artist": "新歌手"}, ...}`；
+  - 键 = 文件路径：相对曲库根，或位于曲库根内的绝对路径；含 `..` 逃逸 / 解析后越出曲库根 → `E_PATH_FORBIDDEN`(13)；
+  - 值 = 字段映射，合法字段只有 `title / artist / album / track / year / cover`；**省略的字段 = 保持原值**（读当前标签补齐）；显式给空串 `""` = 清空该字段；`cover` 给路径 = 写入新封面（相对曲库根或库内绝对路径），省略或空串 = **不改封面**（CLI 不支持清空封面）；
+  - 未知字段 → `E_BAD_ARGS`(2)（`details` 含 `unknown_fields` / `allowed` / `param`）；非对象 / 空对象 / 值不是字符串（布尔 / 对象 / 数组；整数容错转字符串）/ 同一文件重复出现 → `E_BAD_ARGS`(2)；非法 JSON → `E_BAD_ARGS`(2)；清单不存在或不是文件 → `E_PATH_NOT_FOUND`(13)；清单含 `..` 或库外路径 → `E_PATH_FORBIDDEN`(13)；缺 `--edits-json` → `E_BAD_ARGS`(2，`details` 含 `param` / `usage`)；
+  - 文件不存在 / 格式不支持 / 读标签失败 / `track` 非法 / 封面不可用 / 标签无变化 → **不报错**，进 `skipped`（可审计、exit 0；全被跳过 → 空计划 `plan_id:null`、`saved:false` + warning）；
+- 动作口径：**原地改写标签**；`kind="tag-write"`、条目 `dst = src`、`reason` 记变更字段；编辑字段落计划 `params.edits`（**参与 `plan_digest`**，可 `--expect-digest` 锁定），内容指纹落计划顶层 `fingerprints`（`src → sha256`，不进摘要）；`apply` 时先备份到 `<root>/.soniccheck/tag_backups/batch_<id>/`，写后读回校验再原子替换；`undo` 从备份恢复（备份缺失 / `post_sha256` 不符 fail-closed 拒绝撤销）；
+- `data` 与 `plan rename/organize` 同构；`params` 为 `{edits:{...}}`；`stats` 键：`has_db / scanned / matched / missing_on_disk / edits`；`notes` 追加一条：「tag-write 为原地改写标签：apply 时先备份到 `<root>/.soniccheck/tag_backups/batch_<id>/`，写后读回校验再原子替换；可 undo 撤销（备份缺失时拒绝撤销）」；
+- 安全模式直接拒绝（12 + `details.reason="safe_mode_blocks_tag_write"`，不生成计划）；设置读不到 → 12 `settings_unreadable`。
+
 **`plans <dir>`**（Phase 3，只读；参数：位置 `dir`；`--limit 1..500` 默认 50；`--all` 含终态与 `invalid`）
 
 - `data = {schema:"cli.plans/1.0", root, limit, include_terminal, count, plans[], notes[]}`；`plans[]` 每项含 `plan_id` / `kind` / `state` / `effective_state` / `expired` / `total` / `skipped` / `batch_id` / `plan_digest` / `path_rel` 等（按 `created_at` 倒序；损坏文件如实列出 `state="invalid"`）；
@@ -275,7 +296,7 @@
 **`apply <dir> <plan_id>`**（Phase 3，写；参数：位置 `dir`、`plan_id`；`--confirm`（flag，必填）；`--expect-digest <sha256>`（可选）；`--safe-mode auto|on|off` 默认 `auto`）
 
 - 零写入顺序：`validate_root` → 读设置（safe / marks，`source=error` → 12）→ 读计划文件（不存在 10 / 损坏 13 / 过期 10 / cancelled 10 / 已 applied 12）→ `--confirm` 缺失 → 11；`--expect-digest` 不符 → 11 → 取写锁（失败 14，retryable）→ 指纹全量校验（任一冲突 12，计划置 `conflict`）→ `LibraryDB.open()` → `begin_batch`（整库 `.bak`，`db_backup:true` 披露）→ 执行 → 记账 → 放锁 → 计划置 `applied` + `batch_id`；
-- 成功 `data = {schema:"cli.apply/1.0", root, plan_id, plan_state, kind, batch_id, journal_action, total, applied, failed, failed_items[], failed_truncated, reversible, db_backup, safe_mode, safe_mode_source, safe_root, undo_hint, notes[]}`；`journal_action` = `rename` / `organize` / `copy`（安全模式强制 `copy` + `reversible:false`）；`undo_hint` 给 `undo <dir> <batch_id> --confirm`；
+- 成功 `data = {schema:"cli.apply/1.0", root, plan_id, plan_state, kind, batch_id, journal_action, total, applied, failed, failed_items[], failed_truncated, reversible, db_backup, safe_mode, safe_mode_source, safe_root, undo_hint, notes[]}`；`journal_action` = `rename` / `organize` / `dedupe`→**`move`** / `tag-write`→**`tag_write`** / `copy`（安全模式强制 `copy` + `reversible:false`）；批次表 `batches.kind`：`dedupe` 批次记 **`dedupe`**（标签「去重清除」）、tag-write 记 `tag_write`（标签「写回标签」）；dedupe 移入 `_待清除/` 并另写 `_待清除/.restore_map.json`（还原清单），undo 走 journal 反向 move；tag-write 从备份恢复（备份缺失 fail-closed）；`undo_hint` 给 `undo <dir> <batch_id> --confirm`；
 - `failed > 0`（含全部失败）：**退出码 6、`ok:false`、`data:null`**，`error.code="E_PARTIAL_FAILED"`，`details = {plan_id, plan_state, kind, batch_id, journal_action, total, applied, failed, failed_items[{src_rel, dst_rel, error}], failed_truncated, reversible, db_backup, safe_mode, safe_root, undo_hint, notes, hint}`；已成功条目不回滚，批次已记账；
 - 冲突（`E_STATE_CONFLICT`，12）：`details = {plan_id, conflicts[{kind:"src_missing"|"src_changed"|"dst_exists"|"parent_conflict", path_rel, dst_rel, …}], counts:{…}, truncated, hint, plan_state:"conflict"}`；`details` 经 `_relativize_details()` 相对化（与 `show-plan` 同口径）；
 - 其他：`E_CONFIRM_REQUIRED`（11，`details` 给 `plan_id` / `plan_digest` / `total`）；`E_CONFIRM_MISMATCH`（11）；`E_PLAN_EXPIRED` / `E_PLAN_CANCELLED` / `E_PLAN_NOT_FOUND`（10）；`E_PLAN_INVALID`（13）；`E_LIB_LOCKED`（14，`retryable=true`，`details` 含 `lock_path` / `holder`）；`E_STATE_CONFLICT` + `plan_state="applied"`（12）；`E_INTERRUPTED`（130）。
@@ -296,15 +317,15 @@
 | 退出码 | 含义 | 实际抛出 |
 |---:|---|---|
 | 0 | 成功 | — |
-| 2 | 参数错误 / 已规划未实现 | `E_BAD_ARGS`、`E_NOT_IMPLEMENTED`（`plan dedupe` / `plan tag-write`） |
+| 2 | 参数错误 | `E_BAD_ARGS`（含 `plan tag-write` 缺 `--edits-json` / 编辑清单非法）；`E_NOT_IMPLEMENTED` 仅保留注册，**v3.2.1 起无命令到达**（`PLANNED={}`、`PLANNED_SUBCOMMANDS={}`） |
 | 3 | 目录中没有音频 / 没有可导出结果 | `E_NO_AUDIO`、`E_NOTHING_TO_EXPORT`（Phase 2B，`export` 空库 / 未扫描） |
 | 4 | 全部分析失败 | `E_ALL_FAILED` |
 | 5 | 传输校验不一致 | `E_VERIFY_MISMATCH`（Phase 2B 落地：`verify` 不一致，结构化差异在 `error.details`） |
 | 6 | 部分失败 | `E_PARTIAL_FAILED`（`scan` 部分文件分析失败；**Phase 3**：`apply` 中途单条失败、`undo` 单条失败）；`ok:false`、`data:null`，明细在 `error.details` |
 | 10 | 计划 / 回执批次不存在、已过期或已取消 | `E_BATCH_NOT_FOUND`（`receipts --batch-id`、`undo` 批次不存在）；**Phase 3**：`E_PLAN_NOT_FOUND`、`E_PLAN_EXPIRED`、`E_PLAN_CANCELLED`（`apply` / `undo` 引用批次 / `cancel-plan` / `show-plan` 找不到计划） |
 | 11 | 缺 `--confirm` / 确认不匹配 | **Phase 3**：`E_CONFIRM_REQUIRED`（`apply` / `undo` 缺 `--confirm`）、`E_CONFIRM_MISMATCH`（`apply --expect-digest` 与当前计划不符） |
-| 12 | 状态冲突 | **Phase 3**：`E_STATE_CONFLICT`（指纹冲突四类 / 计划已执行或已作废 / 安全模式拒绝 organize 或 undo 执行 / 设置读不到 `settings_unreadable` / `cancel-plan` 计划已执行或已作废 / `--expect-digest` 之外的摘要 / plan_id 状态冲突） |
-| 13 | 路径 / 权限 / 环境缺失 / 计划损坏 | `E_PATH_NOT_FOUND`、`E_PATH_NOT_DIR`、`E_PATH_FORBIDDEN`、`E_PATH_UNREADABLE`、`E_PATH_NOT_WRITABLE`、`E_FFMPEG_MISSING`、`E_MANIFEST_INVALID`；**Phase 3**：`E_PLAN_INVALID`（计划文件损坏 / schema 不符 / 摘要对不上 / 状态非法） |
+| 12 | 状态冲突 | **Phase 3**：`E_STATE_CONFLICT`（指纹冲突四类 / 计划已执行或已作废 / 安全模式拒绝 organize 或 undo 执行 / 设置读不到 `settings_unreadable` / `cancel-plan` 计划已执行或已作废 / `--expect-digest` 之外的摘要 / plan_id 状态冲突）；**v3.2.1**：安全模式拒绝生成计划 `reason="safe_mode_blocks_dedupe"` / `safe_mode_blocks_tag_write`（organize 仍 `safe_mode_blocks_organize`，apply 侧 `_safe_blocked` 同口径） |
+| 13 | 路径 / 权限 / 环境缺失 / 计划损坏 | `E_PATH_NOT_FOUND`、`E_PATH_NOT_DIR`、`E_PATH_FORBIDDEN`、`E_PATH_UNREADABLE`、`E_PATH_NOT_WRITABLE`、`E_FFMPEG_MISSING`、`E_MANIFEST_INVALID`；**Phase 3**：`E_PLAN_INVALID`（计划文件损坏 / schema 不符 / 摘要对不上 / 状态非法）；**v3.2.1**：`plan tag-write` 的 `--edits-json` 清单不存在 → `E_PATH_NOT_FOUND`（`details` 含 `path` / `param`）、清单 / 编辑目标 / 封面路径含 `..` 或越出曲库根 → `E_PATH_FORBIDDEN` |
 | 14 | 曲库 / 状态库被占用（`retryable=true`） | **Phase 3**：`E_LIB_LOCKED`（`apply` / `undo` 取写锁失败，`details` 含 `lock_path` / `holder`） |
 | 20 | 内部错误 | `E_INTERNAL`（未预期异常，traceback 只落 stderr）；**Phase 3**：`begin_batch` 失败等编排异常也归一为 20 |
 | 21 | 可选 LLM 层不可用（`retryable=true`） | `E_LLM_UNAVAILABLE` 已注册，未接 LLM（`llm_advisory` 恒 `null`） |
@@ -328,22 +349,26 @@
 
 `doctor` 与 `validate_root` 现共用 `cli/library.py::validate_root`，路径错误判定只有一份实现。
 
-### GUI 五处写入口（Phase 3 Step 5）
+### GUI 八处写入口（Phase 3 Step 5 五处 + v3.2.1 Step 5 三处）
 
-GUI 把**五处写入口**的执行 + 记账 + 锁统一到服务层，计划构建、确认对话框、逐条日志、表格 / `_results` 同步全部留在 GUI 侧（行为不变）：
+GUI 把**八处写入口**的执行 + 记账 + 锁统一到服务层，计划构建 / 编辑 / 预览 / 确认对话框、逐条日志、表格 / `_results` 同步全部留在 GUI 侧（行为不变）：
 
 | 入口（`app_controllers.py`） | 服务层调用 | 说明 |
 |---|---|---|
 | `_run_rename_plan`（一键重命名 / 标签改名 / AI 命名建议） | `write_ops.apply_plan(..., journal_action=<rename\|tag_rename>, begin_note="", end_summary=<callable>, with_results=True)` | 计划仍由 GUI 构建（AI 命名用 `build_rename_plan(items, stem_fn=_stem_fn)`）；安全模式仍先打「安全模式：原件未动，改名件复制到 …」；`WithResults` 的 `results[]` 驱动逐条日志与 `_on_audio_renamed` 表格同步；`WriteOpError` → `log_error` + `QMessageBox.warning` 整体拒绝；**无状态库（`db is None`）→ `_run_rename_plan_untracked()` 旧降级路径**（不记账直接执行，仍持锁） |
 | `_organize_move` | `write_ops.apply_plan(kind="organize", journal_action=ACTION_ORGANIZE, …)` | 无状态库走 `execute_organize_plan` 旧路径；保留模板校验 / 预览 / 相对路径日志 / 表格同步 |
-| `_organize_tag_write` | **只加锁** | 编排仍是 `core.tag_writer` 原语，`record_tag_writes` / 备份目录不变（服务层无对应入口） |
+| `_organize_tag_write`（写回标签） | **v3.2.1 Step 5 起**：`write_ops.plan_tag_write(root, edits, settings=self._write_settings(), safe_mode_override="off")` → 补 `draft["root"] = root` → `apply_plan(..., journal_action=ACTION_TAG_WRITE, begin_note="", end_summary=「写回标签：成功 N 个，失败 F 个」, with_results=True)`；外层 `_write_lock(root, "写回标签")` | 编辑对话框 / `TagWritePreviewDialog` 在锁外；`with_results` 行内 `backup` 进日志「标签已写回: 名（标签；备份: …）」；缓存 / 表格同步不变；无状态库保留旧降级路径仍持锁；安全模式仍直接取消 |
 | `on_undo_batch` | **只加锁**（锁内 `begin_batch("undo")` + `execute_undo` + `end_batch` + `_finish_undo_side_effects`） | 预览与确认弹窗在锁外（journal 反向语义与 receipt 路径不同，服务层无对应入口） |
 | `_apply_receipt_undo` | `write_ops.preview_undo` + `write_ops.undo_batch`（锁内） | 确认弹窗在锁外；`will_undo` 按 `source=="journal"` 拆「文件 N 条、决定 M 条」；锁拒绝时也调 `refresh_cb()` |
+| `_run_dedupe`（去重清除） | **v3.2.1 Step 5 起**：`write_ops.plan_dedupe(root, groups, settings=self._write_settings(), safe_mode_override="off")` → 补 `draft["root"] = root` → `apply_plan(..., journal_action=ACTION_MOVE, batch_kind="dedupe", begin_note="", end_summary=「移入 _待清除/ N 个，失败 F 个」, with_results=True)`；外层 `_write_lock(root, "去重清除")` | `CompareDialog` 在锁外；结果 `reason` 用草稿 items 回填；日志「已移入 `_待清除/`: 名（组名）」；音频移出结果表 / `_results`、`_refresh_restore_enabled`；安全模式仍只从结果列表移除不碰文件；无状态库旧降级仍持锁（照写还原清单） |
+| `_run_quarantine`（隔离区处置） | **v3.2.1 Step 5 起**：`build_quarantine_plan` 组条目 → `write_ops.move_ops_to_items(ops)` 组草稿（`kind="dedupe"`、`params={"keep_strategy":"manual"}`、`root=root`）→ `apply_plan(..., journal_action=ACTION_MOVE, batch_kind="quarantine", begin_note="", with_results=True)`；外层 `_write_lock(root, "隔离区处置")` | 清除结果行 / `_results`、`dismiss_marks_of`；**返回成功移入数**（`_apply_cross_dup_quarantine` 按返回值累计，不再虚报）；安全模式不碰文件只移除结果行；无状态库旧降级仍持锁 |
 
-- 新增 `_GuiWriteLock`（模块级）：`__enter__` 返回 bool；`LockBusy` / `LockUnavailable` / 锁层其他异常 / 曲库根为空 → `log_error` + `QMessageBox.warning` + **零写入**，绝不静默降级；`__exit__` 转发；持有者信息含 `command="GUI <动作>"` / `pid`；控制器 `_write_root()` = `str(mw._current_folder or "")`、`_write_lock(root, action)`；
-- 锁与 CLI 共用 `core.wlock`；确认对话框在锁外、写阶段才取锁；五处入口互不嵌套（同进程第二个句柄 `EACCES`）；
-- 记账 helper `_begin` / `_record` / `_end` 保留（去重 / 隔离 / 还原 / 歌单 / 解锁仍在用）；
+- 新增 `_GuiWriteLock`（模块级）：`__enter__` 返回 bool；`LockBusy` / `LockUnavailable` / 锁层其他异常 / 曲库根为空 → `log_error` + `QMessageBox.warning` + **零写入**，绝不静默降级；`__exit__` 转发；持有者信息含 `command="GUI <动作>"` / `pid`；控制器 `_write_root()` = `str(mw._current_folder or "")`、`_write_lock(root, action)`、**`_write_settings()`**（`source="gui"` 的设置快照：`safe=bool(mw.safe_mode_on)` + `core.quality_marks.get_config()` 的标记，不读注册表）；
+- 锁与 CLI 共用 `core.wlock`；确认对话框在锁外、写阶段才取锁；八处入口互不嵌套（同进程第二个句柄 `EACCES`）；
+- 记账 helper `_begin` / `_record` / `_end` 保留（还原 / 歌单 / 解锁仍在用）；
+- **v3.2.1 关键口径**：`plan_*` 草稿不含 `root`，GUI 直调 `apply_plan` 前必须 `draft["root"] = root`（否则去重还原清单会静默丢）；批次 `kind`：去重 `dedupe` / 隔离区处置 `quarantine` / tag-write `tag_write`（journal 动作仍是 `move` / `tag_write`）；
 - 三条有意的行为差异（详见 [WRITE_SERVICE.md](WRITE_SERVICE.md) §13.4）：① 状态库可用但 `begin_batch` 失败 → `apply_plan` 抛 `E_INTERNAL` 整体拒绝（旧 GUI 为不记账继续）；无状态库仍保留旧降级路径；② 整批回执撤销的跳过明细变多（服务层补齐四类），确认弹窗「另有 N 项将被跳过」与末尾「跳过 N」计数可能变大；③ GUI 不加指纹校验门。
+- 仍不加锁的 GUI 写入口：`on_restore`（还原清除）/ `on_playlist` / 格式解锁产出（Q-02 余量，靠指纹 + TTL 兜底）。
 
 ## 数据流
 
@@ -359,8 +384,8 @@ argv
          │             成功：jsonl → 发 result 行；否则 _emit(envelope)
          │             --redact-paths：收 data.root 进 ctx.redact_roots，脱敏 data / warnings
          │             （六个写命令自己 add_redact_root，失败路径同样脱敏）
-         ├─ plan 的二级子命令：rename / organize → 已接线；dedupe / tag-write → E_NOT_IMPLEMENTED（带 phase / available / planned）
-         ├─ PLANNED（空）→ E_NOT_IMPLEMENTED
+         ├─ plan 的二级子命令：rename / organize / dedupe / tag-write → 全部已接线（PLANNED_SUBCOMMANDS 为空）
+         ├─ PLANNED（空）→ E_NOT_IMPLEMENTED（仅保留注册）
          └─ 未知             → E_BAD_ARGS（带 unknown / available / planned）
  └─ app._emit()            成功：--out 写文件（report md/html 与 export 四格式由命令自己原子写并置 ctx.handled_out）→ 回填 meta.out；
                           format=text 用 render_text，否则 JSON envelope → write_stdout()
@@ -375,21 +400,32 @@ argv
 
 **`scan` 并发模型**：自管 `ThreadPoolExecutor`（`--threads`），每文件 `_work_one` 走与 GUI 相同的 `analyze()`；单文件异常不中断整批，记入 `failed_items`；按 `as_completed` 写库 + 发 progress；`KeyboardInterrupt` → `fut.cancel()` + `shutdown(wait=False, cancel_futures=True)`；`_report_progress(ctx, done, total, current)` 是测试注入 Ctrl+C 的 hook。
 
-**写操作数据流（Phase 3）**：
+**写操作数据流（Phase 3 + v3.2.1）**：
 
 ```
 plan rename|organize <dir>
   → cli.library.load_items（状态库只读 + 范围过滤 + 剔除磁盘缺失行）
   → write_ops.plan_rename / plan_organize（草稿，零写入；安全模式 organize 拒绝）
   → write_ops.create_plan → core.plan_store 原子写 <dir>/.soniccheck/ai/plans/<plan_id>.json
+plan dedupe <dir>（v3.2.1）
+  → cli.dupdetect.discover_dup_groups（与 duplicates 同源）→ 已决组跳过 → 范围只筛候选 → 保留项缺失跳过
+  → write_ops.plan_dedupe（DupGroup 列表；安全模式拒绝）→ create_plan
+plan tag-write <dir> --edits-json <f>（v3.2.1）
+  → cli.tag_edits.load_tag_edits（逐文件字段映射校验 + 省略字段读当前标签补齐）
+  → write_ops.plan_tag_write（params.edits + 顶层 fingerprints；安全模式拒绝）→ create_plan
 apply <dir> <plan_id> --confirm
   → write_ops.run_apply：读设置(settings_reader) → 读计划(plan_store) → --confirm / --expect-digest
   → 取锁(wlock: <dir>/.soniccheck/write.lock) → verify_plan 指纹全量校验（冲突→计划置 conflict）
-  → LibraryDB.open() → begin_batch → execute（renamer / organizer / 安全模式 copy）→ record → end_batch
-  → 放锁 → 计划置 applied + batch_id
+  → LibraryDB.open() → begin_batch（kind：rename/organize/copy 照旧；dedupe 记 "dedupe"；tag-write 记 "tag_write"）
+  → execute：
+      rename    → renamer / 安全模式 copy
+      organize  → organizer
+      dedupe    → deduper.execute_move_plan（移入 _待清除/）+ record_ops(ACTION_MOVE) + record_restore_map
+      tag-write → _apply_tag_write：build_write_plan 重算 → execute_write_plan（先备份）→ record_tag_writes → refresh_track_cache
+  → end_batch → 放锁 → 计划置 applied + batch_id
 undo <dir> <batch_id> [--dry-run] [--confirm]
   → 预览：write_ops.preview_undo（只读、不加锁）
-  → 执行：取锁 → write_ops.undo_batch（journal / receipts 既有撤销校验）→ 放锁
+  → 执行：取锁 → write_ops.undo_batch（journal / receipts 既有撤销校验；dedupe 走反向 move，tag-write 从备份恢复）→ 放锁
 ```
 
 ## 关键决策与约束
@@ -403,9 +439,9 @@ undo <dir> <batch_id> [--dry-run] [--confirm]
 7. **query / report 只读打开状态库**：无库 → 不创建任何文件并 warning；有 `-wal` 字节 → `mode=ro`（可能补建 `-shm`，属 SQLite 只读限制，已披露）；否则 `immutable=1`；损坏库 → 只在「确有库但打不开」时调用 `LibraryDB.open()` 隔离重建（原库留存 `library.db.corrupt-<ts>`）并 warning。`query` 多次调用不改 `library.db`（sha256 断言）。
 8. **DRM 口径补齐**：DRM 文件不入 `tracks` 表；`scan` 直接来自目录识别，`query` / `report` 用 `drm_rows_on_disk()` 每次只读补齐并挂状态库标记，因此 `verdict_counts.drm`、`--mark drm_protected`、`summary.tracks_with_marks` 三处一致。
 9. **`--mark` 的合法取值来自 `core.marks` 常量**（`MARK_KINDS`），非法值 → `E_BAD_ARGS`；`--verdict` 合法取值来自 `core.verdicts.ALL_VERDICT_KEYS`；`--mark` 的默认空串在解析器里按「未指定」（`None`）处理，不参与可选值校验。
-10. **已规划命令不装成功**：`E_NOT_IMPLEMENTED`（2）+ `capabilities.planned` / `planned_subcommands` 单列（Phase 3 起 `planned` 为空，只剩 `plan dedupe` / `plan tag-write` 在 `planned_subcommands`）。
+10. **已规划命令不装成功**：`E_NOT_IMPLEMENTED`（2）+ `capabilities.planned` / `planned_subcommands` 单列（Phase 3 起 `planned` 为空；**v3.2.1 BL-005 起 `planned_subcommands` 也为空**，`plan` 四子命令全部实现，`E_NOT_IMPLEMENTED` 仅保留注册、当前无命令到达）。
 11. **依赖边界**：`cli/` 只 import 标准库、第三方核心依赖、`core/`；`core.*` 均为函数内延迟导入；静态 + 运行时审计断言 `cli/` 不拉进 `PyQt6` / `widgets` / `main_window` / `app_controllers` / `main`。`core/write_ops.py` 同样 Qt-free 且不 import `cli/`（`tests/test_write_ops_core.py` A6 / A8 审计）。
-12. **打包**：`SonicCheckCLI.spec` 与 GUI 的 `SonicCheck.spec` 并存且互不改；`upx=False`；`.gitignore` 含 `*.spec`，spec 属本地打包脚本不入库。
+12. **打包**：`SonicCheckCLI.spec` 与 GUI 的 `SonicCheck.spec` 并存且互不改；`upx=False`；**v3.2.0 发布时两个 spec 已入库**（`a97a48e`，CI 转绿；早先「`.gitignore` 含 `*.spec`、属本地脚本不入库」的口径已作废）。
 13. **Phase 2 `duplicates` 复用库内查重核心**：`cli/dupdetect.py` 从 `tracks` 行重建 `ResultItem` 调 `core.deduper.find_duplicate_groups`（标签 / 文件名+签名 / 内容签名三路，可选声纹第三路），不复制任何分组口径；声纹 / 哈希只读状态库已缓存且与当前文件 `stat` 一致的值（`fp_version == FINGERPRINT_VERSION`、`fp_size/fp_mtime`、`hash_algo == blake2b`、`hash_size/hash_mtime` 校验），不在 CLI 现场采样、不写缓存。每组的 `evidence[]` 只写实际成立的线索，没证据的组不输出（宁缺勿猜）。
 14. **已决重复组默认隐藏**：按 `core.marks.group_key_of()` 与状态库 `marks(kind='duplicate')` 的 `status` 汇总 `decision_state`（`none/pending/keep/ignored/mixed`），`decided=true` 默认不列，`--include-ignored` 返回并在字段里如实标注；`advise` 的 `RULE_DUPLICATE_GROUP_REVIEW` 同步跳过已决组。
 15. **`receipts` 只读挂接**：`LibraryDB` 的 `open()/close()` 会建表 / `PRAGMA wal_checkpoint`，因此 `cli.library.receipt_db()` 只把 `connect_readonly()` 的连接挂到实例上，仅调用 `get_batch / list_batches / journal_of_batch / list_decisions` 纯读方法，读完直接关连接；`total_batches` 取 `batches` 表总数（含 `scan` 写入的批次）。
@@ -419,14 +455,16 @@ undo <dir> <batch_id> [--dry-run] [--confirm]
 23. **计划文件式存储、不改 `SCHEMA_VERSION`**：`<root>/.soniccheck/ai/plans/<plan_id>.json`（`plan_store`，`cli.plan/1.0`）；`plan_digest` 不含指纹 / 时间（指纹变化走 `verify_plan` 冲突，不靠摘要）；TTL 默认 1440 分钟懒过期；状态机 `created→applied/cancelled/conflict`，终态保留；`plan_id` 正则防穿越；损坏文件 `state="invalid"` 如实列出。
 24. **`apply` 零写入顺序（D-05）**：`validate_root` → 读设置 → 读计划状态 → `--confirm` / `--expect-digest` → **取写锁** → 指纹全量校验 → `LibraryDB.open()` → `begin_batch` → 执行 → 记账 → 放锁 → 计划置 `applied`。第 1–6 步任一失败**不开批次、不备份、不动文件**（唯一允许的元数据写入是「冲突时计划置 `conflict`」）；冲突失败后写锁必定已释放。
 25. **指纹与冲突四类（D-04）**：`src_missing` / `src_changed`（size 或 mtime 与计划不一致；mtime 容差 `core.incremental.MTIME_TOL`）/ `dst_exists` / `parent_conflict`；缺指纹 fail-closed；安全模式按映射后的目标判定。
-26. **曲库写锁（D-08）**：`core/wlock.py` 锁 `<root>/.soniccheck/write.lock`（`msvcrt.locking(LK_NBLCK)` 非阻塞；锁区 `LOCK_OFFSET=65536` 落在 EOF 之外）；被占用 → `E_LIB_LOCKED`（14，`retryable=true`）；放锁后清空 holder、锁文件保留；`probe_write_lock` 非破坏性；**同进程第二个句柄也会 `EACCES` → 禁止嵌套取锁**。首批覆盖：CLI `apply` / `undo`（`run_apply` / `run_undo` 持锁；`--dry-run` 不加锁）+ **GUI 五处写入口**；其余 GUI 写入口（去重 / 隔离 / 还原 / 歌单 / 格式解锁）同期不加锁（Q-02 已知边界）。
+26. **曲库写锁（D-08）**：`core/wlock.py` 锁 `<root>/.soniccheck/write.lock`（`msvcrt.locking(LK_NBLCK)` 非阻塞；锁区 `LOCK_OFFSET=65536` 落在 EOF 之外）；被占用 → `E_LIB_LOCKED`（14，`retryable=true`）；放锁后清空 holder、锁文件保留；`probe_write_lock` 非破坏性；**同进程第二个句柄也会 `EACCES` → 禁止嵌套取锁**。覆盖：CLI `apply` / `undo`（`run_apply` / `run_undo` 持锁；`--dry-run` 不加锁）+ **GUI 八处写入口**（Phase 3 Step 5 五处 + v3.2.1 Step 5 三处：写回标签 / 去重清除 / 隔离区处置）；仍不加锁的 GUI 写入口只剩 `on_restore`（还原清除）/ `on_playlist` / 格式解锁产出（Q-02 已知边界）。
 27. **无 Qt 读设置（D-09）**：`core/settings_reader.py` 四来源 `portable-ini` / `registry` / `default` / `error`，只读不写设置；`--safe-mode auto|on|off` 可显式覆盖并在输出声明（`safe_mode_source`，覆盖记 `override`）；**读不到 ≠ 未设置** → 写命令拒绝执行（12 + `reason="settings_unreadable"`，一视同仁不猜）。
-28. **安全模式（Q-07）**：`rename` 在安全模式下复制到 `<曲库父>/<曲库名>_安全输出`（保留相对子目录，同 `MainWindow._safe_map`），源文件零改动、`reversible:false`、`journal_action="copy"`、`undo_hint`「副本不可自动撤销，需人工处理」；安全输出目录已被 `scanner` 的 `EXCLUDE_DIR_SUFFIXES` 排除；**`organize` 与 `undo` 执行在安全模式下拒绝**（12 + `safe_mode_blocks_organize` / `safe_mode_blocks_undo`；`--safe-mode off` 显式放行、`undo --dry-run` 不受限）。
+28. **安全模式（Q-07）**：`rename` 在安全模式下复制到 `<曲库父>/<曲库名>_安全输出`（保留相对子目录，同 `MainWindow._safe_map`），源文件零改动、`reversible:false`、`journal_action="copy"`、`undo_hint`「副本不可自动撤销，需人工处理」；安全输出目录已被 `scanner` 的 `EXCLUDE_DIR_SUFFIXES` 排除；**`organize` / `dedupe` / `tag-write` 与 `undo` 执行在安全模式下拒绝**（12 + `safe_mode_blocks_organize` / `safe_mode_blocks_dedupe` / `safe_mode_blocks_tag_write` / `safe_mode_blocks_undo`；生成计划与 `apply` 双侧都拒；`--safe-mode off` 显式放行、`undo --dry-run` 不受限）。
 29. **`cancel-plan` 标 `cancelled` 并保留文件（Q-01）**：不删计划文件，`show-plan` 仍可查（只读审计命令照常 exit 0 + warning）；与 PRD F-2 字面「删除计划记录」的偏差已在 PRD v1.3 回写。
 30. **`--confirm` 是 flag；`E_CONFIRM_MISMATCH` 给 `--expect-digest`（偏差 #4）**：`apply` / `undo` 执行缺 `--confirm` → `E_CONFIRM_REQUIRED`（11）；`--expect-digest` 与当前计划 `plan_digest` 不符 → `E_CONFIRM_MISMATCH`（11）；`--expect-digest` 正确即真的执行（不是门禁）。
 31. **`undo` 执行需 `--confirm`，并提供 `--dry-run`（Q-03）**：`--dry-run` 只读预览（不加锁、不写任何东西；与 `--confirm` 同给以预览为准）；`--entry <source>:<id>` 条目级撤销；整批撤销的跳过明细补齐四类（已撤销 / 原条目失败 / 不可逆 / 当前无法撤销，Q-08）。
 32. **envelope 路径一律相对（偏差 ①）**：写命令的条目 / 跳过 / 冲突在 envelope 里给相对路径（`src_rel` / `dst_rel` / `path_rel`），计划文件内仍存绝对路径；`--redact-paths` 之外再降一档暴露面；六个写命令自己登记脱敏根（失败路径同样生效）。
-33. **GUI 五处写入口切服务层 + 加锁（Step 5，Q-05）**：`_GuiWriteLock` 失败一律日志 + 弹窗 + 零写入；确认对话框在锁外；`_begin` / `_record` / `_end` 保留；无状态库保留旧降级路径（`_run_rename_plan_untracked` / `execute_organize_plan`）；GUI 不加指纹校验门。
+33. **GUI 五处写入口切服务层 + 加锁（Phase 3 Step 5，Q-05）**：`_GuiWriteLock` 失败一律日志 + 弹窗 + 零写入；确认对话框在锁外；`_begin` / `_record` / `_end` 保留；无状态库保留旧降级路径（`_run_rename_plan_untracked` / `execute_organize_plan`）；GUI 不加指纹校验门。
+34. **v3.2.1 BL-005 写面补全口径（Q1~Q8）**：`plan dedupe` 保留策略固定 `score`（`DupGroup.keep = items[0]`）、分组与 `duplicates` 同源、已人工决定（keep / ignored / mixed）的组跳过、范围三件套只筛被清除候选、保留项缺失整组跳过；`plan tag-write` 用 `--edits-json` 逐文件字段映射（省略字段保持原值、显式 `""` 清空、`cover` 省略/空不改），编辑字段参与 `plan_digest`（`params.edits`）、内容指纹 `src_sha256` 放顶层 `fingerprints`（不进摘要、缺指纹 fail-closed）；安全模式对 dedupe / tag-write 生成与执行**双拒**（`E_STATE_CONFLICT` 12 + `safe_mode_blocks_*`）；不扩错误码（仍 26 个）；tag-write `dst = src` 且 `verify_plan` 不判 `dst_exists` / `parent_conflict`；dedupe 复用 `ACTION_MOVE` + 写 `record_restore_map`，tag-write 复用 `ACTION_TAG_WRITE` + 必须走 `record_tag_writes`（保 `post_sha256`，撤销侧 `parse_post_hash` 可校验，备份缺失 fail-closed）。
+35. **v3.2.1 Step 5：批次 kind 与 journal 动作解耦 + GUI 三入口切服务层（Q7）**：`apply_plan(..., batch_kind="")`——dedupe（非安全模式）批次 `kind` 记 `"dedupe"`（标签「去重清除」）、GUI 隔离区处置记 `"quarantine"`（标签「隔离区处置（待处理队列）」）、tag-write 记 `"tag_write"`，而 journal 条目 `action` 仍 `move` / `tag_write`（`BATCH_KIND_LABELS` 无 `"move"`）；`plan_tag_write` / `plan_dedupe` 的 `with_results` 行（tag-write 增 `backup`）供 GUI 打逐条日志与同步表格；**GUI 直接调 `apply_plan` 前必须 `draft["root"] = root`**（`plan_*` 草稿不含 `root`，缺了会静默丢还原清单 —— `K11c–K11e` 守护）；`_write_settings()` 返回 `source="gui"` 设置快照不读注册表；`on_restore` 未改（Q-02 余量）。CLI `undo` dedupe 不回删 `_待清除/.restore_map.json`（Step 4 登记的遗留，死条目由 GUI「还原清除」打开时 `build_restore_plan` 自动清理）。
 
 ## 边界与失败模式
 
@@ -465,6 +503,13 @@ undo <dir> <batch_id> [--dry-run] [--confirm]
 | `export` `--out` 父目录不存在 / 不可写 | `E_PATH_NOT_WRITABLE`，退出码 13；无半截目标文件、无 `.sc-export-*` 临时文件残留 |
 | `plan` 未扫描库 / 过滤后为空 / 无可改名条目 | 退出码 0、`plan_id:null`、不落计划文件、不建 `.soniccheck`（未扫描时 warning「先运行 scan」；空计划 warning） |
 | `plan organize` 在安全模式开启 | `E_STATE_CONFLICT`（12）+ `details.reason="safe_mode_blocks_organize"`；不生成计划、源文件零改动 |
+| `plan dedupe`（v3.2.1）未扫描库 / 无可清除候选 / 组全已决 | 退出码 0、空计划（`plan_id:null`、`saved:false`）+ warning；未扫描库提示「先运行 scan」；`stats` 给出 `groups_total` / `groups_planned` / `skipped_decided` / `skipped_missing_keep` / `skipped_no_candidate` |
+| `plan dedupe` 在安全模式开启 | `E_STATE_CONFLICT`（12）+ `details.reason="safe_mode_blocks_dedupe"`；不生成计划、源文件零改动 |
+| `plan dedupe` 执行（apply） | 非保留项移入 `<root>/_待清除/`（只移动不删除），`journal_action="move"`、批次 kind `dedupe`；另写 `_待清除/.restore_map.json`；undo 走反向 move（**不回删** restore_map——死条目由 GUI「还原清除」打开时清理） |
+| `plan tag-write` 编辑清单缺失 / 非法 | 缺 `--edits-json` → `E_BAD_ARGS`(2，`details` 含 `param`/`usage`)；清单不存在 → `E_PATH_NOT_FOUND`(13)；非法 JSON / 顶层非对象 / 空对象 / 条目非对象 / 未知字段 / 值非字符串或布尔 / 同文件重复 → `E_BAD_ARGS`(2)（未知字段 `details` 含 `unknown_fields`/`allowed`）；`..` 逃逸 / 库外路径（编辑目标或封面）→ `E_PATH_FORBIDDEN`(13) |
+| `plan tag-write` 文件不存在 / 格式不支持 / 标签无变化 | 不报错，进 `skipped`（exit 0）；全被跳过 → 空计划 `plan_id:null`、`saved:false` + warning；未扫描库照常出计划（`has_db:false`） |
+| `plan tag-write` 在安全模式开启 | `E_STATE_CONFLICT`（12）+ `details.reason="safe_mode_blocks_tag_write"`；不生成计划、音频零改动 |
+| `plan tag-write` 执行（apply） | 先备份到 `<root>/.soniccheck/tag_backups/batch_<id>/` → 写临时副本 → 读回校验 → `os.replace`；`journal_action="tag_write"`、批次 kind `tag_write`、`reason` 含 `post_sha256=`；undo 从备份恢复（备份缺失 / 哈希不符 fail-closed 拒绝撤销） |
 | 设置存在但读取失败（`settings_reader` → `error`） | `E_STATE_CONFLICT`（12）+ `details.reason="settings_unreadable"`；零写入；hint 提示 `--safe-mode on\|off` |
 | `plan` 状态库行在磁盘上已不存在 | 被剔除出计划 + `missing_on_disk` warning（`plan` 不生成必然冲突的计划） |
 | `show-plan <dir> <非法 plan_id>` / 计划不存在 | `E_PLAN_NOT_FOUND`（10）；`show-plan` 对已取消 / 已过期 / 已执行 / 已作废计划照常 exit 0 + warning |
@@ -481,20 +526,21 @@ undo <dir> <batch_id> [--dry-run] [--confirm]
 | `undo` 安全模式开启（执行） | `E_STATE_CONFLICT`（12）+ `details.reason="safe_mode_blocks_undo"`，零写入；`--dry-run` 不受限、`--safe-mode off` 放行（`safe_mode_source="override"`） |
 | `undo` 重复撤销 / 有不可撤销条目 | 跳过并给原因（`skipped[]`），不静默；全部跳过 → 退出码 0 + 明细 |
 | `cancel-plan` 已取消 / 已过期 / 已执行 / 已作废 / 不存在 | `E_PLAN_CANCELLED`（10）/ `E_PLAN_EXPIRED`（10）/ `E_STATE_CONFLICT`（12）/ `E_STATE_CONFLICT`（12）/ `E_PLAN_NOT_FOUND`（10） |
-| `plan dedupe` / `plan tag-write` | `E_NOT_IMPLEMENTED`（2），`details` 带 `phase:3` / `available` / `planned`（后置 BL-005） |
+| ~~`plan dedupe` / `plan tag-write`~~ | **v3.2.1 BL-005 已实现**（不再是 `E_NOT_IMPLEMENTED`）：未扫描 / 无候选 → 空计划 exit 0 + warning；已决组 / 保留项缺失组跳过；`plan tag-write` 按 `--edits-json` 逐文件字段映射（省略=保持、`""`=清空、`cover` 省略/空不改）；安全模式 dedupe / tag-write 12 + `safe_mode_blocks_*`。详见上文 `plan dedupe` / `plan tag-write` 两条 |
 | GUI 写入口取锁失败（`LockBusy` / `LockUnavailable` / 异常 / 曲库根为空） | 日志 + `QMessageBox.warning` + **零写入**（绝不静默降级） |
 
 **已知遗留（不在本期修）**
 
-- `tests/test_theme_p2d.py` 在解释器退出阶段偶发 access violation（断言全绿后崩溃）→ **BL-027**（P1/S），与 CLI 无关；Step 5 本轮未复现（22/22）。
-- `plan dedupe` / `plan tag-write` 后置（BL-005）；`E_NOT_IMPLEMENTED` 保留注册。
+- `tests/test_theme_p2d.py` 在解释器退出阶段偶发 access violation（断言全绿后崩溃）→ **BL-027 已在 v3.2.1 Step 1 修复**（修后 0/30；同类 `test_theme_p2b.py` 在 Step 5 按同法修复 10/10 exit 0）。
+- ~~`plan dedupe` / `plan tag-write` 后置（BL-005）~~ → **v3.2.1 BL-005 已闭环**（代码 / 测试 / 文档已落，源码已含；**本批不发版**）；`E_NOT_IMPLEMENTED` 保留注册、当前无命令到达。
 - LLM 建议（`llm_advisory`）不接，`E_LLM_UNAVAILABLE` 仅保留注册。
 - `sentinel` 只看 `<dir>` 一个根，不读不写 GUI 的 QSettings 监视目录列表。
 - BL-008（二态→六态契约迁移）本期未动；BL-022（`internal` 分支记忆回写）仍挂。
-- Q-02 已知边界：其余 GUI 写入口（去重 / 隔离 / 还原 / 歌单 / 格式解锁）同期不加锁，靠指纹 + TTL 兜底。
-- BL-028（CLI 产物体积）**已关闭**：Q8 落地后 `dist/SonicCheckCLI/` 合计 50.6MB（原 364.0MB）；**Step 4 重新打包后 51.2MB / 113 文件（不带 ffmpeg）**；Step 5 不涉及打包。
+- Q-02 已知边界：v3.2.1 Step 5 已收编 GUI 去重 / 隔离区处置 / 写回标签；**仍不加锁的只剩 `on_restore`（还原清除）/ `on_playlist` / 格式解锁产出**，靠指纹 + TTL 兜底。
+- CLI `undo` 对 dedupe 批次只走 journal 反向移动，**不回删** `_待清除/.restore_map.json`（死条目由 GUI「还原清除」打开时 `build_restore_plan` 自动清理）；Step 4 已登记，待所有者决定是否另立条目。
+- BL-028（CLI 产物体积）**已关闭**：Q8 落地后 `dist/SonicCheckCLI/` 合计 50.6MB（原 364.0MB）；**v3.2.1 Step 5 按最新源码重打后 51.3MB / 113 文件（不带 ffmpeg）**，`version` 仍报 `3.2.0`。
 - `core.receipts.export_receipt()` 与 `core.change_report.export_batch_report()` 仍只由 GUI 用（`export` 只导扫描结果，不导回执 / 变更报告）。
-- 与 PRD / 计划书的 7 处偏差已回写 PRD v1.3 / 计划书 §5.4（见下「PRD 偏差回写」）。
+- 与 PRD / 计划书的 7 处偏差已回写 PRD v1.3 / 计划书 §5.4（见下「PRD 偏差回写」）；其中 #7（dedupe / tag-write 后置）在 v3.2.1 已被代码消除，PRD 正文是否回写未定。
 
 **PRD 偏差回写（Phase 3 Step 6，PRD v1.3 / 计划书 §5.4）**
 
@@ -506,7 +552,7 @@ undo <dir> <batch_id> [--dry-run] [--confirm]
 | 4 | PRD EX-06 / F-2 | `--confirm` 为 flag；`E_CONFIRM_MISMATCH` 用于 `--expect-digest` 与计划摘要不符 |
 | 5 | PRD US-11 / F-4 | `undo` 执行需 `--confirm`，另提供 `--dry-run` 只读预览 |
 | 6 | 计划书 §5.4 | `plan` 范围用 `--verdict` / `--rel-path` / `--search`；不提供 `--select` / `--out` |
-| 7 | 计划书 §5.4 | `plan dedupe` / `plan tag-write` 不实现：`E_NOT_IMPLEMENTED`（BL-005 后置） |
+| 7 | 计划书 §5.4 | ~~`plan dedupe` / `plan tag-write` 不实现：`E_NOT_IMPLEMENTED`（BL-005 后置）~~ → **v3.2.1 BL-005 已实现**（PRD 正文是否回写未定；代码与文档口径以本文件为准） |
 
 ## 改动指引
 
@@ -521,7 +567,7 @@ undo <dir> <batch_id> [--dry-run] [--confirm]
 
 **改协议字段**：只增可选字段，不改语义；破坏性变更要升 `CLI_SCHEMA_VERSION` 大版本，并同步 `capabilities.conventions`。
 
-**改 GUI 写入口**：先看 `core/write_ops.py` 与 [WRITE_SERVICE.md](WRITE_SERVICE.md) §13（五处入口口径 / `_GuiWriteLock` / 三条有意差异）；改完必跑 `python dev/audit_slots_dynamic.py` 与 `tests/test_gui_write_ops.py`、`tests/test_slot_refs.py`（`_GuiWriteLock` 已登记进 `LOCAL_FILES['app_controllers.py']`）。
+**改 GUI 写入口**：先看 `core/write_ops.py` 与 [WRITE_SERVICE.md](WRITE_SERVICE.md) §13（五处入口口径 / `_GuiWriteLock` / 三条有意差异）与 §14（v3.2.1 三入口口径 / `batch_kind` / `draft["root"]` 坑）；改完必跑 `python dev/audit_slots_dynamic.py` 与 `tests/test_gui_write_ops.py`、`tests/test_slot_refs.py`（`_GuiWriteLock` 已登记进 `LOCAL_FILES['app_controllers.py']`）。
 
 ## 验证方式
 
@@ -529,7 +575,7 @@ undo <dir> <batch_id> [--dry-run] [--confirm]
 $env:QT_QPA_PLATFORM='offscreen'; $env:PYTHONIOENCODING='utf-8'
 $py = 'C:\Program Files\Python311\python.exe'
 
-# 协议契约（156 项）：import 审计、envelope、十八命令清单、planned 清空、subcommands、错误码/退出码、写命令面、通道隔离、doctor 只读
+# 协议契约（157 项）：import 审计、envelope、十八命令清单、planned 清空、subcommands（plan 四子命令 / planned_subcommands 空）、错误码/退出码、写命令面、通道隔离、doctor 只读
 & $py tests\test_ai_cli_protocol.py
 
 # Phase 1 验收（174 项）：scan、缓存/--fresh、失败分级 3/4/6、query 过滤排序分页、report json/md/html、
@@ -543,18 +589,19 @@ $py = 'C:\Program Files\Python311\python.exe'
 # Phase 2B 验收（87 项）：verify 一致/不一致/截断/清单错误，sentinel dry-run 零写入/--write/快照，export 四格式/原子写/空库/脱敏
 & $py tests\test_ai_cli_phase2b.py
 
-# Phase 3 验收（313 项）：AC-P3-1~20 命令面侧逐条、零写入断言、错误码矩阵、--redact-paths 成功/失败路径、
-# undo --dry-run 与 --entry、安全模式全链路、E_PARTIAL_FAILED(6)、并发（持锁 14 / 两进程竞争）
+# Phase 3 验收（373 项，含 v3.2.1 t_bl005_dedupe / t_bl005_tag_write）：AC-P3-1~20 命令面侧逐条、零写入断言、错误码矩阵、--redact-paths 成功/失败路径、
+# undo --dry-run 与 --entry、安全模式全链路、E_PARTIAL_FAILED(6)、并发（持锁 14 / 两进程竞争）；dedupe 空计划/已决跳过/范围只筛候选/安全模式 12；
+# tag-write --edits-json 省略保持/"" 清空/无变化 skipped/未知字段 2/.. 逃逸 13/清单不存在 13/安全模式 12
 & $py tests\test_ai_cli_phase3.py
 
-# 服务层与配套单测：write_ops 104 项（含 J 节 Step 5 扩展）/ settings_reader 46 / wlock 32 / plan_store 81 / gui_write_ops 42
+# 服务层与配套单测：write_ops 133 项（含 J 节 Step 5 + K 节 v3.2.1）/ settings_reader 46 / wlock 32 / plan_store 82 / gui_write_ops 78（v3.2.1 扩）
 & $py tests\test_write_ops_core.py
 & $py tests\test_settings_reader.py
 & $py tests\test_wlock.py
 & $py tests\test_plan_store.py
 & $py tests\test_gui_write_ops.py
 
-# 冻结包（41 项，含六写命令冻结冒烟与「CLI 包不带 ffmpeg / ffprobe」）：exe 不存在时 SKIP、退出码 0
+# 冻结包（49 项，含六写命令冻结冒烟、冻结 dedupe / tag-write 链路、receipts dedupe 批次 kind=dedupe 断言与「CLI 包不带 ffmpeg / ffprobe」）：exe 不存在时 SKIP、退出码 0
 & $py -m PyInstaller --noconfirm SonicCheckCLI.spec
 & $py tests\test_ai_cli_frozen.py
 
@@ -590,7 +637,10 @@ $py = 'C:\Program Files\Python311\python.exe'
 & $py -m cli undo D:\Music <batch_id> --confirm
 & $py -m cli plan organize D:\Music --template "{artist}/{album}/{track2}{title}"
 & $py -m cli cancel-plan D:\Music <plan_id>
-& $py -m cli plan dedupe D:\Music                # 期望 E_NOT_IMPLEMENTED（phase 3）、退出码 2
+& $py -m cli plan dedupe D:\Music --ttl-minutes 60            # 与 duplicates 同源；已决组跳过；无候选 → 空计划 exit 0 + warning
+& $py -m cli plan tag-write D:\Music --edits-json edits.json  # edits.json：{"Album A/01.flac": {"title": "新歌名"}}
+& $py -m cli show-plan D:\Music <plan_id>                     # tag-write 计划 params.edits 显示改动字段
+& $py -m cli apply D:\Music <plan_id> --confirm               # dedupe → _待清除/；tag-write → 先备份再原地改写
 ```
 
-已验证（2026-12-27，Step 5 实测）：协议套件 156/156；Phase 1 套件 174/174；Phase 2 套件 87/87；Phase 2B 套件 87/87；Phase 3 套件 313/313；冻结套件 41/41（`dist/SonicCheckCLI/` 合计 51.2MB / 113 文件，不带 ffmpeg）；`tests/test_write_ops_core.py` 104/104；`tests/test_settings_reader.py` 46/46；`tests/test_wlock.py` 32/32；`tests/test_plan_store.py` 81/81；`tests/test_gui_write_ops.py` 42/42；`tests/run_all.py` **61 套件全绿**（BL-027 本轮未复现）；`dev/audit_slots_dynamic.py` 60 入口无异常；`APP_VERSION=3.1.0`、`ENGINE_VERSION=1`、`SCHEMA_VERSION=6`、`core/analyzer.py` 零改动。
+已验证（2026-12-29，v3.2.1 Step 5 实测）：协议套件 157/157；Phase 1 套件 174/174；Phase 2 套件 87/87；Phase 2B 套件 87/87；Phase 3 套件 373/373；冻结套件 49/49（`dist/SonicCheckCLI/` 合计 **51.3MB / 113 文件**，不带 ffmpeg，`version` 报 `app_version 3.2.0`）；`tests/test_write_ops_core.py` 133/133；`tests/test_settings_reader.py` 46/46；`tests/test_wlock.py` 32/32；`tests/test_plan_store.py` 82/82；`tests/test_gui_write_ops.py` 78/78；`tests/run_all.py` **61 套件全绿** exit 0；`dev/audit_slots_dynamic.py` 60 入口无异常；`APP_VERSION=3.2.0`、`ENGINE_VERSION=1`、`SCHEMA_VERSION=6`、`core/analyzer.py` 零改动。

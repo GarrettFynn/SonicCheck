@@ -67,6 +67,8 @@ FLAC、APE、WAV、AIFF（以及同目录下的 .lrc 歌词文件）
     SonicCheckCLI.exe show-plan D:\Music <plan_id>
     SonicCheckCLI.exe apply D:\Music <plan_id> --confirm
     SonicCheckCLI.exe undo D:\Music <batch_id> --confirm
+    SonicCheckCLI.exe plan dedupe D:\Music                                    （v3.2.1，未发版）
+    SonicCheckCLI.exe plan tag-write D:\Music --edits-json edits.json         （v3.2.1，未发版）
 
   常用全局开关：
     --format json|text（scan 可 jsonl；report 可 md/html；export 可 csv/html/md/json）
@@ -76,12 +78,13 @@ FLAC、APE、WAV、AIFF（以及同目录下的 .lrc 歌词文件）
 
   18 个命令：
     capabilities、version、doctor、scan、query、report、duplicates、receipts、advise、
-    verify、sentinel、export、plan rename|organize、plans、show-plan、apply、undo、cancel-plan
-    （plan dedupe / plan tag-write 已规划未实现，返回 E_NOT_IMPLEMENTED）
+    verify、sentinel、export、plan rename|organize|dedupe|tag-write、plans、show-plan、apply、undo、cancel-plan
+  （plan dedupe / plan tag-write 为 v3.2.1 补丁批次新增：源码已落、未发版；v3.2.0 正式包内调用仍返回 E_NOT_IMPLEMENTED）
+  （plan dedupe 把重复组的非保留项移入 <曲库>/_待清除/，只移动不删除；plan tag-write 需 --edits-json <文件> 逐文件字段映射，原地改写前先备份、可 undo）
 
   退出码：
     0   成功
-    2   参数错误 / 已规划未实现
+    2   参数错误 / 已规划未实现（v3.2.1 起后者已无命令到达）
     3   目录里没有音频 / 没有可导出结果
     4   全部分析失败
     5   传输校验不一致（verify）
