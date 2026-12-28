@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from PyQt6.QtCore import QSettings  # noqa: E402
+from PyQt6.QtCore import QEvent, QSettings  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 import main_window as MW  # noqa: E402
@@ -188,9 +188,22 @@ def main() -> int:
     check("QSS 含扫描设置摘要样式",
           "#ScanSummary" in qss and "#ScanSettingsButton" in qss)
 
+    # BL-027：解释器退出阶段偶发 access violation（断言 22/22 全绿后崩溃；
+    # 2026-12-29 修前基线 3/20，退出码 -1073741819 = 0xC0000005）。
+    # 根因是收尾顺序：QSettings 存储先被 clear()，而窗口 / 面板仍持有
+    # QSettings（win._settings）与子控件，退出阶段与 QApplication 以不确定
+    # 顺序析构。这里显式按「控件 → 设置」顺序释放；不用 os._exit
+    # （会跳过 atexit 与临时目录清理）。
     win.close()
     app.processEvents()
-    QSettings().clear()
+    del lp, dlg, dlg2, orig_unlock     # 丢掉所有指向 Qt 对象的 Python 引用
+    win.deleteLater()
+    QApplication.sendPostedEvents(None, int(QEvent.Type.DeferredDelete))
+    app.processEvents()
+    del win                            # 顶层窗口无父对象：引用归零即析构
+    app.processEvents()
+    QSettings().clear()                # 此时已无存活控件持有 QSettings
+    app.processEvents()
     print(f"\n结果: {PASS}/{PASS + FAIL} 通过")
     return 0 if FAIL == 0 else 1
 
