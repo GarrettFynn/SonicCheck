@@ -481,6 +481,15 @@ def main() -> int:
               and (dlib / "_待清除" / ".restore_map.json").is_file(),
               f"exit={proc.returncode} stdout={text[:300]!r} names={biz_names(dlib)}")
 
+        proc = run(["receipts", str(dlib), "--batch-id", str(dbatch)], tmp, wenv)
+        ok_json, envelope, text = parse(proc)
+        rb = ((envelope or {}).get("data") or {}).get("batch") or {}
+        check("冻结 receipts dedupe：批次 kind=dedupe / 标签「去重清除」",
+              proc.returncode == 0 and ok_json
+              and rb.get("kind") == "dedupe"
+              and rb.get("kind_label") == "去重清除",
+              f"exit={proc.returncode} stdout={text[:300]!r}")
+
         proc = run(["undo", str(dlib), str(dbatch), "--confirm"], tmp, wenv)
         ok_json, envelope, text = parse(proc)
         udata = (envelope or {}).get("data") or {}

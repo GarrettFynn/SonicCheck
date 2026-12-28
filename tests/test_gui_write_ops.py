@@ -1,24 +1,30 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""GUI 写入口切服务层 + 曲库写锁回归（v3.2.0 Phase 3 Step 5 / BL-002~004）。
+"""GUI 写入口切服务层 + 曲库写锁回归（v3.2.0 Phase 3 Step 5 / v3.2.1 Step 5 / BL-002~005）。
 
 A. 改名入口（一键重命名 / 标签改名）改调 core.write_ops.apply_plan，记账口径、
    安全模式与表格同步不变；
 B. 归整入口改调 apply_plan（kind=organize，journal_action=organize）；
-C. 写回标签入口只加锁（编排仍是 core.tag_writer 原语）；
+C. 写回标签入口切服务层（plan_tag_write → apply_plan tag-write 专用分支）+ 加锁；
 D. 「撤销上一批」加锁（journal 反向操作，语义不变）；
 E. 回执条目 / 整批撤销改调 write_ops.preview_undo + undo_batch；
 F. 锁互斥：外部持锁时五类入口全部零写入 + 提示（绝不静默降级）；
-G. GUI 计划与 write_ops.plan_rename / plan_organize 同源一致；
-H. 无状态库降级路径（不记账直接执行，仍持锁）。
+G. GUI 计划与 write_ops.plan_rename / plan_organize / plan_dedupe / plan_tag_write
+   同源一致；
+H. 无状态库降级路径（改名 / 写标签 / 去重 / 隔离：不记账直接执行，仍持锁）；
+I. 去重清除入口切服务层（plan_dedupe → apply_plan）+ 加锁（v3.2.1 Step 5）；
+J. 隔离区处置入口切服务层（move_ops_to_items → apply_plan）+ 加锁（同批）；
+K. 真实写标签端到端（GUI → 服务层 → 文件 / 记账 / 撤销；缺 ffmpeg 跳过）。
 
 需要 PyQt6（offscreen）。运行: python tests/test_gui_write_ops.py
 """
 
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -45,14 +51,19 @@ QSettings().setValue("settings/check_updates", False)
 QSettings().setValue("guide_seen", True)
 
 import app_controllers as AC  # noqa: E402
+import core.tag_writer as TW  # noqa: E402
 import main_window as MW  # noqa: E402
 from core import quality_marks as qm  # noqa: E402
 from core import write_ops as wo  # noqa: E402
-from core.journal import (ACTION_COPY, ACTION_ORGANIZE,  # noqa: E402
+from core.deduper import (CLEAR_DIR_NAME, DupGroup, build_clear_plan,  # noqa: E402
+                          load_restore_map)
+from core.ffmpeg_locator import find_ffmpeg  # noqa: E402
+from core.journal import (ACTION_COPY, ACTION_MOVE, ACTION_ORGANIZE,  # noqa: E402
                           ACTION_RENAME, ACTION_TAG_RENAME, ACTION_TAG_WRITE)
 from core.organizer import build_organize_plan  # noqa: E402
 from core.renamer import build_rename_plan  # noqa: E402
-from core.tag_writer import TagWriteOp  # noqa: E402
+from core.tag_writer import (FIELD_LABELS, TagSkip, TagWriteOp,  # noqa: E402
+                             build_write_plan, read_tags)
 from core.wlock import library_write_lock, probe_write_lock  # noqa: E402
 from models.result_item import STATUS_DONE, ResultItem  # noqa: E402
 from widgets.organize_dialog import OrganizePreviewDialog  # noqa: E402
@@ -62,6 +73,13 @@ PASS = FAIL = 0
 SONGS = [("晴天", "周杰伦", "叶惠美"), ("海阔天空", "Beyond", "乐与怒")]
 TEMPLATE = "{artist}/{album}/{title}"
 MARKS = {"true": "_真无损", "fake": "_假无损", "position": "suffix"}
+FIELD_LABELS_TXT = "、".join(
+    FIELD_LABELS[k] for k in ("title", "artist", "album", "track", "year"))
+
+
+def key4(items) -> list:
+    """计划条目比对键（src/dst/kind/reason）。"""
+    return [(i["src"], i["dst"], i["kind"], i["reason"]) for i in items]
 
 
 def check(name: str, cond, extra: str = "") -> None:
@@ -216,24 +234,98 @@ class _FakeTagWritePreview:
 
 
 def _fake_build_write_plan(edits, root=""):
-    """不碰音频文件：按 edits 造 TagWriteOp（真实写盘由 execute 替身承担）。"""
-    ops = []
-    for edit in edits or []:
-        fp = str(edit.get("filepath") or "")
-        ops.append(TagWriteOp(
-            filepath=fp, rel_path=Path(fp).name, old={},
-            new={"title": str(edit.get("title") or "")},
-            changed=["title"],
-            backup_path=str(Path(root or ".") / ".soniccheck" / "tag_backups"
-                            / "batch_0" / Path(fp).name)))
-    return ops, []
+    """旧接口保留名：等价于 make_fake_tag_writer()[0]（不碰音频文件）。"""
+    return make_fake_tag_writer([])[0](edits, root)
 
 
-def _make_execute_write_plan(calls):
-    def _fake(plan, backup_root=""):
+TAG_UI_FIELDS = ("title", "artist", "album", "track", "year")
+
+
+def _normalize_edit(ed) -> tuple:
+    if isinstance(ed, dict):
+        fp = str(ed.get("filepath") or "")
+        fields = {k: str(ed.get(k) or "") for k in TAG_UI_FIELDS}
+    else:
+        fp = str(getattr(ed, "filepath", "") or "")
+        fields = {k: str(getattr(ed, k, "") or "") for k in TAG_UI_FIELDS}
+    return fp, fields
+
+
+def make_fake_tag_writer(calls, fail_names=()):
+    """core.tag_writer 替身：不碰音频文件，按 edits 造 TagWriteOp 并记录执行。
+
+    服务层 plan_tag_write / _apply_tag_write 在函数内 ``from core.tag_writer
+    import ...``，所以替换 ``core.tag_writer`` 模块属性即可同时命中它们；
+    GUI 预览直引的 ``app_controllers.build_write_plan`` 由 patch_tag_writer
+    一并替换。
+    """
+    fail = set(fail_names)
+
+    def fake_build(edits, root=""):
+        ops, skipped = [], []
+        for ed in edits or []:
+            fp, fields = _normalize_edit(ed)
+            if Path(fp).name in fail:
+                skipped.append(TagSkip(fp, "模拟跳过"))
+                continue
+            ops.append(TagWriteOp(
+                filepath=fp, rel_path=Path(fp).name, old={}, new=fields,
+                changed=["title"] if fields.get("title") else [],
+                cover_path="", backup_path=""))
+        return ops, skipped
+
+    def fake_execute(plan, backup_root=""):
         calls.append({"plan": list(plan), "backup_root": str(backup_root)})
-        return [(op, True, "") for op in plan]
-    return _fake
+        out = []
+        for op in plan:
+            if Path(op.filepath).name in fail:
+                out.append((op, False, "模拟写回失败"))
+                continue
+            op.backup_path = str(Path(backup_root) / op.rel_path)
+            op.post_sha256 = "0" * 64
+            out.append((op, True, ""))
+        return out
+
+    return fake_build, fake_execute
+
+
+@contextmanager
+def patch_tag_writer(build=None, execute=None):
+    """同时替换 core.tag_writer 模块属性与 app_controllers 直引名（退出还原）。"""
+    pairs = {}
+    if build is not None:
+        pairs["build_write_plan"] = build
+    if execute is not None:
+        pairs["execute_write_plan"] = execute
+    saved_tw, saved_ac = {}, {}
+    for k, v in pairs.items():
+        saved_tw[k] = getattr(TW, k)
+        setattr(TW, k, v)
+        if hasattr(AC, k):
+            saved_ac[k] = getattr(AC, k)
+            setattr(AC, k, v)
+    try:
+        yield
+    finally:
+        for k, v in saved_tw.items():
+            setattr(TW, k, v)
+        for k, v in saved_ac.items():
+            setattr(AC, k, v)
+
+
+class _FakeCompare:
+    """CompareDialog 替身：直接接受（记录被调用次数）。"""
+
+    DialogCode = QDialog.DialogCode
+    calls: list = []
+
+    def __init__(self, groups, mode, parent=None):
+        self.groups = list(groups)
+        self.mode = mode
+        _FakeCompare.calls.append((len(self.groups), mode))
+
+    def exec(self):
+        return QDialog.DialogCode.Accepted
 
 
 # ---------------------------------------------------------------- 场景工具
@@ -256,6 +348,35 @@ def new_lib(w, songs):
             is_fake=False, status=STATUS_DONE,
             detail={"meta": {"title": title, "artist": artist, "album": album,
                              "track": i + 1, "duration": 200.0,
+                             "format": "FLAC"},
+                    "cutoffs": {"-60dB": 20000.0}, "dr": 10.0,
+                    "correlation": 0.5})
+        w._results[str(p)] = item
+        w.result_table.add_row(item)
+        items.append(item)
+    return d, items
+
+
+def new_dup_lib(w):
+    """新临时曲库：1 组同名重复（dup0 高分保留 / dup1 低分带 lrc 待清除）。"""
+    d = Path(tempfile.mkdtemp(prefix="gui_write_ops_dup_"))
+    _TMP_DIRS.extend([d, d.parent / (d.name + "_安全输出")])
+    w.set_folder(str(d))
+    w._results.clear()
+    w.result_table.clear_rows()
+    w.left_panel.chk_safe.setChecked(False)
+    items = []
+    for fname, score, with_lrc in [("dup0.flac", 92.0, False),
+                                   ("dup1.flac", 78.0, True)]:
+        p = d / fname
+        p.write_bytes(b"x" * 64)
+        if with_lrc:
+            (d / (p.stem + ".lrc")).write_text("[00:01] lyric", encoding="utf-8")
+        item = ResultItem(
+            filename=p.name, stem=p.stem, filepath=str(p), score=score,
+            is_fake=False, status=STATUS_DONE,
+            detail={"meta": {"title": "晴天", "artist": "周杰伦",
+                             "album": "叶惠美", "track": 1, "duration": 200.0,
                              "format": "FLAC"},
                     "cutoffs": {"-60dB": 20000.0}, "dr": 10.0,
                     "correlation": 0.5})
@@ -416,29 +537,98 @@ def section_b(w) -> None:
 
 
 def section_c(w) -> None:
-    print("\n[C] 写回标签入口加锁（编排仍是 core.tag_writer 原语）")
+    print("\n[C] 写回标签入口切服务层 + 加锁（plan_tag_write → apply_plan）")
     _Box.reset()
     d, _items = new_lib(w, SONGS)
+    before = rel_files(d)
     calls = []
+    fb, fe = make_fake_tag_writer(calls)
     with patch_ac(TagWriteDialog=_FakeTagWriteDialog,
-                  TagWritePreviewDialog=_FakeTagWritePreview,
-                  build_write_plan=_fake_build_write_plan,
-                  execute_write_plan=_make_execute_write_plan(calls)):
+                  TagWritePreviewDialog=_FakeTagWritePreview), \
+            patch_tag_writer(build=fb, execute=fe), \
+            spy("plan_tag_write", "apply_plan") as sp:
         w.on_organize("tag_write")
     db = w._open_library()
     batch = db.list_batches(10)[0]
     rows = db.journal_of_batch(batch["id"])
-    check("C1 写回执行一次且计划条数正确",
-          len(calls) == 1 and len(calls[0]["plan"]) == len(SONGS),
+    pc = sp.calls["plan_tag_write"]
+    ac = sp.calls["apply_plan"]
+    kw = ac[0]["kw"] if ac else {}
+    check("C1 写回标签走服务层 plan_tag_write + apply_plan（kind=tag-write）",
+          len(pc) == 1 and (pc[0]["kw"].get("settings") or {}).get("source") == "gui"
+          and pc[0]["kw"].get("safe_mode_override") == "off"
+          and len(ac) == 1 and ac[0]["args"][1]["kind"] == "tag-write"
+          and kw.get("journal_action") == ACTION_TAG_WRITE
+          and kw.get("begin_note") == "" and kw.get("with_results") is True
+          and kw.get("safe_mode") is False, str(kw.get("journal_action")))
+    check("C2 执行一次且计划条数正确（重算后 2 条 / 备份批次目录随批次号）",
+          len(calls) == 1 and len(calls[0]["plan"]) == len(SONGS)
+          and Path(calls[0]["backup_root"]).name == f"batch_{batch['id']}",
           str(len(calls)))
-    check("C2 记账口径不变（batch=tag_write）",
+    check("C3 记账口径不变（batch=tag_write / 条目带 post_sha256 + 备份 dst）",
           batch["kind"] == ACTION_TAG_WRITE
           and batch["summary"] == f"写回标签：成功 {len(SONGS)} 个，失败 0 个"
           and len(rows) == len(SONGS)
-          and all(r["action"] == ACTION_TAG_WRITE and r["ok"] for r in rows),
-          f"{batch['kind']} / {batch['summary']}")
-    check("C3 日志含「标签已写回」", "标签已写回" in logs(w))
-    check("C4 写锁已释放", probe_write_lock(str(d))["locked"] is False)
+          and all(r["action"] == ACTION_TAG_WRITE and r["ok"]
+                  and "post_sha256=" in (r["reason"] or "") and r["dst"]
+                  for r in rows),
+          f"{batch['kind']} / {batch['summary']} / {len(rows)}")
+    check("C4 日志含「标签已写回」+ 逐条备份路径",
+          "标签已写回" in logs(w)
+          and f"备份: {Path(calls[0]['backup_root']) / 'raw0.flac'}" in logs(w),
+          logs(w)[-180:])
+    check("C5 内存结果 meta 同步新标题",
+          all(str(it.detail.get("meta", {}).get("title")) == "新标题"
+              for it in w._results.values()),
+          str([it.detail.get("meta", {}).get("title")
+               for it in w._results.values()]))
+    check("C6 原始业务文件未被真实改写（替身执行）+ 写锁已释放",
+          rel_files(d) == before and probe_write_lock(str(d))["locked"] is False)
+
+    # 安全模式：入口直接取消（服务层零调用、零写入）
+    _Box.reset()
+    d2, _items2 = new_lib(w, SONGS)
+    before2 = rel_files(d2)
+    w.left_panel.chk_safe.setChecked(True)
+    calls2 = []
+    fb2, fe2 = make_fake_tag_writer(calls2)
+    with patch_ac(TagWriteDialog=_FakeTagWriteDialog,
+                  TagWritePreviewDialog=_FakeTagWritePreview), \
+            patch_tag_writer(build=fb2, execute=fe2), \
+            spy("plan_tag_write", "apply_plan") as sp2:
+        w.on_organize("tag_write")
+    check("C7 安全模式：入口取消、服务层零调用、零写入",
+          sp2.calls["plan_tag_write"] == [] and sp2.calls["apply_plan"] == []
+          and calls2 == [] and rel_files(d2) == before2
+          and "安全模式已开启：写回标签会修改原文件，已取消" in logs(w),
+          logs(w)[-120:])
+    w.left_panel.chk_safe.setChecked(False)
+
+    # 服务层拒绝（WriteOpError）：提示 + 零写入 + 不记账
+    _Box.reset()
+    d3, _items3 = new_lib(w, SONGS)
+    before3 = rel_files(d3)
+    orig_ptw = wo.plan_tag_write
+
+    def _boom(*a, **k):
+        raise wo.WriteOpError("E_INTERNAL", "模拟服务层拒绝")
+
+    wo.plan_tag_write = _boom
+    try:
+        with patch_ac(TagWriteDialog=_FakeTagWriteDialog,
+                      TagWritePreviewDialog=_FakeTagWritePreview,
+                      QMessageBox=_Box), \
+                patch_tag_writer(build=fb2, execute=fe2), \
+                spy("apply_plan") as sp3:
+            w.on_organize("tag_write")
+    finally:
+        wo.plan_tag_write = orig_ptw
+    db3 = w._open_library()
+    check("C8 服务层拒绝（WriteOpError）→ 提示 + 零写入 + 不记账",
+          sp3.calls["apply_plan"] == [] and rel_files(d3) == before3
+          and db3.list_batches(10) == [] and _Box.warnings
+          and "写回标签未执行" in logs(w),
+          str(_Box.warnings[-1][:2]) if _Box.warnings else "无提示")
 
 
 def section_d(w) -> None:
@@ -547,16 +737,19 @@ def section_f(w) -> None:
     _Box.reset()
     d3, _items3 = new_lib(w, SONGS)
     before3 = rel_files(d3)
-    calls = []
+    calls3 = []
+    fb3, fe3 = make_fake_tag_writer(calls3)
     with library_write_lock(str(d3), command="test-holder"), \
             patch_ac(QMessageBox=_Box, TagWriteDialog=_FakeTagWriteDialog,
-                     TagWritePreviewDialog=_FakeTagWritePreview,
-                     build_write_plan=_fake_build_write_plan,
-                     execute_write_plan=_make_execute_write_plan(calls)):
+                     TagWritePreviewDialog=_FakeTagWritePreview), \
+            patch_tag_writer(build=fb3, execute=fe3), \
+            spy("plan_tag_write", "apply_plan") as sp3:
         w.on_organize("tag_write")
-    check("F3 写标签锁占用零写入 + 提示",
-          calls == [] and rel_files(d3) == before3 and _Box.warnings,
-          str(len(calls)))
+    check("F3 写标签锁占用零写入 + 提示（服务层零调用）",
+          calls3 == [] and sp3.calls["plan_tag_write"] == []
+          and sp3.calls["apply_plan"] == [] and rel_files(d3) == before3
+          and w._open_library().list_batches(10) == [] and _Box.warnings,
+          str(len(calls3)))
 
     _Box.reset()
     d4, db4, batch4, _original4 = make_rename_batch(w)
@@ -614,6 +807,59 @@ def section_g() -> None:
           == [key(i) for i in draft2["items"]]
           and len(draft2["items"]) == len(ops2), str(len(ops2)))
 
+    # G3：去重草稿与 build_clear_plan 同源（MoveOp.group_label → item.reason）
+    g_root = Path(tempfile.mkdtemp(prefix="gui_write_ops_g_dup_"))
+    _TMP_DIRS.append(g_root)
+    da = g_root / "dup0.flac"
+    db1 = g_root / "dup1.flac"
+    da.write_bytes(b"x" * 64)
+    db1.write_bytes(b"x" * 64)
+    it_a = ResultItem(filename=da.name, stem=da.stem, filepath=str(da),
+                      score=90.0, is_fake=False, status=STATUS_DONE,
+                      detail={"meta": {"title": "晴天", "artist": "周杰伦"}})
+    it_b = ResultItem(filename=db1.name, stem=db1.stem, filepath=str(db1),
+                      score=70.0, is_fake=False, status=STATUS_DONE,
+                      detail={"meta": {"title": "晴天", "artist": "周杰伦"}})
+    grp = DupGroup(label="晴天", items=[it_a, it_b])
+    ref_ops, _ref_sk = build_clear_plan([grp], str(g_root))
+    draft3 = wo.plan_dedupe(str(g_root), [grp], settings=_settings())
+    check("G3 去重草稿 items 与 build_clear_plan 逐条一致",
+          key4(draft3["items"]) == key4(wo.move_ops_to_items(ref_ops))
+          and len(draft3["items"]) == len(ref_ops) == 1
+          and draft3["params"] == {"keep_strategy": "score"},
+          str(draft3["items"])[:160])
+
+    # G4：写标签草稿（真实 FLAC）与 build_write_plan 同源
+    ff = find_ffmpeg()
+    if not ff:
+        print("  - 未找到 ffmpeg，跳过 G4")
+        return
+    tw_root = Path(tempfile.mkdtemp(prefix="gui_write_ops_g_tw_"))
+    _TMP_DIRS.append(tw_root)
+    song = tw_root / "song.flac"
+    r = subprocess.run(
+        [ff, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+         "-i", "anoisesrc=color=pink:duration=0.8:sample_rate=44100:amplitude=0.2",
+         "-c:a", "flac", str(song)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode != 0 or not song.is_file():
+        print(f"  - 生成样本失败，跳过 G4：{r.stderr[:120]}")
+        return
+    edits4 = [{"filepath": str(song), "title": "晴天", "artist": "周杰伦",
+               "album": "叶惠美", "track": "3", "year": "2003", "cover": ""}]
+    ops4, _sk4 = build_write_plan(edits4, str(tw_root))
+    draft4 = wo.plan_tag_write(str(tw_root), edits4, settings=_settings())
+    p_edits = (draft4.get("params") or {}).get("edits") or {}
+    check("G4 写标签草稿 items/params 与 build_write_plan 同源",
+          len(ops4) == 1 and len(draft4["items"]) == 1
+          and draft4["items"][0]["src"] == ops4[0].filepath == str(song)
+          and draft4["items"][0]["dst"] == str(song)
+          and draft4["items"][0]["reason"] == f"写回标签 [{FIELD_LABELS_TXT}]"
+          and p_edits.get(str(song), {}).get("title") == "晴天"
+          and p_edits.get(str(song), {}).get("artist") == "周杰伦"
+          and len((draft4.get("fingerprints") or {}).get(str(song), "")) == 64,
+          str(draft4["items"])[:160])
+
 
 def section_h(w) -> None:
     print("\n[H] 无状态库降级路径（不记账直接执行，仍持锁）")
@@ -633,6 +879,338 @@ def section_h(w) -> None:
           and probe_write_lock(str(d))["locked"] is False)
     db = w._open_library()
     check("H4 状态库无批次记录", db.list_batches(10) == [])
+
+    # H5–H6 写回标签无状态库：旧降级路径（batch_0 备份 / 不调服务层 / 仍持锁）
+    _Box.reset()
+    d5, _items5 = new_lib(w, SONGS)
+    calls5 = []
+    fb5, fe5 = make_fake_tag_writer(calls5)
+    w._open_library = lambda: None
+    try:
+        with patch_ac(TagWriteDialog=_FakeTagWriteDialog,
+                      TagWritePreviewDialog=_FakeTagWritePreview), \
+                patch_tag_writer(build=fb5, execute=fe5), \
+                spy("apply_plan") as sp5:
+            w.on_organize("tag_write")
+    finally:
+        del w._open_library
+    check("H5 无状态库写回标签仍完成（不调服务层 / 备份 batch_0）",
+          len(calls5) == 1 and len(calls5[0]["plan"]) == len(SONGS)
+          and Path(calls5[0]["backup_root"]).name == "batch_0"
+          and sp5.calls["apply_plan"] == []
+          and "写回标签完成: 成功 2 个，失败 0 个" in logs(w),
+          str(len(calls5)))
+    check("H6 无状态库写回锁文件已建且已释放 + 状态库无批次",
+          (d5 / ".soniccheck" / "write.lock").is_file()
+          and probe_write_lock(str(d5))["locked"] is False
+          and w._open_library().list_batches(10) == [])
+
+    # H7–H8 去重清除无状态库：旧降级路径（移动 + 还原清单 / 不调 apply_plan）
+    _Box.reset()
+    d7, _items7 = new_dup_lib(w)
+    w._open_library = lambda: None
+    try:
+        with patch_ac(CompareDialog=_FakeCompare, QMessageBox=_Box), \
+                spy("plan_dedupe", "apply_plan") as sp7:
+            w.ops._run_dedupe(None)
+    finally:
+        del w._open_library
+    clear7 = d7 / CLEAR_DIR_NAME
+    check("H7 无状态库去重仍移动 + 写还原清单（不调 apply_plan）",
+          len(sp7.calls["plan_dedupe"]) == 1
+          and sp7.calls["apply_plan"] == []
+          and (clear7 / "dup1.flac").is_file()
+          and (clear7 / "dup1.lrc").is_file()
+          and load_restore_map(str(clear7)) == {
+              str(clear7 / "dup1.flac"): str(d7 / "dup1.flac"),
+              str(clear7 / "dup1.lrc"): str(d7 / "dup1.lrc")},
+          str(rel_files(d7)))
+    check("H8 无状态库去重锁文件已建且已释放 + 状态库无批次",
+          (d7 / ".soniccheck" / "write.lock").is_file()
+          and probe_write_lock(str(d7))["locked"] is False
+          and w._open_library().list_batches(10) == [])
+
+    # H9–H10 隔离区处置无状态库：旧降级路径（移动 + 还原清单 / 返回成功数）
+    _Box.reset()
+    d9, items9 = new_lib(w, SONGS)
+    w._open_library = lambda: None
+    try:
+        with patch_ac(QMessageBox=_Box), spy("apply_plan") as sp9:
+            ret9 = w.ops._run_quarantine([items9[1].filepath])
+    finally:
+        del w._open_library
+    clear9 = d9 / CLEAR_DIR_NAME
+    check("H9 无状态库隔离仍移动 + 写还原清单（返回 2 / 不调 apply_plan）",
+          ret9 == 2 and sp9.calls["apply_plan"] == []
+          and (clear9 / "raw1.flac").is_file()
+          and (clear9 / "raw1.lrc").is_file()
+          and load_restore_map(str(clear9)) == {
+              str(clear9 / "raw1.flac"): str(d9 / "raw1.flac"),
+              str(clear9 / "raw1.lrc"): str(d9 / "raw1.lrc")},
+          str(rel_files(d9)))
+    check("H10 无状态库隔离锁文件已建且已释放 + 状态库无批次",
+          (d9 / ".soniccheck" / "write.lock").is_file()
+          and probe_write_lock(str(d9))["locked"] is False
+          and w._open_library().list_batches(10) == [])
+
+
+def section_i(w) -> None:
+    print("\n[I] 去重清除入口切服务层 + 加锁（plan_dedupe → apply_plan）")
+    _Box.reset()
+    _FakeCompare.calls = []
+    d, _items = new_dup_lib(w)
+    with patch_ac(CompareDialog=_FakeCompare, QMessageBox=_Box), \
+            spy("plan_dedupe", "apply_plan") as sp:
+        w.ops._run_dedupe(None)
+    db = w._open_library()
+    batch = db.list_batches(10)[0]
+    rows = db.journal_of_batch(batch["id"])
+    pc = sp.calls["plan_dedupe"]
+    ac = sp.calls["apply_plan"]
+    kw = ac[0]["kw"] if ac else {}
+    check("I1 去重走 plan_dedupe → apply_plan（kind=dedupe / move / batch=dedupe）",
+          _FakeCompare.calls == [(1, "dedupe")]
+          and len(pc) == 1
+          and (pc[0]["kw"].get("settings") or {}).get("source") == "gui"
+          and pc[0]["kw"].get("safe_mode_override") == "off"
+          and len(ac) == 1 and ac[0]["args"][1].get("kind") == "dedupe"
+          and len(ac[0]["args"][1].get("items") or []) == 2
+          and kw.get("journal_action") == ACTION_MOVE
+          and kw.get("batch_kind") == "dedupe"
+          and kw.get("begin_note") == "" and kw.get("with_results") is True
+          and kw.get("safe_mode") is False, str(kw))
+    clear = d / CLEAR_DIR_NAME
+    check("I2 低分项与其 lrc 移入 _待清除/，保留项不动",
+          (clear / "dup1.flac").is_file() and (clear / "dup1.lrc").is_file()
+          and (d / "dup0.flac").is_file()
+          and not (d / "dup1.flac").exists()
+          and not (d / "dup1.lrc").exists(), str(rel_files(d)))
+    check("I3 记账口径不变（batch=dedupe / summary / 2 条 move 可撤销）",
+          batch["kind"] == "dedupe"
+          and batch["summary"] == f"移入 {CLEAR_DIR_NAME}/ 2 个，失败 0 个"
+          and len(rows) == 2
+          and all(r["action"] == ACTION_MOVE and r["ok"] and r["reversible"]
+                  for r in rows)
+          and any("晴天（保留: dup0.flac）" in str(r["reason"] or "")
+                  for r in rows if str(r["src"]).endswith("dup1.flac")),
+          f"{batch['kind']} / {batch['summary']} / {len(rows)}")
+    rmap = load_restore_map(str(clear))
+    check("I4 还原清单写入 new→old（音频 + lrc）",
+          rmap == {str(clear / "dup1.flac"): str(d / "dup1.flac"),
+                   str(clear / "dup1.lrc"): str(d / "dup1.lrc")}, str(rmap))
+    check("I5 被清除音频移出结果表与内存结果",
+          w.result_table.proxy.rowCount() == 1
+          and list(w._results) == [str(d / "dup0.flac")],
+          str(list(w._results)))
+    check("I6 日志口径不变（逐条「已移入」带组名 + 完成行）",
+          f"已移入 {CLEAR_DIR_NAME}/: dup1.flac（晴天（保留: dup0.flac））"
+          in logs(w)
+          and f"已移入 {CLEAR_DIR_NAME}/: dup1.lrc（晴天（保留: dup0.flac））"
+          in logs(w)
+          and f"去重完成: 移入 {CLEAR_DIR_NAME}/ 共 2 个，失败 0 个" in logs(w),
+          logs(w)[-220:])
+    check("I7 写锁已释放", probe_write_lock(str(d))["locked"] is False)
+
+    # 安全模式：只移出列表、不碰文件、不走服务层
+    _Box.reset()
+    _FakeCompare.calls = []
+    d2, _items2 = new_dup_lib(w)
+    before2 = rel_files(d2)
+    w.left_panel.chk_safe.setChecked(True)
+    with patch_ac(CompareDialog=_FakeCompare, QMessageBox=_Box), \
+            spy("plan_dedupe", "apply_plan") as sp2:
+        w.ops._run_dedupe(None)
+    check("I8 安全模式：服务层零调用、文件未动、被清除项移出结果表",
+          len(_FakeCompare.calls) == 1
+          and sp2.calls["plan_dedupe"] == [] and sp2.calls["apply_plan"] == []
+          and rel_files(d2) == before2
+          and not (d2 / CLEAR_DIR_NAME).exists()
+          and w.result_table.proxy.rowCount() == 1
+          and "安全模式：1 个被清除项已从结果列表移除" in logs(w),
+          logs(w)[-160:])
+    w.left_panel.chk_safe.setChecked(False)
+
+    # 锁占用：零写入 + 提示 + 不记账
+    _Box.reset()
+    _FakeCompare.calls = []
+    d3, _items3 = new_dup_lib(w)
+    before3 = rel_files(d3)
+    with library_write_lock(str(d3), command="test-holder"), \
+            patch_ac(CompareDialog=_FakeCompare, QMessageBox=_Box), \
+            spy("plan_dedupe", "apply_plan") as sp3:
+        w.ops._run_dedupe(None)
+    db3 = w._open_library()
+    check("I9 去重锁占用：零写入 + 提示 + 服务层零调用 + 不记账",
+          len(_FakeCompare.calls) == 1
+          and rel_files(d3) == before3
+          and not (d3 / CLEAR_DIR_NAME).exists()
+          and sp3.calls["plan_dedupe"] == [] and sp3.calls["apply_plan"] == []
+          and db3.list_batches(10) == [] and _Box.warnings
+          and "test-holder" in str(_Box.warnings[-1][2]),
+          str(_Box.warnings[-1][2:3]) if _Box.warnings else "无提示")
+
+
+def section_j(w) -> None:
+    print("\n[J] 隔离区处置入口切服务层 + 加锁（move_ops_to_items → apply_plan）")
+    _Box.reset()
+    d, items = new_lib(w, SONGS)
+    target = items[1]  # raw1.flac（带 raw1.lrc）
+    db = w._open_library()
+    db.upsert_mark("raw1.flac", "duplicate", "low", "test-mark", "grp-test")
+    with patch_ac(QMessageBox=_Box), spy("plan_dedupe", "apply_plan") as sp:
+        ret = w.ops._run_quarantine([target.filepath])
+    batch = db.list_batches(10)[0]
+    rows = db.journal_of_batch(batch["id"])
+    ac = sp.calls["apply_plan"]
+    kw = ac[0]["kw"] if ac else {}
+    check("J1 隔离走 apply_plan（dedupe 执行草稿 / move / batch=quarantine）",
+          sp.calls["plan_dedupe"] == []
+          and len(ac) == 1 and ac[0]["args"][1].get("kind") == "dedupe"
+          and len(ac[0]["args"][1].get("items") or []) == 2
+          and kw.get("journal_action") == ACTION_MOVE
+          and kw.get("batch_kind") == "quarantine"
+          and kw.get("begin_note") == "" and kw.get("with_results") is True
+          and kw.get("safe_mode") is False, str(kw))
+    clear = d / CLEAR_DIR_NAME
+    check("J2 音频 + 同 stem lrc 移入 _待清除/，其余不动",
+          (clear / "raw1.flac").is_file() and (clear / "raw1.lrc").is_file()
+          and not (d / "raw1.flac").exists() and (d / "raw0.flac").is_file(),
+          str(rel_files(d)))
+    check("J3 记账口径不变（batch=quarantine / summary / 2 条 move）",
+          batch["kind"] == "quarantine"
+          and batch["summary"] == "移入隔离区 2 个，失败 0 个"
+          and len(rows) == 2
+          and all(r["action"] == ACTION_MOVE and r["ok"] and r["reversible"]
+                  for r in rows),
+          f"{batch['kind']} / {batch['summary']} / {len(rows)}")
+    rmap = load_restore_map(str(clear))
+    check("J4 还原清单写入 new→old（音频 + lrc）",
+          rmap == {str(clear / "raw1.flac"): str(d / "raw1.flac"),
+                   str(clear / "raw1.lrc"): str(d / "raw1.lrc")}, str(rmap))
+    check("J5 标记清除 + 结果表/内存同步 + 返回值=2",
+          ret == 2 and w.result_table.proxy.rowCount() == 1
+          and list(w._results) == [str(d / "raw0.flac")]
+          and not any(r["rel_path"] == "raw1.flac" for r in db.list_marks()),
+          str(db.list_marks()))
+    check("J6 日志口径不变（逐条 + 完成行）",
+          f"已移入 {CLEAR_DIR_NAME}/: raw1.flac" in logs(w)
+          and f"已移入 {CLEAR_DIR_NAME}/: raw1.lrc" in logs(w)
+          and "隔离区处置完成：移入 2 个，失败 0 个" in logs(w),
+          logs(w)[-220:])
+    check("J7 写锁已释放", probe_write_lock(str(d))["locked"] is False)
+
+    # 安全模式：不碰文件、不走服务层、标记保留、返回 0
+    _Box.reset()
+    d2, items2 = new_lib(w, SONGS)
+    before2 = rel_files(d2)
+    w.left_panel.chk_safe.setChecked(True)
+    with patch_ac(QMessageBox=_Box), spy("plan_dedupe", "apply_plan") as sp2:
+        ret2 = w.ops._run_quarantine([items2[1].filepath])
+    check("J8 安全模式：服务层零调用、文件未动、返回 0",
+          ret2 == 0 and sp2.calls["plan_dedupe"] == []
+          and sp2.calls["apply_plan"] == [] and rel_files(d2) == before2
+          and "安全模式：1 个文件未移动，仅从结果列表移除" in logs(w),
+          logs(w)[-160:])
+    w.left_panel.chk_safe.setChecked(False)
+
+    # 锁占用：返回 0 + 零写入 + 提示 + 不记账
+    _Box.reset()
+    d3, items3 = new_lib(w, SONGS)
+    before3 = rel_files(d3)
+    with library_write_lock(str(d3), command="test-holder"), \
+            patch_ac(QMessageBox=_Box), spy("apply_plan") as sp3:
+        ret3 = w.ops._run_quarantine([items3[1].filepath])
+    db3 = w._open_library()
+    check("J9 隔离锁占用：返回 0 + 零写入 + 提示 + 不记账",
+          ret3 == 0 and rel_files(d3) == before3
+          and not (d3 / CLEAR_DIR_NAME).exists()
+          and sp3.calls["apply_plan"] == [] and db3.list_batches(10) == []
+          and _Box.warnings and "test-holder" in str(_Box.warnings[-1][2]),
+          str(_Box.warnings[-1][2:3]) if _Box.warnings else "无提示")
+
+
+def section_k(w) -> None:
+    print("\n[K] 真实写标签端到端（GUI → 服务层 → 文件 / 记账 / 撤销）")
+    ff = find_ffmpeg()
+    if not ff:
+        print("  - 未找到 ffmpeg，跳过真实写标签端到端")
+        return
+    d = Path(tempfile.mkdtemp(prefix="gui_write_ops_tw_real_"))
+    _TMP_DIRS.extend([d, d.parent / (d.name + "_安全输出")])
+    song = d / "song.flac"
+    r = subprocess.run(
+        [ff, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+         "-i", "anoisesrc=color=pink:duration=0.8:sample_rate=44100:amplitude=0.2",
+         "-c:a", "flac", str(song)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode != 0 or not song.is_file():
+        print(f"  - 生成样本失败，跳过：{r.stderr[:120]}")
+        return
+    w.set_folder(str(d))
+    w._results.clear()
+    w.result_table.clear_rows()
+    w.left_panel.chk_safe.setChecked(False)
+    item = ResultItem(filename=song.name, stem=song.stem, filepath=str(song),
+                      score=90.0, is_fake=False, status=STATUS_DONE,
+                      detail={"meta": {"title": "", "artist": "", "album": "",
+                                       "track": 0, "duration": 0.8,
+                                       "format": "FLAC"},
+                              "cutoffs": {"-60dB": 20000.0}, "dr": 10.0,
+                              "correlation": 0.5})
+    w._results[str(song)] = item
+    w.result_table.add_row(item)
+
+    class _RealEditDialog:
+        DialogCode = QDialog.DialogCode
+
+        def __init__(self, items, parent=None):
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def edits(self):
+            return [{"filepath": str(song), "title": "新晴天",
+                     "artist": "周杰伦", "album": "叶惠美", "track": "3",
+                     "year": "2003", "cover": ""}]
+
+    _Box.reset()
+    with patch_ac(TagWriteDialog=_RealEditDialog,
+                  TagWritePreviewDialog=_FakeTagWritePreview,
+                  QMessageBox=_Box), spy("apply_plan") as sp:
+        w.on_organize("tag_write")
+    db = w._open_library()
+    batch = db.list_batches(10)[0]
+    rows = db.journal_of_batch(batch["id"])
+    tags = read_tags(str(song))
+    check("K1 真实写回走 apply_plan（kind=tag-write）",
+          len(sp.calls["apply_plan"]) == 1
+          and sp.calls["apply_plan"][0]["args"][1]["kind"] == "tag-write")
+    check("K2 标签已写入 FLAC 文件",
+          tags.get("title") == "新晴天" and tags.get("artist") == "周杰伦"
+          and tags.get("album") == "叶惠美" and tags.get("track") == "3"
+          and tags.get("year") == "2003", str(tags))
+    check("K3 备份文件在 tag_backups/batch_<id> 下 + post_sha256 入账",
+          len(rows) == 1 and rows[0]["action"] == ACTION_TAG_WRITE
+          and rows[0]["ok"] and Path(rows[0]["dst"]).is_file()
+          and f"batch_{batch['id']}" in str(rows[0]["dst"])
+          and "post_sha256=" in (rows[0]["reason"] or ""),
+          str(rows[0]["dst"]))
+    check("K4 内存结果 meta 同步 + 日志逐条带备份路径",
+          w._results[str(song)].detail["meta"]["title"] == "新晴天"
+          and f"标签已写回: song.flac（{FIELD_LABELS_TXT}；备份: " in logs(w)
+          and "写回标签完成: 成功 1 个，失败 0 个" in logs(w),
+          logs(w)[-180:])
+    check("K5 写锁已释放", probe_write_lock(str(d))["locked"] is False)
+
+    # 撤销上一批：从备份恢复原标签（空）
+    _Box.reset()
+    with patch_ac(QMessageBox=_Box):
+        _Box.confirm_instance = True
+        w.on_undo_batch()
+    tags2 = read_tags(str(song))
+    check("K6 「撤销上一批」从备份恢复原标签（title/artist 清空）",
+          not tags2.get("title") and not tags2.get("artist"), str(tags2))
 
 
 def finish(w) -> None:
@@ -659,6 +1237,9 @@ def main() -> int:
         section_f(w)
         section_g()
         section_h(w)
+        section_i(w)
+        section_j(w)
+        section_k(w)
     finally:
         finish(w)
     print(f"\n结果: {PASS}/{PASS + FAIL} 通过")

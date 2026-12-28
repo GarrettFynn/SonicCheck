@@ -206,6 +206,16 @@ def ops_to_items(ops) -> list:
     return [_op_to_item(op) for op in ops or []]
 
 
+def move_ops_to_items(ops) -> list:
+    """``deduper.MoveOp`` 列表 → 计划 items（v3.2.1 Step 5 GUI 隔离区处置用）。
+
+    与 ``plan_dedupe`` 内部走同一个 ``_move_op_to_item``（``reason`` 取
+    ``group_label``），让 GUI 的「隔离区处置」在不经 ``plan_dedupe`` 的情况下
+    也能组出与去重完全同构的 dedupe 执行草稿。
+    """
+    return [_move_op_to_item(op) for op in ops or []]
+
+
 def _move_op_to_item(op) -> dict:
     """``deduper.MoveOp`` → 计划 item。
 
@@ -351,7 +361,7 @@ def plan_dedupe(root, groups, *, settings=None,
     except Exception as exc:  # noqa: BLE001 —— 原语异常统一收口
         raise WriteOpError("E_INTERNAL", f"去重计划构建失败：{exc}",
                            {"groups": len(groups)}) from exc
-    items = [_move_op_to_item(op) for op in ops]
+    items = move_ops_to_items(ops)
     return _draft(KIND_DEDUPE, {"keep_strategy": "score"}, ops, skipped,
                   scanned=scanned, settings=settings, safe_mode=safe_mode,
                   safe_source=safe_source, items=items)
@@ -585,7 +595,7 @@ def _journal_action(plan) -> str:
 
 def apply_plan(db, plan, *, safe_mode=False, safe_root="",
                journal_action="", begin_note=None, end_summary=None,
-               with_results=False) -> dict:
+               with_results=False, batch_kind="") -> dict:
     """执行计划并记账（**调用方保证已持锁、已过指纹校验**）。
 
     单条失败不中断；返回 ``ApplyResult``（含 ``batch_id`` / ``failed_items``）。
@@ -601,7 +611,10 @@ def apply_plan(db, plan, *, safe_mode=False, safe_root="",
       可传字符串或 ``callable(ok, fail) -> str``；
     - ``with_results=True``：额外返回逐条结果 ``results[]``
       （``{src, dst, kind, ok, error}``，顺序与 items 一致，``dst`` 为实际落点），
-      GUI 用它打逐条日志与同步表格。
+      GUI 用它打逐条日志与同步表格；tag-write 另带 ``backup``（备份文件实路径）；
+    - ``batch_kind``：批次表 ``batches.kind``（与 journal 条目 ``action`` 解耦）。
+      留空时：dedupe（非安全模式）记 ``"dedupe"``、其余同 ``journal_action``。
+      GUI「隔离区处置」与去重共用 move 动作，但批次类别要记 ``"quarantine"``。
     """
     plan = plan or {}
     kind = str(plan.get("kind") or "")
@@ -621,7 +634,8 @@ def apply_plan(db, plan, *, safe_mode=False, safe_root="",
         # post_sha256，撤销侧 parse_post_hash 无从校验），走专用分支。
         return _apply_tag_write(db, plan, journal_action=journal_action,
                                 begin_note=begin_note, end_summary=end_summary,
-                                with_results=with_results)
+                                with_results=with_results,
+                                batch_kind=batch_kind)
 
     journal_action = str(journal_action or "") or _journal_action(plan)
     ops = [RenameOp(str(it.get("src") or ""), str(it.get("dst") or ""),
@@ -633,10 +647,14 @@ def apply_plan(db, plan, *, safe_mode=False, safe_root="",
             op.new_path = safe_map(op.new_path, plan_root, eff_root)
         journal_action = ACTION_COPY
 
+    batch_kind = str(batch_kind or "")
+    if not batch_kind:
+        batch_kind = ("dedupe" if (not safe_mode and kind == KIND_DEDUPE)
+                      else journal_action)
     notes = []
     begin_note = f"CLI {kind}" if begin_note is None else str(begin_note)
     try:
-        batch_id = db.begin_batch(journal_action, begin_note)
+        batch_id = db.begin_batch(batch_kind, begin_note)
     except sqlite3.Error as exc:
         raise WriteOpError("E_INTERNAL", f"状态库开启批次失败：{exc}",
                            {"plan_id": plan.get("plan_id")}) from exc
@@ -725,7 +743,8 @@ def apply_plan(db, plan, *, safe_mode=False, safe_root="",
 
 
 def _apply_tag_write(db, plan, *, journal_action="", begin_note=None,
-                     end_summary=None, with_results=False) -> dict:
+                     end_summary=None, with_results=False,
+                     batch_kind="") -> dict:
     """``tag-write`` 专用执行：重算计划 → 备份 → 写 → 读回校验 → 原子替换 → 记账。
 
     - 记账**必须**走 ``core.tag_writer.record_tag_writes``（``src`` = 原文件 /
@@ -757,11 +776,12 @@ def _apply_tag_write(db, plan, *, journal_action="", begin_note=None,
             "cover": str(fields.get("cover") or "")})
 
     action = str(journal_action or "") or ACTION_TAG_WRITE
+    batch_kind = str(batch_kind or "") or action
     notes = []
     begin_note = (f"CLI {KIND_TAG_WRITE}" if begin_note is None
                   else str(begin_note))
     try:
-        batch_id = db.begin_batch(action, begin_note)
+        batch_id = db.begin_batch(batch_kind, begin_note)
     except sqlite3.Error as exc:
         raise WriteOpError("E_INTERNAL", f"状态库开启批次失败：{exc}",
                            {"plan_id": plan.get("plan_id")}) from exc
@@ -827,9 +847,12 @@ def _apply_tag_write(db, plan, *, journal_action="", begin_note=None,
         "backup_root": backup_root,
     }
     if with_results:
+        # tag-write 行额外带 backup（备份文件实路径）：GUI 逐条日志要展示
+        # 「备份: …」，与旧 GUI 直调 execute_write_plan 的 op.backup_path 同口径
         result["results"] = [
             {"src": str(op.filepath), "dst": str(op.filepath),
-             "kind": KIND_TAG_WRITE, "ok": bool(flag), "error": str(err or "")}
+             "kind": KIND_TAG_WRITE, "ok": bool(flag), "error": str(err or ""),
+             "backup": str(op.backup_path or "")}
             for op, flag, err in results]
     return result
 
@@ -1198,7 +1221,8 @@ __all__ = [
     "CONFLICT_SRC_MISSING", "CONFLICT_SRC_CHANGED", "CONFLICT_DST_EXISTS",
     "CONFLICT_PARENT_CONFLICT", "MAX_DETAIL_ITEMS",
     "WriteOpError",
-    "plan_rename", "plan_organize", "create_plan", "ops_to_items",
+    "plan_rename", "plan_organize", "plan_dedupe", "plan_tag_write",
+    "create_plan", "ops_to_items", "move_ops_to_items",
     "fingerprint_ops", "verify_plan", "safe_output_root", "safe_map",
     "apply_plan", "run_apply",
     "preview_undo", "undo_batch", "run_undo", "readonly_db",

@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from PyQt6.QtCore import QSettings, Qt  # noqa: E402
+from PyQt6.QtCore import QEvent, QSettings, Qt  # noqa: E402
 from PyQt6.QtGui import QKeySequence  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
@@ -317,9 +317,19 @@ def main() -> int:
     win = test_window(app)
     test_palette(app, win)
     test_qss(app)
+    # 与 BL-027（test_theme_p2d）同类的退出阶段偶发 access violation：
+    # 断言 54/54 全绿后进程偶发 -1073741819（0xC0000005；v3.2.1 Step 5
+    # 全量门禁复现 1 次，单跑 5 次复现 1 次）。按同一「控件 → 设置」显式
+    # 释放顺序收尾，不用 os._exit。
     win.close()
-    _pump(app, 2)
+    app.processEvents()
+    win.deleteLater()
+    QApplication.sendPostedEvents(None, int(QEvent.Type.DeferredDelete))
+    app.processEvents()
+    del win
+    app.processEvents()
     QSettings().clear()
+    app.processEvents()
     print(f"\n结果: {PASS}/{PASS + FAIL} 通过")
     return 0 if FAIL == 0 else 1
 

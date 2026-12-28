@@ -921,6 +921,9 @@ def section_k() -> None:
               and res["failed"] == 0 and res["reversible"] is True
               and (lib / CLEAR_DIR_NAME / "x(1).flac").is_file()
               and not (lib / "x(1).flac").exists(), str(res))
+        b0 = db.list_batches(10)[0]
+        check("K6b dedupe 批次 kind=dedupe（与 journal 动作 move 解耦）",
+              b0["kind"] == "dedupe", str(b0["kind"]))
         rmap = load_restore_map(str(lib / CLEAR_DIR_NAME))
         check("K7 还原清单写入 new→old",
               rmap == {str(lib / CLEAR_DIR_NAME / "x(1).flac"): str(b.filepath)},
@@ -957,6 +960,45 @@ def section_k() -> None:
           res3["applied"] == 1 and res3["failed"] == 0
           and (lib3 / CLEAR_DIR_NAME / "p(1).flac").is_file()
           and res3["plan_state"] == ps.STATE_APPLIED, str(res3))
+    db3 = LibraryDB(str(lib3)).open()
+    try:
+        b3 = db3.list_batches(10)[0]
+        check("K11b run_apply dedupe 批次 kind=dedupe",
+              b3["kind"] == "dedupe", str(b3["kind"]))
+    finally:
+        db3.close()
+
+    # Step 5 服务层增量：batch_kind 显式覆盖 + 手组草稿补 root
+    lib4 = _lib("lib_k4", {"s.flac": b"s" * 100, "s(1).flac": b"s" * 100})
+    g4 = DupGroup(label="S", items=[_item(lib4 / "s.flac"),
+                                    _item(lib4 / "s(1).flac")])
+    d4 = wo.plan_dedupe(lib4, [g4], settings=_settings())
+    check("K11c plan_dedupe 草稿不含 root（由 create_plan / 调用方注入）",
+          "root" not in d4, str(sorted(d4)))
+    d4["root"] = str(lib4)
+    db4 = LibraryDB(str(lib4)).open()
+    try:
+        res4 = wo.apply_plan(db4, d4, safe_mode=False,
+                             journal_action=ACTION_MOVE,
+                             batch_kind="quarantine", begin_note="",
+                             end_summary="移入隔离区 1 个，失败 0 个",
+                             with_results=True)
+        b4 = db4.list_batches(10)[0]
+        rows4 = db4.journal_of_batch(b4["id"])
+        check("K11d batch_kind 覆盖 + begin_note/end_summary 透传",
+              b4["kind"] == "quarantine"
+              and b4["summary"] == "移入隔离区 1 个，失败 0 个"
+              and res4["journal_action"] == ACTION_MOVE
+              and len(rows4) == 1 and rows4[0]["action"] == ACTION_MOVE
+              and res4["results"][0].get("ok") is True
+              and res4["results"][0].get("dst", "").endswith("s(1).flac"),
+              f"{b4['kind']} / {b4['summary']} / {res4['results']}")
+        rmap4 = load_restore_map(str(lib4 / CLEAR_DIR_NAME))
+        check("K11e 草稿补 root 后还原清单写对位置（空 root 会静默丢失）",
+              rmap4 == {str(lib4 / CLEAR_DIR_NAME / "s(1).flac"):
+                        str(lib4 / "s(1).flac")}, str(rmap4))
+    finally:
+        db4.close()
 
     # ---------------- tag-write ----------------
     from core.ffmpeg_locator import find_ffmpeg
@@ -1018,6 +1060,12 @@ def section_k() -> None:
               and res2["reversible"] is True,
               str({k: res2[k] for k in
                    ("journal_action", "applied", "failed")}))
+        r0 = (res2.get("results") or [{}])[0]
+        check("K18b with_results 行带 backup（= 批次备份目录下文件）",
+              r0.get("ok") is True and r0.get("backup")
+              and Path(r0["backup"]).is_file()
+              and f"batch_{res2['batch_id']}" in str(r0["backup"])
+              and r0.get("src") == str(song), str(r0))
         from core.tag_writer import read_tags
         tags = read_tags(str(song))
         check("K19 标签已写入文件",

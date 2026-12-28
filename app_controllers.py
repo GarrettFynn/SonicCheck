@@ -58,7 +58,7 @@ from core.cockpit import (collect_cockpit, inspect_library,
                           query_across_libraries_filtered)
 from core.csv_exporter import default_csv_name, export_csv
 from core.drm import channel_hint, inspect_drm
-from core.deduper import (CLEAR_DIR_NAME, build_clear_plan,
+from core.deduper import (CLEAR_DIR_NAME, MoveOp,
                           build_quarantine_plan, build_restore_plan,
                           execute_move_plan, find_duplicate_groups,
                           prune_restore_map, record_restore_map)
@@ -98,8 +98,7 @@ from core.playlist import copy_matched
 from core.scanner import find_audio_files
 from core.sentinel import run_sentinel
 from core.tag_writer import (FIELD_LABELS, build_write_plan,
-                             default_backup_root, execute_write_plan,
-                             record_tag_writes, refresh_track_cache)
+                             default_backup_root, execute_write_plan)
 from core.quality_marks import POS_SUFFIX
 from core.spectrum_png import render_spectrum_png
 from core.renamer import (KIND_AUDIO, build_rename_plan, execute_copy_plan,
@@ -943,6 +942,24 @@ class FileOpsController(QObject):
     def _write_lock(self, root: str, action: str) -> _GuiWriteLock:
         """GUI 写入口统一加锁（详见 ``_GuiWriteLock``）。"""
         return _GuiWriteLock(self, root, action)
+
+    def _write_settings(self) -> dict:
+        """给服务层 ``plan_*`` 的设置快照（取本进程现行口径，不读注册表）。
+
+        GUI 的安全模式已由各入口先按 ``mw.safe_mode_on`` 判定并拒绝；标记配置
+        取 ``core.quality_marks.get_config()``（即 GUI 当前生效值）。带上它可以
+        避免 offscreen / 隔离 QSettings 的测试环境去读真实注册表。
+        """
+        from core.quality_marks import get_config
+        cfg = dict(get_config() or {})
+        return {
+            "safe": bool(self.mw.safe_mode_on),
+            "marks": {"true": str(cfg.get("mark_true") or ""),
+                      "fake": str(cfg.get("mark_fake") or ""),
+                      "position": str(cfg.get("position") or "")},
+            "source": "gui", "path": "", "error": "",
+            "safe_present": False, "marks_present": False,
+        }
 
     # ---------------- 操作范围选择（M4.6） ----------------
     def _pick_scope(self, title: str, allow_fake_filter: bool = False,
@@ -2458,8 +2475,7 @@ class FileOpsController(QObject):
                 mw.log_panel.log_error(msg)
                 QMessageBox.warning(mw, "跨库查重", msg)
                 continue
-            self._run_quarantine(files)
-            moved_total += len(files)
+            moved_total += int(self._run_quarantine(files) or 0)
 
         mw._refresh_restore_enabled()
         mw.log_panel.log(
@@ -2769,36 +2785,64 @@ class FileOpsController(QObject):
             mw.log_panel.log("写回标签已取消，未修改任何文件")
             return
 
-        # v3.2.0 Step 5：写回标签没有服务层入口（编排仍是 core.tag_writer 原语），
-        # 本步只加曲库写锁——锁失败零写入，其余行为不变。
-        with self._write_lock(self._write_root(), "写回标签") as locked:
+        # v3.2.1 Step 5（Q7）：执行与记账改调 core.write_ops（plan_tag_write
+        # 重算 → apply_plan tag-write 专用分支）并加曲库写锁；编辑对话框、
+        # 预览、逐条日志与表格同步留在 GUI 侧。
+        preview_meta = {str(op.filepath): op for op in plan}
+        root = self._write_root() or str(Path(plan[0].filepath).parent)
+        with self._write_lock(root, "写回标签") as locked:
             if not locked:
                 return
             db = mw._open_library()
-            batch_id = self._begin(db, ACTION_TAG_WRITE)
-            root = mw._current_folder or str(Path(plan[0].filepath).parent)
-            backup_root = default_backup_root(root, batch_id or 0)
-            results = execute_write_plan(plan, backup_root)
+            if db is None:
+                # 无状态库：旧降级路径（不记账直接写回，仍持锁）
+                backup_root = default_backup_root(root, 0)
+                raw = execute_write_plan(plan, backup_root)
+                rows = [{"src": str(op.filepath), "dst": str(op.filepath),
+                         "ok": bool(ok), "error": str(err or ""),
+                         "backup": str(op.backup_path or "")}
+                        for op, ok, err in raw]
+            else:
+                try:
+                    draft = write_ops.plan_tag_write(
+                        root, edits,
+                        settings=self._write_settings(),
+                        safe_mode_override="off")
+                    # 同上：草稿补 root，否则 plan_root 为空、备份 rel 退化
+                    draft["root"] = root
+                    res = write_ops.apply_plan(
+                        db, draft, safe_mode=False,
+                        journal_action=ACTION_TAG_WRITE,
+                        begin_note="",
+                        end_summary=lambda ok, fail: (
+                            f"写回标签：成功 {ok} 个，失败 {fail} 个"),
+                        with_results=True)
+                except write_ops.WriteOpError as exc:
+                    mw.log_panel.log_error(f"写回标签未执行: {exc}")
+                    QMessageBox.warning(mw, "写回标签未执行", str(exc))
+                    return
+                rows = list(res.get("results") or [])
             ok_cnt = 0
-            for op, ok, err in results:
-                name = Path(op.filepath).name
-                if ok:
+            for row in rows:
+                src = str(row.get("src") or "")
+                name = Path(src).name
+                if row.get("ok"):
                     ok_cnt += 1
-                    labels = "、".join(FIELD_LABELS.get(k, k)
-                                      for k in op.changed)
+                    op0 = preview_meta.get(src)
+                    labels = "、".join(
+                        FIELD_LABELS.get(k, k)
+                        for k in (getattr(op0, "changed", []) or [])) or "标签"
+                    backup = str(row.get("backup") or "")
                     mw.log_panel.log(
-                        f"标签已写回: {name}（{labels}；备份: {op.backup_path}）")
-                    refresh_track_cache(db, op.filepath)
-                    self._sync_result_meta(op.filepath, op.new)
+                        f"标签已写回: {name}（{labels}；备份: {backup}）")
+                    self._sync_result_meta(
+                        src, dict(getattr(op0, "new", {}) or {}))
                 else:
-                    mw.log_panel.log_error(f"标签写回失败: {name} ← {err}")
-            record_tag_writes(db, batch_id, results)
-            self._end(db, batch_id,
-                      f"写回标签：成功 {ok_cnt} 个，"
-                      f"失败 {len(results) - ok_cnt} 个")
+                    mw.log_panel.log_error(
+                        f"标签写回失败: {name} ← {row.get('error') or ''}")
             mw.log_panel.log(
                 f"写回标签完成: 成功 {ok_cnt} 个，"
-                f"失败 {len(results) - ok_cnt} 个；可用「撤销上一批」恢复")
+                f"失败 {len(rows) - ok_cnt} 个；可用「撤销上一批」恢复")
 
     def _organize_move(self) -> None:
         """按模板归整目录：模板输入 → 预览 → 确认执行（可撤销）"""
@@ -3188,42 +3232,88 @@ class FileOpsController(QObject):
                 "（原文件未动）；保留项将在产出操作时复制到安全输出目录")
             return
 
-        plan, _ = build_clear_plan(groups, mw._current_folder)
-        db = mw._open_library()
-        batch_id = self._begin(db, "dedupe")
-        results = execute_move_plan(plan)
-        ok_cnt = 0
-        moved = []  # (new_path, old_path) 供还原清单
-        cleared_paths = []  # 已移走的音频路径：从结果表移除（与安全模式一致）
-        for op, ok, err in results:
-            name = Path(op.old_path).name
-            if ok:
-                ok_cnt += 1
-                moved.append((op.new_path, op.old_path))
-                mw.log_panel.log(
-                    f"已移入 {CLEAR_DIR_NAME}/: {name}（{op.group_label}）")
-                if op.kind == KIND_AUDIO:
-                    cleared_paths.append(op.old_path)
+        # v3.2.1 Step 5（Q7）：计划构建与执行记账改调 core.write_ops
+        # （plan_dedupe → apply_plan dedupe 分支）并加曲库写锁；确认对话框、
+        # 逐条日志与表格同步留在 GUI 侧。
+        root = self._write_root()
+        with self._write_lock(root, "去重清除") as locked:
+            if not locked:
+                return
+            try:
+                draft = write_ops.plan_dedupe(
+                    root, groups, settings=self._write_settings(),
+                    safe_mode_override="off")
+                # plan_* 草稿不含 root（CLI 由 plan_store.create_plan 注入）；
+                # 直接 apply_plan 前必须补上，否则还原清单会写错位置
+                draft["root"] = root
+            except write_ops.WriteOpError as exc:
+                mw.log_panel.log_error(f"去重清除未执行: {exc}")
+                QMessageBox.warning(mw, "去重清除未执行", str(exc))
+                return
+            db = mw._open_library()
+            if db is None:
+                # 无状态库：旧降级路径（不记账；还原清单照写，仍持锁）
+                ops = [MoveOp(str(it.get("src") or ""),
+                              str(it.get("dst") or ""),
+                              str(it.get("kind") or ""),
+                              str(it.get("reason") or ""))
+                       for it in draft["items"]]
+                raw = execute_move_plan(ops)
+                moved = [(str(op.new_path), str(op.old_path))
+                         for op, ok, _err in raw if ok]
+                if moved:
+                    record_restore_map(
+                        str(Path(root) / CLEAR_DIR_NAME), moved)
+                rows = [{"src": str(op.old_path), "dst": str(op.new_path),
+                         "kind": str(op.kind or ""), "ok": bool(ok),
+                         "error": str(err or ""),
+                         "reason": str(op.group_label or "")}
+                        for op, ok, err in raw]
             else:
-                mw.log_panel.log(f"移动失败: {name} ← {err}")
-        if cleared_paths:
-            # 被清除项移出结果列表：避免后续重命名/改名误操作 _待清除 里的文件
-            for p in cleared_paths:
-                mw._results.pop(p, None)
-            mw.result_table.remove_rows_by_paths(cleared_paths)
-            mw._refresh_summary()
-        if moved:
-            record_restore_map(
-                str(Path(mw._current_folder) / CLEAR_DIR_NAME), moved)
-        self._record(db, batch_id, ACTION_MOVE, results)
-        self._end(db, batch_id,
-                  f"移入 {CLEAR_DIR_NAME}/ {ok_cnt} 个，"
-                  f"失败 {len(results) - ok_cnt} 个")
-        mw._refresh_restore_enabled()
-        mw.log_panel.log(
-            f"去重完成: 移入 {CLEAR_DIR_NAME}/ 共 {ok_cnt} 个，"
-            f"失败 {len(results) - ok_cnt} 个；可点「还原清除」移回，"
-            f"确认无误后手动删除该目录")
+                try:
+                    res = write_ops.apply_plan(
+                        db, draft, safe_mode=False,
+                        journal_action=ACTION_MOVE,
+                        batch_kind="dedupe",
+                        begin_note="",
+                        end_summary=lambda ok, fail: (
+                            f"移入 {CLEAR_DIR_NAME}/ {ok} 个，失败 {fail} 个"),
+                        with_results=True)
+                except write_ops.WriteOpError as exc:
+                    mw.log_panel.log_error(f"去重清除未执行: {exc}")
+                    QMessageBox.warning(mw, "去重清除未执行", str(exc))
+                    return
+                rows = list(res.get("results") or [])
+                reasons = {str(it.get("src") or ""): str(it.get("reason") or "")
+                           for it in draft["items"]}
+                for row in rows:
+                    row["reason"] = reasons.get(str(row.get("src") or ""), "")
+            ok_cnt = 0
+            cleared_paths = []  # 已移走的音频路径：从结果表移除（与安全模式一致）
+            for row in rows:
+                src = str(row.get("src") or "")
+                name = Path(src).name
+                if row.get("ok"):
+                    ok_cnt += 1
+                    mw.log_panel.log(
+                        f"已移入 {CLEAR_DIR_NAME}/: {name}"
+                        f"（{row.get('reason') or ''}）")
+                    if row.get("kind") == KIND_AUDIO:
+                        cleared_paths.append(src)
+                else:
+                    mw.log_panel.log(
+                        f"移动失败: {name} ← {row.get('error') or ''}")
+            if cleared_paths:
+                # 被清除项移出结果列表：避免后续重命名/改名误操作 _待清除 里的文件
+                for p in cleared_paths:
+                    mw._results.pop(p, None)
+                mw.result_table.remove_rows_by_paths(cleared_paths)
+                mw._refresh_summary()
+            mw._refresh_restore_enabled()
+            mw.log_panel.log(
+                f"去重完成: 移入 {CLEAR_DIR_NAME}/ 共 {ok_cnt} 个，"
+                f"失败 {len(rows) - ok_cnt} 个；可点「还原清除」移回，"
+                f"确认无误后手动删除该目录")
 
     def on_restore(self) -> None:
         """功能 C+：把 _待清除/ 里的文件按记录移回原位"""
@@ -3687,11 +3777,16 @@ class FileOpsController(QObject):
             f"移入隔离区 {len(d.quarantine)} 个文件；"
             f"剩余待处理 {db.count_marks('pending')} 条")
 
-    def _run_quarantine(self, paths: list) -> None:
+    def _run_quarantine(self, paths: list) -> int:
         """把文件移入 _待清除/ 隔离区：journal 记账 + 还原清单 + 清标记。
 
         与去重清除同一套机制——同隔离区、同还原清单，因此「还原清除」
-        与「撤销上一批」对两条来路一视同仁。
+        与「撤销上一批」对两条来路一视同仁。返回成功移入的文件数
+        （安全模式 / 锁被占用 / 服务层拒绝 / 无计划 → 0）。
+
+        v3.2.1 Step 5（Q7）：改走 core.write_ops（move_ops_to_items 组 dedupe
+        执行草稿 → apply_plan）并加曲库写锁；批次类别保持 GUI 历史口径
+        ``quarantine``，journal 条目动作仍是 ``move``。
         """
         mw = self.mw
         if mw.safe_mode_on:
@@ -3703,47 +3798,78 @@ class FileOpsController(QObject):
             mw.log_panel.log(
                 f"安全模式：{len(paths)} 个文件未移动，仅从结果列表移除"
                 "（标记保留，仍可再次处理）")
-            return
+            return 0
 
-        db = mw._open_library()
-        plan, _ = build_quarantine_plan(paths, mw._current_folder,
-                                        "待处理队列人工处置")
-        batch_id = self._begin(db, "quarantine")
-        results = execute_move_plan(plan)
-        ok_cnt = 0
-        moved = []          # (new_path, old_path) 供还原清单
-        cleared = []        # 已移走的音频路径
-        for op, ok, err in results:
-            name = Path(op.old_path).name
-            if ok:
-                ok_cnt += 1
-                moved.append((op.new_path, op.old_path))
-                if op.kind == KIND_AUDIO:
-                    cleared.append(op.old_path)
-                mw.log_panel.log(f"已移入 {CLEAR_DIR_NAME}/: {name}")
+        root = self._write_root()
+        plan, _ = build_quarantine_plan(paths, root, "待处理队列人工处置")
+        if not plan:
+            mw.log_panel.log("没有可隔离的文件")
+            return 0
+        with self._write_lock(root, "隔离区处置") as locked:
+            if not locked:
+                return 0
+            db = mw._open_library()
+            if db is None:
+                # 无状态库：旧降级路径（不记账；还原清单照写，仍持锁）
+                raw = execute_move_plan(plan)
+                moved = [(str(op.new_path), str(op.old_path))
+                         for op, ok, _err in raw if ok]
+                if moved:
+                    record_restore_map(
+                        str(Path(root) / CLEAR_DIR_NAME), moved)
+                rows = [{"src": str(op.old_path), "dst": str(op.new_path),
+                         "kind": str(op.kind or ""), "ok": bool(ok),
+                         "error": str(err or "")}
+                        for op, ok, err in raw]
             else:
-                mw.log_panel.log_error(f"移动失败: {name} ← {err}")
-        if moved:
-            record_restore_map(
-                str(Path(mw._current_folder) / CLEAR_DIR_NAME), moved)
-        self._record(db, batch_id, ACTION_MOVE, results)
-        self._end(db, batch_id,
-                  f"移入隔离区 {ok_cnt} 个，失败 {len(results) - ok_cnt} 个")
-        if cleared:
-            for p in cleared:
-                mw._results.pop(p, None)
-            mw.result_table.remove_rows_by_paths(cleared)
-            if db is not None:
+                draft = {
+                    "kind": "dedupe", "root": root,
+                    "params": {"keep_strategy": "manual"},
+                    "items": write_ops.move_ops_to_items(plan),
+                }
                 try:
-                    dismiss_marks_of(db, cleared)
-                except sqlite3.Error:
-                    pass
-            mw._refresh_summary()
-        mw._refresh_restore_enabled()
-        mw.log_panel.log(
-            f"隔离区处置完成：移入 {ok_cnt} 个，"
-            f"失败 {len(results) - ok_cnt} 个；可「还原清除」移回，"
-            f"或「撤销上一批」回滚")
+                    res = write_ops.apply_plan(
+                        db, draft, safe_mode=False,
+                        journal_action=ACTION_MOVE,
+                        batch_kind="quarantine",
+                        begin_note="",
+                        end_summary=lambda ok, fail: (
+                            f"移入隔离区 {ok} 个，失败 {fail} 个"),
+                        with_results=True)
+                except write_ops.WriteOpError as exc:
+                    mw.log_panel.log_error(f"隔离区处置未执行: {exc}")
+                    QMessageBox.warning(mw, "隔离区处置未执行", str(exc))
+                    return 0
+                rows = list(res.get("results") or [])
+            ok_cnt = 0
+            cleared = []        # 已移走的音频路径
+            for row in rows:
+                src = str(row.get("src") or "")
+                name = Path(src).name
+                if row.get("ok"):
+                    ok_cnt += 1
+                    if row.get("kind") == KIND_AUDIO:
+                        cleared.append(src)
+                    mw.log_panel.log(f"已移入 {CLEAR_DIR_NAME}/: {name}")
+                else:
+                    mw.log_panel.log_error(
+                        f"移动失败: {name} ← {row.get('error') or ''}")
+            if cleared:
+                for p in cleared:
+                    mw._results.pop(p, None)
+                mw.result_table.remove_rows_by_paths(cleared)
+                if db is not None:
+                    try:
+                        dismiss_marks_of(db, cleared)
+                    except sqlite3.Error:
+                        pass
+                mw._refresh_summary()
+            mw._refresh_restore_enabled()
+            mw.log_panel.log(
+                f"隔离区处置完成：移入 {ok_cnt} 个，"
+                f"失败 {len(rows) - ok_cnt} 个；可「还原清除」移回，"
+                f"或「撤销上一批」回滚")
+            return ok_cnt
 
     # ---------------- AI 辅助（批 2） ----------------
     def _attach_ai_notes(self, db, rows: list) -> None:
