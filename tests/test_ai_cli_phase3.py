@@ -31,7 +31,12 @@
     不回滚、``undo`` 复原成功条目并把失败条目列入 skipped；
 12. 附加：范围过滤（``--verdict`` / ``--rel-path`` / ``--search`` / 组合）、TTL 与
     ``--items-limit`` / ``--limit`` 边界、``--redact-paths`` 成功与失败路径、
-    ``capabilities`` 写命令面、``doctor`` 锁三态、**观测退出码 ⊆ capabilities 声明**。
+    ``capabilities`` 写命令面、``doctor`` 锁三态、**观测退出码 ⊆ capabilities 声明**；
+13. v3.2.1 BL-005 补充：``plan dedupe``（同源重复组 / 只清非保留项 / 已人工决定组
+    不纳入 / 范围三件套只筛候选 / 安全模式拒绝 / apply→undo 复原）、
+    ``plan tag-write``（``--edits-json`` 逐文件映射 / 省略字段保持原值 / 空串清空 /
+    未知字段 2 / ``..`` 与库外路径 13 / 非对象 2 / 安全模式拒绝 / apply→undo 复原 /
+    无变化进 skipped）。
 
 素材全部在临时目录合成（直接写状态库行，不依赖 ffmpeg），配置目录用
 ``SONICCHECK_CONFIG_DIR`` + 便携指针隔离，不触碰用户真实配置、注册表与真实曲库。
@@ -1310,6 +1315,387 @@ def t_filters_and_extras(cfg):
            "cancel-plan"} <= covered, str(sorted(covered)))
 
 
+# ---------------------------------------------------------------- BL-005（v3.2.1）
+def _build_titled_lib(name, specs):
+    """合成带自定义标签的曲库：``specs`` = [(rel, title, artist, size, score)]。"""
+    from core.library_db import LibraryDB, to_rel
+    lib = TMP / name
+    lib.mkdir(parents=True, exist_ok=True)
+    db = LibraryDB(str(lib)).open()
+    try:
+        for rel, title, artist, size, score in specs:
+            path = lib / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x" * int(size))
+            st = path.stat()
+            db.upsert_track(
+                rel_path=to_rel(str(lib), str(path)),
+                size=st.st_size, mtime=st.st_mtime,
+                quick_hash="h_" + rel.replace("\\", "_").replace("/", "_"),
+                engine_version=1, analyze_seconds=30,
+                is_fake=False, insufficient=False, score=float(score),
+                fake_reasons=[], spectrum=None,
+                metrics={"meta": {"title": title, "artist": artist,
+                                  "album": "专辑", "track": 1}})
+    finally:
+        db.close()
+    return lib
+
+
+def _writes_edits(name, payload):
+    path = TMP / name
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    return str(path)
+
+
+def t_bl005_dedupe(cfg):
+    print("\n[BL-005] plan dedupe：重复组清除计划 / 已决定组排除 / 范围过滤 / 安全模式")
+    lib = _build_titled_lib("bl005dup", [
+        ("晴天.flac", "晴天", "周杰伦", 120, 95.0),
+        ("晴天 (1).flac", "晴天", "周杰伦", 120, 80.0),
+        ("稻香.flac", "稻香", "周杰伦", 60, 90.0),
+    ])
+    before = snapshot(lib, include_plans=False)
+    rc, env, _ = run_json(["plan", "dedupe", str(lib)], cfg=cfg)
+    d = expect_ok(rc, env, "plan dedupe（1 个重复组）")
+    items = d.get("items") or []
+    check("plan dedupe：kind=dedupe / 只清非保留项 / dst 在 _待清除/",
+          d.get("subcommand") == "dedupe" and d.get("kind") == "dedupe"
+          and d.get("params") == {"keep_strategy": "score"}
+          and d.get("saved") is True and len(items) == 1
+          and rel_norm(items[0]["src_rel"]) == "晴天 (1).flac"
+          and rel_norm(items[0]["dst_rel"]) == "_待清除/晴天 (1).flac"
+          and "晴天.flac" in str(items[0]["reason"]),
+          str(items)[:220])
+    check("plan dedupe：stats（groups_total / planned）",
+          (d.get("stats") or {}).get("groups_total") == 1
+          and (d.get("stats") or {}).get("groups_planned") == 1
+          and (d.get("stats") or {}).get("skipped_decided") == 0
+          and (d.get("stats") or {}).get("skipped_no_candidate") == 0,
+          str(d.get("stats")))
+    check("plan dedupe 不碰任何业务文件",
+          snapshot(lib, include_plans=False) == before,
+          diff(before, snapshot(lib, include_plans=False)))
+    pid, digest = d.get("plan_id"), d.get("plan_digest")
+    rc, env, _ = run_json(["show-plan", str(lib), str(pid)], cfg=cfg)
+    sp = expect_ok(rc, env, "show-plan dedupe")
+    check("show-plan dedupe：摘要一致 / total=1 / state=created",
+          sp.get("plan_digest") == digest and sp.get("kind") == "dedupe"
+          and sp.get("total") == 1 and sp.get("state") == "created",
+          str({k: sp.get(k) for k in ("kind", "total", "state")}))
+
+    rc, env, _ = run_json(["apply", str(lib), str(pid), "--confirm",
+                           "--expect-digest", str(digest)], cfg=cfg)
+    a = expect_ok(rc, env, "apply dedupe")
+    check("apply dedupe：applied=1 / journal_action=move / reversible / plan_state=applied",
+          a.get("kind") == "dedupe" and a.get("applied") == 1
+          and a.get("failed") == 0 and a.get("journal_action") == "move"
+          and a.get("reversible") is True and a.get("plan_state") == "applied",
+          str({k: a.get(k) for k in ("kind", "applied", "failed",
+                                     "journal_action", "plan_state")}))
+    clear = lib / "_待清除"
+    check("apply dedupe：文件落 _待清除/ + 还原清单写入（保留项不动）",
+          (clear / "晴天 (1).flac").is_file()
+          and not (lib / "晴天 (1).flac").exists()
+          and (lib / "晴天.flac").is_file()
+          and (lib / "稻香.flac").is_file()
+          and (clear / ".restore_map.json").is_file(),
+          str(file_names(lib))[:200])
+    rc, env, _ = run_json(["undo", str(lib), str(a.get("batch_id")), "--confirm"],
+                          cfg=cfg)
+    u = expect_ok(rc, env, "undo dedupe")
+    check("undo dedupe：文件移回原位",
+          u.get("ok") == 1 and u.get("failed") == 0
+          and (lib / "晴天 (1).flac").is_file()
+          and not (clear / "晴天 (1).flac").exists(),
+          str(file_names(lib))[:200])
+
+    # ---------------- 范围三件套只筛被清除的候选文件 ----------------
+    lib2 = _build_titled_lib("bl005scope", [
+        ("x.flac", "晴天", "周杰伦", 100, 95.0),
+        ("x (1).flac", "晴天", "周杰伦", 100, 80.0),
+        ("sub/z.flac", "七里香", "周杰伦", 50, 95.0),
+        ("sub/z (1).flac", "七里香", "周杰伦", 50, 80.0),
+    ])
+
+    rc, env, _ = run_json(["plan", "dedupe", str(lib2), "--search", "x (1)"],
+                          cfg=cfg)
+    d = expect_ok(rc, env, "plan dedupe --search（命中候选）")
+    its = d.get("items") or []
+    check("dedupe --search 只筛候选：只清命中的候选，另一组跳过",
+          len(its) == 1 and rel_norm(its[0]["src_rel"]) == "x (1).flac"
+          and (d.get("stats") or {}).get("groups_total") == 2
+          and (d.get("stats") or {}).get("groups_planned") == 1
+          and (d.get("stats") or {}).get("skipped_no_candidate") == 1,
+          str(d.get("stats")))
+
+    rc, env, _ = run_json(["plan", "dedupe", str(lib2), "--search", "x.flac"],
+                          cfg=cfg)
+    d = expect_ok(rc, env, "plan dedupe --search（只命中保留项）")
+    check("dedupe --search 只命中保留项 → 空计划（保留项不被拉进计划）",
+          d.get("saved") is False and d.get("plan_id") is None
+          and d.get("total") == 0
+          and (d.get("stats") or {}).get("skipped_no_candidate") == 2
+          and bool(warnings_of(env)), str(d.get("stats")))
+
+    rc, env, _ = run_json(["plan", "dedupe", str(lib2), "--rel-path", "sub"],
+                          cfg=cfg)
+    d = expect_ok(rc, env, "plan dedupe --rel-path sub")
+    its = d.get("items") or []
+    check("dedupe --rel-path 目录前缀：只清 sub/ 下的候选",
+          len(its) == 1 and rel_norm(its[0]["src_rel"]) == "sub/z (1).flac"
+          and (d.get("stats") or {}).get("skipped_no_candidate") == 1,
+          str(its)[:160])
+
+    rc, env, _ = run_json(["plan", "dedupe", str(lib2), "--verdict",
+                           "true_lossless"], cfg=cfg)
+    d = expect_ok(rc, env, "plan dedupe --verdict true_lossless")
+    check("dedupe --verdict true_lossless：两组候选都命中",
+          d.get("total") == 2 and (d.get("stats") or {}).get("groups_planned") == 2,
+          str(d.get("stats")))
+
+    rc, env, _ = run_json(["plan", "dedupe", str(lib2), "--verdict",
+                           "fake_lossless"], cfg=cfg)
+    d = expect_ok(rc, env, "plan dedupe --verdict fake_lossless")
+    check("dedupe --verdict 不命中 → 空计划 exit 0 + warning",
+          d.get("saved") is False and d.get("total") == 0
+          and (d.get("stats") or {}).get("skipped_no_candidate") == 2
+          and bool(warnings_of(env)), str(d.get("stats")))
+
+    # ---------------- 已人工决定（keep / ignored）的组不纳入 ----------------
+    from core.library_db import DB_DIR_NAME, DB_FILE_NAME, to_rel
+    from core.marks import group_key_of
+    lib3 = _build_titled_lib("bl005dec", [
+        ("a.flac", "晴天", "周杰伦", 100, 95.0),
+        ("a (1).flac", "晴天", "周杰伦", 100, 80.0),
+        ("b.flac", "稻香", "周杰伦", 60, 95.0),
+        ("b (1).flac", "稻香", "周杰伦", 60, 80.0),
+    ])
+    gk = group_key_of([to_rel(str(lib3), str(lib3 / "a.flac")),
+                       to_rel(str(lib3), str(lib3 / "a (1).flac"))])
+    import sqlite3
+    conn = sqlite3.connect(str(lib3 / DB_DIR_NAME / DB_FILE_NAME))
+    try:
+        conn.execute(
+            "INSERT INTO marks (rel_path, kind, severity, reason, group_key,"
+            " suggestion, status, created) VALUES (?,?,?,?,?,?,?,?)",
+            ("a (1).flac", "duplicate", "medium", "", gk, "", "keep",
+             "2026-12-29T00:00:00"))
+        conn.commit()
+    finally:
+        conn.close()
+    rc, env, _ = run_json(["plan", "dedupe", str(lib3)], cfg=cfg)
+    d = expect_ok(rc, env, "plan dedupe（一组已人工决定）")
+    its = d.get("items") or []
+    check("dedupe：已人工决定 keep 的组不纳入（只计划另一组）",
+          len(its) == 1 and rel_norm(its[0]["src_rel"]) == "b (1).flac"
+          and (d.get("stats") or {}).get("groups_total") == 2
+          and (d.get("stats") or {}).get("skipped_decided") == 1
+          and (d.get("stats") or {}).get("groups_planned") == 1,
+          str({"items": its, "stats": d.get("stats")})[:240])
+
+    # ---------------- 安全模式：dedupe 拒绝生成计划 ----------------
+    safe_cfg = new_cfg("bl005safe", ini="[settings]\nsafe=true\n")
+    snap_before = snapshot(lib3, include_plans=False)
+    rc, env, _ = run_json(["plan", "dedupe", str(lib3)], cfg=safe_cfg)
+    det = expect_error(rc, env, 12, "E_STATE_CONFLICT", "安全模式 plan dedupe 拒绝")
+    check("安全模式 dedupe：reason=safe_mode_blocks_dedupe / 零写入",
+          det.get("reason") == "safe_mode_blocks_dedupe"
+          and snapshot(lib3, include_plans=False) == snap_before, str(det))
+
+
+def t_bl005_tag_write(cfg):
+    print("\n[BL-005] plan tag-write：--edits-json / 省略保持原值 / 清空 / 错误面 / 安全模式")
+    from core.ffmpeg_locator import find_ffmpeg
+    from core.tag_writer import read_tags
+    ffmpeg = find_ffmpeg()
+    if not ffmpeg:
+        print("  - 未找到 ffmpeg，跳过 tag-write CLI 断言")
+        return
+    out = TMP / "bl005tags"
+    out.mkdir(parents=True, exist_ok=True)
+    song = out / "song.flac"
+    r = subprocess.run(
+        [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+         "-i", "anoisesrc=color=pink:duration=0.8:sample_rate=44100:amplitude=0.2",
+         "-c:a", "flac",
+         "-metadata", "title=旧歌名", "-metadata", "artist=旧歌手",
+         "-metadata", "album=旧专辑", str(song)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode != 0 or not song.is_file():
+        print(f"  - 生成样本失败，跳过 tag-write CLI 断言：{r.stderr[:120]}")
+        return
+    tags0 = read_tags(str(song))
+    check("夹具：合成 flac 初始标签（旧歌名 / 旧歌手 / 旧专辑）",
+          tags0.get("title") == "旧歌名" and tags0.get("artist") == "旧歌手"
+          and tags0.get("album") == "旧专辑", str(tags0))
+    sha0 = hashlib.sha256(song.read_bytes()).hexdigest()
+
+    edits_title = _writes_edits("bl005_edits_title.json",
+                                {"song.flac": {"title": "晴天"}})
+    rc, env, _ = run_json(["plan", "tag-write", str(out), "--edits-json",
+                           edits_title], cfg=cfg)
+    d = expect_ok(rc, env, "plan tag-write（只给 title）")
+    items = d.get("items") or []
+    ed = (d.get("params") or {}).get("edits") or {}
+    ekey = next(iter(ed), "")
+    check("plan tag-write：kind=tag-write / 原地改写（dst == src）/ saved",
+          d.get("subcommand") == "tag-write" and d.get("kind") == "tag-write"
+          and d.get("saved") is True and len(items) == 1
+          and rel_norm(items[0]["src_rel"]) == "song.flac"
+          and rel_norm(items[0]["dst_rel"]) == "song.flac",
+          str(items)[:200])
+    check("tag-write 省略字段保持原值（title 改 / artist、album 从现有标签补齐）",
+          bool(ekey) and os.path.normcase(ekey) == os.path.normcase(str(song))
+          and ed.get(ekey, {}).get("title") == "晴天"
+          and ed.get(ekey, {}).get("artist") == "旧歌手"
+          and ed.get(ekey, {}).get("album") == "旧专辑", str(ed)[:220])
+    check("plan tag-write：未扫描曲库照常出计划 + has_db=false",
+          (d.get("stats") or {}).get("has_db") is False
+          and (d.get("stats") or {}).get("scanned") == 1, str(d.get("stats")))
+    check("plan tag-write 不改动音频文件",
+          hashlib.sha256(song.read_bytes()).hexdigest() == sha0)
+
+    pid, digest = d.get("plan_id"), d.get("plan_digest")
+    rc, env, _ = run_json(["show-plan", str(out), str(pid)], cfg=cfg)
+    sp = expect_ok(rc, env, "show-plan tag-write")
+    check("show-plan tag-write：摘要一致 / total=1",
+          sp.get("plan_digest") == digest and sp.get("total") == 1
+          and sp.get("kind") == "tag-write", str(sp.get("kind")))
+
+    rc, env, _ = run_json(["apply", str(out), str(pid), "--confirm",
+                           "--expect-digest", str(digest)], cfg=cfg)
+    a = expect_ok(rc, env, "apply tag-write")
+    check("apply tag-write：applied=1 / journal_action=tag_write / reversible",
+          a.get("kind") == "tag-write" and a.get("applied") == 1
+          and a.get("failed") == 0 and a.get("journal_action") == "tag_write"
+          and a.get("reversible") is True and a.get("plan_state") == "applied",
+          str({k: a.get(k) for k in ("kind", "applied", "failed",
+                                     "journal_action", "plan_state")}))
+    tags = read_tags(str(song))
+    check("apply tag-write：标签写入文件（title=晴天 / 其余保持）",
+          tags.get("title") == "晴天" and tags.get("artist") == "旧歌手"
+          and tags.get("album") == "旧专辑", str(tags))
+    bdir = out / ".soniccheck" / "tag_backups" / f"batch_{a.get('batch_id')}"
+    check("apply tag-write：备份批次目录存在",
+          bdir.is_dir() and any(bdir.iterdir()), str(bdir))
+
+    rc, env, _ = run_json(["undo", str(out), str(a.get("batch_id")),
+                           "--confirm"], cfg=cfg)
+    u = expect_ok(rc, env, "undo tag-write")
+    tags2 = read_tags(str(song))
+    check("undo tag-write：撤销后标签复原（从备份恢复）",
+          u.get("ok") == 1 and u.get("failed") == 0
+          and tags2.get("title") == "旧歌名" and tags2.get("artist") == "旧歌手"
+          and tags2.get("album") == "旧专辑", str(u)[:160])
+
+    # ---------------- 显式空串 = 清空字段 ----------------
+    edits_clear = _writes_edits("bl005_edits_clear.json",
+                                {"song.flac": {"album": ""}})
+    rc, env, _ = run_json(["plan", "tag-write", str(out), "--edits-json",
+                           edits_clear], cfg=cfg)
+    d2 = expect_ok(rc, env, "plan tag-write（清空 album）")
+    ed2 = (d2.get("params") or {}).get("edits") or {}
+    k2 = next(iter(ed2), "")
+    check("tag-write 显式空串 = 清空；未给的 title 仍取自当前标签",
+          d2.get("saved") is True and len(d2.get("items") or []) == 1
+          and ed2.get(k2, {}).get("album") == ""
+          and ed2.get(k2, {}).get("title") == "旧歌名", str(ed2)[:200])
+    rc, env, _ = run_json(["apply", str(out), str(d2.get("plan_id")),
+                           "--confirm"], cfg=cfg)
+    a2 = expect_ok(rc, env, "apply tag-write（清空 album）")
+    tags3 = read_tags(str(song))
+    check("apply 清空：album 变空 / title 保持",
+          a2.get("applied") == 1 and not tags3.get("album")
+          and tags3.get("title") == "旧歌名", str(tags3))
+    rc, env, _ = run_json(["undo", str(out), str(a2.get("batch_id")),
+                           "--confirm"], cfg=cfg)
+    u2 = expect_ok(rc, env, "undo tag-write（清空 album）")
+    tags4 = read_tags(str(song))
+    check("undo 清空：album 复原为旧专辑",
+          u2.get("ok") == 1 and tags4.get("album") == "旧专辑"
+          and tags4.get("title") == "旧歌名", str(tags4))
+
+    # ---------------- 标签无变化 → 进 skipped，空计划 exit 0 ----------------
+    edits_same = _writes_edits("bl005_edits_same.json",
+                               {"song.flac": {"title": "旧歌名"}})
+    rc, env, _ = run_json(["plan", "tag-write", str(out), "--edits-json",
+                           edits_same], cfg=cfg)
+    ds = expect_ok(rc, env, "plan tag-write（标签无变化）")
+    sk = ds.get("skipped") or []
+    check("tag-write 标签无变化：空计划 exit 0 + skipped 记文件 + warning",
+          ds.get("saved") is False and ds.get("plan_id") is None
+          and ds.get("total") == 0 and len(sk) == 1
+          and rel_norm(sk[0]["path_rel"]) == "song.flac"
+          and bool(warnings_of(env)), str(sk)[:200])
+
+    # ---------------- 错误面 ----------------
+    rc, env, _ = run_json(["plan", "tag-write", str(out), "--edits-json",
+                           _writes_edits("bl005_bad_field.json",
+                                         {"song.flac": {"genre": "rock"}})],
+                          cfg=cfg)
+    det = expect_error(rc, env, 2, "E_BAD_ARGS", "tag-write 未知字段")
+    check("未知字段 details：unknown_fields=['genre'] / allowed 含 title",
+          det.get("unknown_fields") == ["genre"]
+          and "title" in (det.get("allowed") or []), str(det))
+
+    rc, env, _ = run_json(["plan", "tag-write", str(out), "--edits-json",
+                           _writes_edits("bl005_escape.json",
+                                         {"../escape.flac": {"title": "x"}})],
+                          cfg=cfg)
+    expect_error(rc, env, 13, "E_PATH_FORBIDDEN", "tag-write .. 逃逸")
+
+    outside = str(TMP / "outside.flac")
+    rc, env, _ = run_json(["plan", "tag-write", str(out), "--edits-json",
+                           _writes_edits("bl005_outside.json",
+                                         {outside: {"title": "x"}})],
+                          cfg=cfg)
+    expect_error(rc, env, 13, "E_PATH_FORBIDDEN", "tag-write 库外绝对路径")
+
+    rc, env, _ = run_json(["plan", "tag-write", str(out), "--edits-json",
+                           _writes_edits("bl005_nonobj.json",
+                                         {"song.flac": "晴天"})], cfg=cfg)
+    expect_error(rc, env, 2, "E_BAD_ARGS", "tag-write 值不是对象")
+
+    rc, env, _ = run_json(["plan", "tag-write", str(out), "--edits-json",
+                           _writes_edits("bl005_emptyobj.json",
+                                         {"song.flac": {}})], cfg=cfg)
+    expect_error(rc, env, 2, "E_BAD_ARGS", "tag-write 空字段映射")
+
+    rc, env, _ = run_json(["plan", "tag-write", str(out), "--edits-json",
+                           _writes_edits("bl005_bool.json",
+                                         {"song.flac": {"title": True}})],
+                          cfg=cfg)
+    expect_error(rc, env, 2, "E_BAD_ARGS", "tag-write 布尔值")
+
+    rc, env, _ = run_json(["plan", "tag-write", str(out), "--edits-json",
+                           _writes_edits("bl005_dupe.json",
+                                         {"song.flac": {"title": "A"},
+                                          "./song.flac": {"title": "B"}})],
+                          cfg=cfg)
+    expect_error(rc, env, 2, "E_BAD_ARGS", "tag-write 同一文件重复出现")
+
+    rc, env, _ = run_json(["plan", "tag-write", str(out), "--edits-json",
+                           str(TMP / "bl005_nope.json")], cfg=cfg)
+    expect_error(rc, env, 13, "E_PATH_NOT_FOUND", "tag-write 清单不存在")
+
+    rc, env, _ = run_json(["plan", "tag-write", str(out)], cfg=cfg)
+    det = expect_error(rc, env, 2, "E_BAD_ARGS", "tag-write 缺 --edits-json")
+    check("缺 --edits-json details 给 param / usage",
+          det.get("param") == "--edits-json"
+          and "tag-write" in str(det.get("usage") or ""), str(det))
+
+    # ---------------- 安全模式：tag-write 拒绝生成计划 ----------------
+    safe_cfg = new_cfg("bl005twsafe", ini="[settings]\nsafe=true\n")
+    rc, env, _ = run_json(["plan", "tag-write", str(out), "--edits-json",
+                           edits_title], cfg=safe_cfg)
+    det = expect_error(rc, env, 12, "E_STATE_CONFLICT", "安全模式 plan tag-write 拒绝")
+    check("安全模式 tag-write：reason=safe_mode_blocks_tag_write / 音频零改动",
+          det.get("reason") == "safe_mode_blocks_tag_write"
+          and hashlib.sha256(song.read_bytes()).hexdigest() == sha0,
+          str(det))
+
+
 # ---------------------------------------------------------------- main
 def main():
     print(f"素材目录：{TMP}")
@@ -1325,6 +1711,8 @@ def main():
     t_plan_states(cfg)
     t_settings()
     t_partial_failure(cfg)
+    t_bl005_dedupe(cfg)
+    t_bl005_tag_write(cfg)
     t_filters_and_extras(cfg)
 
     print("\n" + "=" * 56)

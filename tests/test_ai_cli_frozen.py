@@ -11,11 +11,15 @@
   并用**源解释器**造一个已扫描曲库，让冻结 exe 走完
   ``plan rename → plans → show-plan → apply（缺 --confirm 零写入）→
   apply --confirm → undo --dry-run → undo --confirm → plan organize →
-  cancel-plan → plan dedupe`` 的写命令冒烟（不需要 ffmpeg）。
+  cancel-plan → plan dedupe`` 的写命令冒烟（不需要 ffmpeg）；
+- v3.2.1 BL-005 追加：冻结 exe 的 ``plan dedupe``（空组 → 重复组 →
+  apply → undo）与 ``plan tag-write``（需本机 ffmpeg 合成 flac；
+  找不到 ffmpeg 时打印跳过说明）链路。
 
 打包命令：``python -m PyInstaller --noconfirm SonicCheckCLI.spec``
 """
 
+import hashlib
 import json
 import os
 import re
@@ -109,6 +113,33 @@ def build_scanned_lib(lib: Path) -> None:
         db.close()
 
 
+def build_dup_lib(lib: Path) -> None:
+    """源解释器造含 1 个重复组的曲库（同歌名/歌手，评分 95 vs 80 → 保留 95）。"""
+    from core.library_db import LibraryDB, to_rel
+    lib.mkdir(parents=True, exist_ok=True)
+    specs = [("晴天.flac", "晴天", "周杰伦", 120, 95.0),
+             ("晴天 (1).flac", "晴天", "周杰伦", 120, 80.0),
+             ("稻香.flac", "稻香", "周杰伦", 60, 90.0)]
+    db = LibraryDB(str(lib)).open()
+    try:
+        for rel, title, artist, size, score in specs:
+            path = lib / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x" * size)
+            st = path.stat()
+            db.upsert_track(
+                rel_path=to_rel(str(lib), str(path)),
+                size=st.st_size, mtime=st.st_mtime,
+                quick_hash="h_" + rel.replace("\\", "_").replace("/", "_"),
+                engine_version=1, analyze_seconds=30,
+                is_fake=False, insufficient=False, score=float(score),
+                fake_reasons=[], spectrum=None,
+                metrics={"meta": {"title": title, "artist": artist,
+                                  "album": "专辑", "track": 1}})
+    finally:
+        db.close()
+
+
 def main() -> int:
     if not EXE.is_file():
         print(f"SKIP：未找到冻结产物 {EXE}（先跑 PyInstaller 打包）")
@@ -174,6 +205,16 @@ def main() -> int:
               and by_name["plans"]["read_only"] is True
               and by_name["show-plan"]["read_only"] is True,
               str(data.get("planned")))
+        plan_subs = {s.get("name"): s.get("implemented")
+                     for s in by_name["plan"].get("subcommands") or []}
+        check("冻结包 BL-005：plan dedupe / tag-write 已声明为已实现、未实现清单清空",
+              data.get("planned_subcommands") == {}
+              and plan_subs.get("dedupe") is True
+              and plan_subs.get("tag-write") is True
+              and (data.get("write_operations") or {}).get("not_implemented") == []
+              and "dedupe" in ((data.get("write_operations") or {}).get("available") or [])
+              and "tag-write" in ((data.get("write_operations") or {}).get("available") or []),
+              f"planned_subcommands={data.get('planned_subcommands')} subs={plan_subs}")
         for command in ("duplicates", "receipts", "advise"):
             proc = run([command, str(lib), "--redact-paths"], tmp, env)
             ok_json = False
@@ -392,13 +433,143 @@ def main() -> int:
               and cdata.get("state") == "cancelled",
               f"exit={proc.returncode} stdout={text[:200]!r}")
 
+        # ---------------- BL-005（v3.2.1）：dedupe / tag-write 冻结链路 ----------------
         proc = run(["plan", "dedupe", str(wlib)], tmp, wenv)
         ok_json, envelope, text = parse(proc)
-        err = (envelope or {}).get("error") or {}
-        check("冻结 plan dedupe：exit 2 / E_NOT_IMPLEMENTED",
-              proc.returncode == 2 and ok_json
-              and err.get("code") == "E_NOT_IMPLEMENTED",
-              f"exit={proc.returncode} stdout={text[:200]!r}")
+        ddata = (envelope or {}).get("data") or {}
+        check("冻结 plan dedupe（无重复组）：exit 0 / 空计划 / 不落计划文件",
+              proc.returncode == 0 and ok_json
+              and (envelope or {}).get("ok") is True
+              and ddata.get("kind") == "dedupe"
+              and ddata.get("saved") is False and ddata.get("plan_id") is None
+              and (ddata.get("stats") or {}).get("groups_total") == 0
+              and biz_names(wlib) == names_before
+              and LOG_LINE.search(text) is None,
+              f"exit={proc.returncode} stdout={text[:300]!r} "
+              f"stderr={proc.stderr[:200]!r}")
+
+        dlib = tmp / "dlib"
+        build_dup_lib(dlib)
+        dnames_before = biz_names(dlib)
+        proc = run(["plan", "dedupe", str(dlib)], tmp, wenv)
+        ok_json, envelope, text = parse(proc)
+        ddata = (envelope or {}).get("data") or {}
+        dplan, ddigest = ddata.get("plan_id"), ddata.get("plan_digest")
+        ditems = ddata.get("items") or []
+        check("冻结 plan dedupe：exit 0 / 只清非保留项 / dst 在 _待清除/",
+              proc.returncode == 0 and ok_json and ddata.get("saved") is True
+              and bool(dplan) and len(ditems) == 1
+              and str(ditems[0].get("src_rel")).replace("\\", "/") == "晴天 (1).flac"
+              and str(ditems[0].get("dst_rel")).replace("\\", "/") == "_待清除/晴天 (1).flac"
+              and biz_names(dlib) == dnames_before
+              and LOG_LINE.search(text) is None,
+              f"exit={proc.returncode} stdout={text[:300]!r}")
+
+        proc = run(["apply", str(dlib), str(dplan), "--confirm",
+                    "--expect-digest", str(ddigest)], tmp, wenv)
+        ok_json, envelope, text = parse(proc)
+        adata = (envelope or {}).get("data") or {}
+        dbatch = int(adata.get("batch_id") or 0)
+        check("冻结 apply dedupe：exit 0 / move / 文件落 _待清除/ + 还原清单",
+              proc.returncode == 0 and ok_json and adata.get("applied") == 1
+              and adata.get("failed") == 0
+              and adata.get("journal_action") == "move"
+              and adata.get("reversible") is True and dbatch >= 1
+              and (dlib / "_待清除" / "晴天 (1).flac").is_file()
+              and not (dlib / "晴天 (1).flac").exists()
+              and (dlib / "晴天.flac").is_file()
+              and (dlib / "_待清除" / ".restore_map.json").is_file(),
+              f"exit={proc.returncode} stdout={text[:300]!r} names={biz_names(dlib)}")
+
+        proc = run(["undo", str(dlib), str(dbatch), "--confirm"], tmp, wenv)
+        ok_json, envelope, text = parse(proc)
+        udata = (envelope or {}).get("data") or {}
+        # 还原清单 `_待清除/.restore_map.json` 是持久记账：undo 不回删（死条目由
+        # GUI「还原清除」打开时 build_restore_plan 自动清理），故对比时排除它
+        dnames_after = [n for n in biz_names(dlib)
+                        if n != "_待清除/.restore_map.json"]
+        check("冻结 undo dedupe：文件移回原位",
+              proc.returncode == 0 and ok_json and udata.get("ok") == 1
+              and udata.get("failed") == 0
+              and (dlib / "晴天 (1).flac").is_file()
+              and not (dlib / "_待清除" / "晴天 (1).flac").exists()
+              and dnames_after == dnames_before,
+              f"exit={proc.returncode} stdout={text[:200]!r} names={biz_names(dlib)}")
+
+        # ---------------- tag-write（需本机 ffmpeg 合成 flac；找不到就跳过） ----------------
+        from core.ffmpeg_locator import find_ffmpeg
+        ffmpeg = find_ffmpeg()
+        if not ffmpeg:
+            print("  - 未找到 ffmpeg，跳过冻结 tag-write 链路")
+        else:
+            tlib = tmp / "tlib"
+            tlib.mkdir()
+            song = tlib / "song.flac"
+            mk = subprocess.run(
+                [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-f",
+                 "lavfi", "-i",
+                 "anoisesrc=color=pink:duration=0.8:sample_rate=44100:amplitude=0.2",
+                 "-c:a", "flac", "-metadata", "title=旧歌名",
+                 "-metadata", "artist=旧歌手", "-metadata", "album=旧专辑",
+                 str(song)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace")
+            if mk.returncode != 0 or not song.is_file():
+                print(f"  - 生成样本失败，跳过冻结 tag-write 链路：{mk.stderr[:120]}")
+            else:
+                from core.tag_writer import read_tags
+                edits = tmp / "t_edits.json"
+                edits.write_text(json.dumps(
+                    {"song.flac": {"title": "晴天"}}, ensure_ascii=False),
+                    encoding="utf-8")
+                sha0 = hashlib.sha256(song.read_bytes()).hexdigest()
+                proc = run(["plan", "tag-write", str(tlib), "--edits-json",
+                            str(edits)], tmp, wenv)
+                ok_json, envelope, text = parse(proc)
+                tdata = (envelope or {}).get("data") or {}
+                tplan, tdigest = tdata.get("plan_id"), tdata.get("plan_digest")
+                titems = tdata.get("items") or []
+                ted = (tdata.get("params") or {}).get("edits") or {}
+                tkey = next(iter(ted), "")
+                check("冻结 plan tag-write：exit 0 / 原地改写 / 省略字段保持原值 / 音频未动",
+                      proc.returncode == 0 and ok_json
+                      and tdata.get("kind") == "tag-write"
+                      and tdata.get("saved") is True and len(titems) == 1
+                      and str(titems[0].get("src_rel")).replace("\\", "/") == "song.flac"
+                      and str(titems[0].get("dst_rel")).replace("\\", "/") == "song.flac"
+                      and ted.get(tkey, {}).get("title") == "晴天"
+                      and ted.get(tkey, {}).get("artist") == "旧歌手"
+                      and ted.get(tkey, {}).get("album") == "旧专辑"
+                      and hashlib.sha256(song.read_bytes()).hexdigest() == sha0
+                      and LOG_LINE.search(text) is None,
+                      f"exit={proc.returncode} stdout={text[:300]!r} edits={str(ted)[:160]}")
+
+                proc = run(["apply", str(tlib), str(tplan), "--confirm",
+                            "--expect-digest", str(tdigest)], tmp, wenv)
+                ok_json, envelope, text = parse(proc)
+                tapply = (envelope or {}).get("data") or {}
+                tbatch = int(tapply.get("batch_id") or 0)
+                tags = read_tags(str(song))
+                check("冻结 apply tag-write：exit 0 / tag_write / 标签写入文件",
+                      proc.returncode == 0 and ok_json
+                      and tapply.get("applied") == 1 and tapply.get("failed") == 0
+                      and tapply.get("journal_action") == "tag_write"
+                      and tapply.get("reversible") is True and tbatch >= 1
+                      and tags.get("title") == "晴天"
+                      and tags.get("artist") == "旧歌手"
+                      and tags.get("album") == "旧专辑",
+                      f"exit={proc.returncode} stdout={text[:300]!r} tags={tags}")
+
+                proc = run(["undo", str(tlib), str(tbatch), "--confirm"], tmp, wenv)
+                ok_json, envelope, text = parse(proc)
+                tundo = (envelope or {}).get("data") or {}
+                tags2 = read_tags(str(song))
+                check("冻结 undo tag-write：标签从备份复原",
+                      proc.returncode == 0 and ok_json and tundo.get("ok") == 1
+                      and tundo.get("failed") == 0
+                      and tags2.get("title") == "旧歌名"
+                      and tags2.get("artist") == "旧歌手"
+                      and tags2.get("album") == "旧专辑",
+                      f"exit={proc.returncode} stdout={text[:200]!r} tags={tags2}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
