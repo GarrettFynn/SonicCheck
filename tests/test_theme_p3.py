@@ -4,6 +4,7 @@
 
 import os
 import sys
+import time
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -89,7 +90,12 @@ def test_motion_and_toast(app: QApplication) -> None:
         check("开启动效时创建 120ms 淡入动画",
               anim is not None and anim.duration() == 120
               and test_widget.graphicsEffect() is not None)
-        QTest.qWait(180)
+        # v3.2.2 门禁顺手修：固定 qWait(180) 在满套件负载下偶发超时
+        # （120ms 动画未跑完，全量门禁 1 次失败）；改为轮询至多 2s。
+        deadline = time.monotonic() + 2.0
+        while (test_widget.graphicsEffect() is not None
+               and time.monotonic() < deadline):
+            QTest.qWait(20)
         check("淡入结束清理透明特效",
               test_widget.graphicsEffect() is None)
     finally:

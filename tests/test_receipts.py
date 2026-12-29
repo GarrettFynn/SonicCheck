@@ -583,13 +583,15 @@ def main() -> int:
         b_orig = db_r.begin_batch("restore", "还原清除", backup=False)
         db_r.end_batch(b_orig, "还原清除")
         b_u = db_r.begin_batch("undo", "撤销 restore", backup=False)
-        db_r.append_journal(b_u, J.ACTION_UNDO, src="newA", dst="oldA",
+        # v3.2.2：undo 行口径与 core/journal.py::execute_undo 一致——
+        # src = 撤销前所在位置（原位置 old），dst = 撤销后落点（_待清除 new）
+        db_r.append_journal(b_u, J.ACTION_UNDO, src="oldA", dst="newA",
                             ok=True, reversible=True, undo_of=10)
-        db_r.append_journal(b_u, J.ACTION_UNDO, src="newB", dst="oldB",
+        db_r.append_journal(b_u, J.ACTION_UNDO, src="oldB", dst="newB",
                             ok=True, reversible=True, undo_of=11)
-        db_r.append_journal(b_u, J.ACTION_UNDO, src="newC", dst="oldC",
+        db_r.append_journal(b_u, J.ACTION_UNDO, src="oldC", dst="newC",
                             ok=False, reversible=False, undo_of=12)
-        db_r.append_journal(b_u, "rename", src="newD", dst="oldD",
+        db_r.append_journal(b_u, "rename", src="oldD", dst="newD",
                             ok=True, reversible=True, undo_of=13)
         db_r.end_batch(b_u, "撤销 restore")
 

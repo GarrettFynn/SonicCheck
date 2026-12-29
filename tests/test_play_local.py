@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 os.environ["SONICCHECK_CONFIG_DIR"] = str(
     Path(tempfile.mkdtemp(prefix="play_local_cfg_")))
 
-from PyQt6.QtCore import QSettings  # noqa: E402
+from PyQt6.QtCore import QEvent, QSettings  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope,
@@ -193,6 +193,15 @@ def main():
           "双击任意行：用系统默认播放器播放该音频" in GUIDE_TEXT
           and "单击任意行：在右侧 Inspector 查看完整详情" in GUIDE_TEXT
           and "查看该文件完整详情（可打开所在文件夹）" not in GUIDE_TEXT)
+
+    # v3.2.2 门禁顺手修：解释器退出阶段偶发 access violation（断言 14/14
+    # 全绿后崩在退出；退出码 -1073741819 = 0xC0000005，单跑复现 1/5），
+    # 与 BL-027 同类：显式按「控件 → 应用」顺序释放，不用 os._exit。
+    w.close()
+    del w, rt, sp
+    app.processEvents()
+    QApplication.sendPostedEvents(None, int(QEvent.Type.DeferredDelete))
+    app.processEvents()
 
     print(f"\n全部 {len(PASS)} 项通过")
     return 0
