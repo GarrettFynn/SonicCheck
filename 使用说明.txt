@@ -99,6 +99,7 @@ FLAC、APE、WAV、AIFF（以及同目录下的 .lrc 歌词文件）
     130 被用户中断（已完成条目已入库）
 
   写操作三步走：plan 生成计划（不动音乐）→ show-plan 看明细 → apply --confirm 执行；后悔就 undo <批次号> --confirm。
+  （v3.2.2 收尾小批，源码已落、未发版：undo 撤销 dedupe / 隔离区批次后同步清理 _待清除/.restore_map.json 对应条目；GUI 界面十一处写入口全部共用同一把写锁）
   全程与界面共用同一把曲库写锁，大改前建议先开安全模式或备份。
   详细说明见仓库 docs/design/AI_CLI.md 与 README 的「AI CLI（SonicCheckCLI）」一节。
 

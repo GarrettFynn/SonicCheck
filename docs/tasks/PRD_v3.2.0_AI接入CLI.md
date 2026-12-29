@@ -1,6 +1,6 @@
 # SonicCheck v3.2.0 AI 接入 CLI 产品需求文档（PRD）
 
-> 状态：评审稿 v1.3（2026-12-27；按 Phase 3 实施结果回写 7 处偏差，见变更记录）｜建议版本：v3.2.0 独立里程碑
+> 状态：评审稿 v1.4（2026-12-29；按 v3.2.1 补丁批次实施结果回写偏差 #7：`plan dedupe` / `plan tag-write` 已落地，见变更记录）｜建议版本：v3.2.0 独立里程碑
 > 上游计划书：
 >
 > [TASK_AI_CLI 接口.md](TASK_AI_CLI接口.md)
@@ -27,11 +27,11 @@
 | # | 决定                | 建议                                                                                      | 不拍板的后果               |
 | - | ----------------- | --------------------------------------------------------------------------------------- | -------------------- |
 | ① | 是否立项、版本归属         | **批准，作为 v3.2.0 独立里程碑**（不做 v3.1.x 小版本）                                                   | 无排期，v3.2.0 主线空转      |
-| ② | 首发范围              | **只读闭环（Phase 0–2）+ 受控写操作：重命名 / 目录归整 + 撤销（Phase 3）**；dedupe /tag-write 写命令、LLM 建议、MCP 后置 | 范围蔓延，Phase 3 误写风险变大  |
+| ② | 首发范围              | **只读闭环（Phase 0–2）+ 受控写操作：重命名 / 目录归整 + 撤销（Phase 3）**；`dedupe` / `tag-write` 原定后置，已于 **v3.2.1 补丁批次**补齐（源码已落、未发版）；LLM 建议、MCP 后置 | 范围蔓延，Phase 3 误写风险变大  |
 | ③ | 产品红线              | 认可「默认只读、写操作必须 plan → apply --confirm、全程可撤销、不提供删除命令」                                     | 安全约束进不了验收            |
 | ④ | 计划书 § 十三 的 7 项待拍板 | 按本文 §8 的默认建议执行（都是可逆决定）                                                                  | 开工前仍要逐项确认，卡住 Phase 0 |
 
-**按默认建议执行时的口径（评审不反对即生效）**：独立 console 程序 `SonicCheckCLI.exe`；同一个发布 zip 里附 `SonicCheckCLI/` 子目录；计划文件式存储、不动 `SCHEMA_VERSION=6`；建议层首期只做规则建议；写操作首期只开放 rename /organize + undo；MCP 不进 v3.2.0。
+**按默认建议执行时的口径（评审不反对即生效）**：独立 console 程序 `SonicCheckCLI.exe`；同一个发布 zip 里附 `SonicCheckCLI/` 子目录；计划文件式存储、不动 `SCHEMA_VERSION=6`；建议层首期只做规则建议；写操作 v3.2.0 正式发布面为 rename /organize + undo，`dedupe` / `tag-write` 于 **v3.2.1 补丁批次**落地（源码已落、未发版；正式发布版本仍为 v3.2.0）；MCP 不进 v3.2.0。
 
 **核对代码后新发现 3 个阻塞依赖（计划书没写，详见 §2.2）**：
 
@@ -81,7 +81,7 @@
 | B-03 | 发布形态：两个 zip 还是同一 zip 附目录 | 待拍板（A/B 两案） | **同一 zip 附** `SonicCheckCLI/` **子目录**（解压即用、发布资产不翻倍）。初始门槛：zip 增量 ≤ 100MB；超出或打包不稳则退回两个 zip（门槛可按实测调整）；BL-028 已按 B-16 拍板（CLI 不带 ffmpeg，门槛不变） |
 | B-04 | 计划存储：文件式还是入库升 schema 7                               | 待拍板（倾向文件式）                     | **文件式** `<曲库>/.soniccheck/ai/plans/<plan_id>.json`（带 TTL 与指纹），不动 `SCHEMA_VERSION=6`                          |
 | B-05 | 建议层：首期只做规则还是同期接 LLM                                  | 待拍板（倾向规则先行）                    | **首期只做规则建议**（带 `rule_id / evidence / source`）；LLM 建议后置、默认关闭                                                  |
-| B-06 | 写操作首期范围：只 rename/organize 还是含 dedupe/tag-write       | 待拍板（倾向 rename/organize + undo） | **rename / organize + undo**；dedupe /tag-write 写命令后置                                                         |
+| B-06 | 写操作首期范围：只 rename/organize 还是含 dedupe/tag-write       | 待拍板（倾向 rename/organize + undo） | **v3.2.0 正式发布面：rename / organize + undo**；`dedupe` / `tag-write` 已于 **v3.2.1 补丁批次**落地（源码已落、未发版；`capabilities` 四子命令全部可用、`planned_subcommands={}`） |
 | B-07 | MCP 适配是否进 v3.2.0                                     | 待拍板                            | **不进**；CLI 稳定后再评估                                                                                            |
 | B-08 | 未扫描目录调用 `query / duplicates / report / advise` 的行为   | 未定义                            | **不隐式触发扫描**：返回空结果 + `warnings`（提示先 `scan`），退出码 0。若评审要更严格，可改独立错误码                                             |
 | B-09 | `scan` 中途取消（Ctrl+C）的语义 | 未定义 | 已完成条目照常落库；stdout 输出 `ok:false` + `error.code="E_INTERRUPTED"`；退出码 **130**（2026-12-27 拍板，见 EX-15）；未完成行按「已取消」处理 |
@@ -211,7 +211,7 @@ AI 助手（或用户）
 
 | 步骤 | 动作                                                           | 系统行为                                                                                  | 用户（AI）可见结果                                               |
 | -- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| 1  | `plan rename\|organize <曲库> …`（范围 `--verdict` / `--rel-path` / `--search`，`--ttl-minutes 5..10080` 默认 1440；不提供 `--select` / `--out`；`plan dedupe` / `plan tag-write` 未实现，`E_NOT_IMPLEMENTED` 退出码 2，BL-005 后置） | 生成 `plan_id`、影响文件清单、每个文件前后值、风险项、`safe_mode` 状态、文件指纹（mtime + size，必要时 hash）；**只写计划文件** `<曲库>/.soniccheck/ai/plans/<plan_id>.json`，不写业务文件、不写状态库 | 计划摘要 JSON + `plan_id`（空计划 `plan_id:null`、不落盘、exit 0）                                    |
+| 1  | `plan rename\|organize\|dedupe\|tag-write <曲库> …`（范围 `--verdict` / `--rel-path` / `--search`，`--ttl-minutes 5..10080` 默认 1440；不提供 `--select` / `--out`；`dedupe` / `tag-write` 于 v3.2.1 补丁批次落地、源码已落未发版，v3.2.0 正式包内仍为 `E_NOT_IMPLEMENTED` 退出码 2） | 生成 `plan_id`、影响文件清单、每个文件前后值、风险项、`safe_mode` 状态、文件指纹（mtime + size，必要时 hash）；**只写计划文件** `<曲库>/.soniccheck/ai/plans/<plan_id>.json`，不写业务文件、不写状态库 | 计划摘要 JSON + `plan_id`（空计划 `plan_id:null`、不落盘、exit 0）                                    |
 | 2  | （AI 或人审阅）`show-plan <dir> <plan_id>`；不同意 → `cancel-plan <dir> <plan_id>` | 只读展示全量（终态 / 过期计划照常 exit 0 + warning） / 取消：写 `state=cancelled` 并**保留计划文件**（不删除，`show-plan` 仍可查；不碰业务文件）                                                                 | 影响清单 / 取消结果                                              |
 | 3  | `apply <dir> <plan_id> --confirm`（可选 `--expect-digest <sha256>`、`--safe-mode auto\|on\|off`）                                  | 校验四件事：计划存在未过期未取消（否则 10）、`--confirm` 已传（缺 → `E_CONFIRM_REQUIRED` 11；`--expect-digest` 与计划摘要不符 → `E_CONFIRM_MISMATCH` 11）、所有目标文件指纹未变（冲突 → 12，计划置 `conflict`）、无冲突锁（`<dir>/.soniccheck/write.lock`，被占 → `E_LIB_LOCKED` 14）。全部通过 → 执行 → 写 journal 批次 + 整库 `.bak` → 计划置 `applied` | 成功：`batch_id`、变更数、回执位置、撤销命令；失败：`error.code` + 退出码（详见 §6） |
 | 4  | `undo <dir> <batch_id> --dry-run`（只读预览）→ `undo <dir> <batch_id> --confirm`（执行，可 `--entry <source>:<id>` 条目级；`--dry-run` 与 `--confirm` 同给以预览为准） | 预览只读不加锁；执行复用 `core/receipts.py` 的撤销校验与执行，持同一把写锁；安全模式开启时执行被拒（12，`--safe-mode off` 放行、`--dry-run` 不受限） | `ok` / `fail` / `skipped` 数量与原因；整批撤销跳过明细给四类原因                          |
@@ -336,7 +336,7 @@ AI 助手（或用户）
 | 3 | 发布形态    | 同一 zip 附 `SonicCheckCLI/` 子目录（初始门槛：增量 ≤ 100MB） | 一个包解压即用；发布资产不翻倍；超门槛再退回两个 zip                             |
 | 4 | 计划存储    | 文件式，不改 schema 6                                | 避免迁移风险与旧版打开新库的隔离重建问题                                     |
 | 5 | 建议层范围   | 首期只做规则建议                                       | 离线可用，不引入预算 / 隐私 / 确认流程                                   |
-| 6 | 写操作首期范围 | rename / organize + undo                       | 风险最小，复用既有 journal /receipts；dedupe /tag-write 后续         |
+| 6 | 写操作首期范围 | v3.2.0 正式面：rename / organize + undo；`dedupe` / `tag-write` 于 v3.2.1 补丁批次补齐（未发版） | 风险最小，复用既有 journal /receipts；`dedupe` / `tag-write` 已在 v3.2.1 落地（BL-005 闭环），不改判定口径         |
 | 7 | MCP 适配  | CLI 稳定后评估                                      | 不同时做两层协议                                                 |
 
 
@@ -447,3 +447,4 @@ python dev/audit_slots_dynamic.py  # 若改动 GUI 接线 / 六态封装必跑
 | 2026-12-27 | v1.1 | 拍板回写：EX-12 退出码定 13、EX-15 定 130、EX-16 定 6（`E_PARTIAL_FAILED`，fail 列表放 `error.details`）；新增 EX-20（`scan` 部分失败，同用 6）与 B-16（CLI 不带 ffmpeg，定位同包 GUI 的 ffmpeg 或 PATH）；§7.1 退出码枚举补 6 / 130；修正门禁基线 48 → 51 |
 | 2026-12-27 | v1.2 | DEP-01 现状更新为已落地（BL-001）：六态单一实现 + 机器键在 `core/verdicts.py`，`widgets/result_model.py` / `widgets/result_style.py` 改再导出；Phase 1 的六态字段与「同源」验收改用 `verdict_key / verdict_counts`（口径见 `docs/design/VERDICT_STATES.md` §6）；门禁基线 51 → 52 |
 | 2026-12-27 | v1.3 | 按 Phase 3 实施结果回写 7 处偏差（与 `docs/design/WRITE_SERVICE.md` §4 对齐）：① 写命令一律带 `<dir>`（US-09/10/11、§5 流程图、F-2、F-4、AC-P3-2~5）；② EX-17 安全模式只对 `apply` rename 成立，`organize` 与 `undo` 执行被拒（12）；③ `cancel-plan` 写 `cancelled` 并保留计划文件（不删除）；④ `--confirm` 为 flag，`E_CONFIRM_MISMATCH` 用于 `--expect-digest` 不符（EX-06）；⑤ `undo` 执行需 `--confirm`，另提供 `--dry-run` 只读预览与 `--entry` 条目级；⑥ 计划范围参数 `--verdict` / `--rel-path` / `--search` + `--ttl-minutes` 默认 1440，不提供 `--select` / `--out`；⑦ `plan dedupe` / `plan tag-write` 明确 `E_NOT_IMPLEMENTED`（2，BL-005 后置）。顺手：EX-09 补锁文件路径；门禁基线 51 → 61 |
+| 2026-12-29 | v1.4 | 回写偏差 #7（v3.2.1 补丁批次）：`plan dedupe` / `plan tag-write` 已于 v3.2.1 落地（源码已落、未发版；正式发布版本仍为 v3.2.0），同步更新 §0 ②、B-06、F-2 步骤 1、§8 表第 6 行；`dedupe` 只把非保留项移入 `_待清除/`、可 undo，`tag-write` 走 `--edits-json` 逐文件字段映射，安全模式双拒（12） |

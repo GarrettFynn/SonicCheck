@@ -228,7 +228,8 @@ v3.2.0 起，发布包内多了一个面向 AI 助手与脚本的机器优先命
 | `undo <dir> <batch_id> [--dry-run] [--confirm]` | 撤销批次（`--dry-run` 只读预览，`--entry` 可指定条目） | 写文件 + 写库 |
 | `cancel-plan <dir> <plan_id>` | 取消计划（计划文件保留，仍可 `show-plan`） | 只写计划文件 |
 
-> **v3.2.1 补丁批次（源码已落、未发版；当前正式发布版本仍为 v3.2.0）**：`plan` 的四个二级子命令全部实现——`plan dedupe`（与 `duplicates` 同源；非保留项移入 `<曲库>/_待清除/`，只移动不删除；可 `apply --confirm` → `undo`）与 `plan tag-write --edits-json <文件>`（逐文件字段映射 `{文件路径: {字段: 值}}`，字段仅 `title / artist / album / track / year / cover`；省略字段保持原值、`""` 清空；原地改写前先备份，可撤销）；两者在安全模式下拒绝生成计划；GUI 写回标签 / 去重清除 / 隔离区处置也切到同一服务层与写锁（GUI 共八处写入口）。v3.2.0 正式包内不含这两个子命令（调用返回 `E_NOT_IMPLEMENTED`）。
+> **v3.2.1 补丁批次（源码已落、未发版；当前正式发布版本仍为 v3.2.0）**：`plan` 的四个二级子命令全部实现——`plan dedupe`（与 `duplicates` 同源；非保留项移入 `<曲库>/_待清除/`，只移动不删除；可 `apply --confirm` → `undo`）与 `plan tag-write --edits-json <文件>`（逐文件字段映射 `{文件路径: {字段: 值}}`，字段仅 `title / artist / album / track / year / cover`；省略字段保持原值、`""` 清空；原地改写前先备份，可撤销）；两者在安全模式下拒绝生成计划；GUI 写回标签 / 去重清除 / 隔离区处置也切到同一服务层与写锁。v3.2.0 正式包内不含这两个子命令（调用返回 `E_NOT_IMPLEMENTED`）。
+> **v3.2.2 收尾小批（源码已落、未发版）**：GUI 剩余三处写入口（还原清除 / 歌单复制 / 格式解锁产出）也接入同一把曲库写锁（GUI 共 **11 处**写入口，全部持锁）；`undo` 撤销 dedupe / 隔离区批次后同步清理 `_待清除/.restore_map.json` 对应条目（全空删除清单）。
 
 全局参数：`--format`（按命令白名单，json / text / jsonl / md / html / csv）、`--pretty`、`--out <path>`（**只在成功时**原子写，失败不写文件）、`--log-file <path>`、`--quiet`（不抑制 ERROR）、`--redact-paths`（把输出与报告 / 导出正文里的曲库根路径替换为 `<ROOT>`）、`--version`、`-h/--help`。全局参数可放在子命令前后；未知选项一律 `E_BAD_ARGS`。
 
@@ -250,7 +251,7 @@ SonicCheckCLI.exe apply D:\Music <plan_id> --confirm
 SonicCheckCLI.exe undo D:\Music <batch_id> --confirm
 ```
 
-- 写命令会先取曲库写锁 `<曲库>/.soniccheck/write.lock`，与 GUI 写入口**同一把锁**（GUI 八处写入口已切到同一服务层：改名 / 归整 / 写标签 / 撤销上一批 / 回执撤销 / 写回标签 / 去重清除 / 隔离区处置；v3.2.1 补丁含后三者）；锁被占用返回 `E_LIB_LOCKED`（退出码 14，`retryable=true`）。
+- 写命令会先取曲库写锁 `<曲库>/.soniccheck/write.lock`，与 GUI 写入口**同一把锁**（GUI 共 **11 处**写入口全部持锁：改名 / 归整 / 写标签 / 撤销上一批 / 回执撤销 / 写回标签 / 去重清除 / 隔离区处置 / 还原清除 / 歌单复制 / 格式解锁产出，v3.2.2 起无未加锁入口）；锁被占用返回 `E_LIB_LOCKED`（退出码 14，`retryable=true`）。
 - 设置里开启安全模式（或命令行 `--safe-mode on`）：`apply` 的 rename 改为复制到安全输出目录（`reversible:false`），organize / dedupe / tag-write 与 undo 执行会被拒绝（`E_STATE_CONFLICT`）。
 - 计划带 TTL（默认 1440 分钟），过期 / 已取消 / 已执行分别返回不同错误码；`--expect-digest` 可防计划被篡改。
 
@@ -357,7 +358,7 @@ SonicCheck/
 - [x] M15（v2.6.0 回执版）：统一决策账本 `decision_log`（schema 6）；回执中心「整理记录…」；批次级 + 条目级撤销；回执导出 Markdown / CSV / HTML
 - [x] M16（v3.0.0 工作台版）：非模态工作台（多盘健康卡 / 跨库查歌 / 跨库查重 / 整理记录 + 快捷入口）；便携凭据保险箱（scrypt + AES-256-GCM）；AI Provider 能力化与发送预览；跨库查询/查重限额与进度
 - [x] M17（v3.1.0 Modern Dark 改版）：Modern Dark 主题与 `widgets/ui_kit/` 组件集；单壳五项左导航 + 只读 Inspector（详情/对比/结果/处置预填）；动作注册表 21 项 / Ctrl+K 命令面板 / 快捷键帮助；结果表徽章与统计卡、加载/空/错误三态；双击结果行调用系统默认播放器（只读）；判定口径与状态库 schema 不变
-- [x] M18（v3.2.0 AI 接入 CLI）：`SonicCheckCLI` 18 命令（只读 12 + 受控写 6），JSON envelope / 26 错误码 / 14 档退出码 / `--redact-paths`；`plan → show-plan → apply --confirm → undo` 写操作闭环（写锁 + `.bak` + journal 可撤销）；四个 Qt-free 服务层模块，GUI 五处写入口共用同一服务层与写锁；含便携模式入口补回与主题对比度达标（**v3.2.1 补丁批次，源码已落、未发版**：`plan dedupe` / `plan tag-write` 补齐，GUI 写入口扩到八处）
+- [x] M18（v3.2.0 AI 接入 CLI）：`SonicCheckCLI` 18 命令（只读 12 + 受控写 6），JSON envelope / 26 错误码 / 14 档退出码 / `--redact-paths`；`plan → show-plan → apply --confirm → undo` 写操作闭环（写锁 + `.bak` + journal 可撤销）；四个 Qt-free 服务层模块，GUI 五处写入口共用同一服务层与写锁；含便携模式入口补回与主题对比度达标（**v3.2.1 补丁批次，源码已落、未发版**：`plan dedupe` / `plan tag-write` 补齐，GUI 写入口扩到八处；**v3.2.2 收尾小批，源码已落、未发版**：GUI 写入口扩到十一处并全部持锁，undo dedupe 清 restore_map）
 
 ---
 
