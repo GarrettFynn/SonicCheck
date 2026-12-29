@@ -39,7 +39,7 @@ from core import receipts as receipts_mod
 from core.incremental import MTIME_TOL
 from core.journal import (ACTION_COPY, ACTION_MOVE, ACTION_ORGANIZE,
                           ACTION_RENAME, ACTION_TAG_RENAME, ACTION_TAG_WRITE,
-                          REVERSIBLE_ACTIONS, record_ops)
+                          ACTION_UNDO, REVERSIBLE_ACTIONS, record_ops)
 from core.library_db import LibraryDB
 from core.organizer import (DEFAULT_TEMPLATE, build_organize_plan,
                             execute_organize_plan, validate_template)
@@ -1106,6 +1106,42 @@ def preview_undo(db, batch_id, entry_ids=None) -> dict:
             "undone_count": int(detail.undone_count or 0)}
 
 
+def prune_dedupe_restore_map(db, undo_batch_id: int,
+                             selected_journal_ids=None) -> None:
+    """撤销 dedupe / 隔离区批次后，清理 ``_待清除/.restore_map.json`` 死条目。
+
+    v3.2.2：只看本次 undo 批次里 ``ok`` 且 ``action == ACTION_UNDO`` 的行，
+    取 ``src`` 父目录名为 ``_待清除`` 的路径（即 manifest 的 key）按目录分组
+    调 ``prune_restore_map``；``selected_journal_ids`` 给定时只处理
+    ``undo_of`` 命中的条目（条目级撤销）。清理失败不影响已成功的撤销。
+    """
+    from core.deduper import CLEAR_DIR_NAME, prune_restore_map
+    try:
+        rows = db.journal_of_batch(int(undo_batch_id))
+    except Exception:  # noqa: BLE001 —— 清理是尽力而为，不改判撤销结果
+        return
+    sel = (set(int(x) for x in selected_journal_ids)
+           if selected_journal_ids is not None else None)
+    by_dir = {}
+    for e in rows:
+        if not e.get("ok") or e.get("action") != ACTION_UNDO:
+            continue
+        if sel is not None and int(e.get("undo_of") or 0) not in sel:
+            continue
+        src = str(e.get("src") or "")
+        if not src:
+            continue
+        p = Path(src)
+        if p.parent.name != CLEAR_DIR_NAME:
+            continue
+        by_dir.setdefault(str(p.parent), []).append(src)
+    for clear_dir, paths in by_dir.items():
+        try:
+            prune_restore_map(clear_dir, paths)
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def undo_batch(db, batch_id, entry_ids=None) -> dict:
     """执行撤销（**调用方保证已持锁**）；批次不存在 → 零写入。"""
     detail = _receipt_detail(db, batch_id)
@@ -1116,6 +1152,11 @@ def undo_batch(db, batch_id, entry_ids=None) -> dict:
     except sqlite3.Error as exc:
         raise WriteOpError("E_INTERNAL", f"撤销执行失败：{exc}",
                            {"batch_id": int(batch_id)}) from exc
+    if (undo_batch_id
+            and str(detail.kind or "") in ("dedupe", "quarantine")):
+        # v3.2.2：从 _待清除/ 移回原位的撤销（dedupe / 隔离区处置）清掉
+        # restore_map 里对应死条目（部分撤销只清本次成功撤销的条目）。
+        prune_dedupe_restore_map(db, int(undo_batch_id))
     skip_list = [dict(s) for s in skipped or []]
     if whole:
         skip_list = _derive_skips(detail, [], skip_list, only_blocked=True)

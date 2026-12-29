@@ -1342,6 +1342,36 @@ def section_l(w) -> None:
           and probe_write_lock(str(d))["locked"] is False,
           f"{top_r['kind']} / {logs(w)[-120:]}")
 
+    # 撤销 restore 批次：文件回 _待清除/，还原清单必须按 new(_待清除)→old(原位) 回补
+    _Box.reset()
+    with patch_ac(QMessageBox=_Box):
+        w.on_undo_batch()
+    rmap_r = load_restore_map(str(clear))
+    check("L2b 撤销 restore 批次：文件回 _待清除/ + 还原清单方向正确",
+          (clear / "dup1.flac").is_file()
+          and not (d / "dup1.flac").exists()
+          and rmap_r == {str(clear / "dup1.flac"): str(d / "dup1.flac"),
+                         str(clear / "dup1.lrc"): str(d / "dup1.lrc")},
+          str(rmap_r))
+
+    # GUI「撤销上一批」dedupe：移回原位 + 同步清 restore_map 死条目
+    _Box.reset()
+    _FakeCompare.calls = []
+    d_u, _items_u = new_dup_lib(w)
+    with patch_ac(CompareDialog=_FakeCompare, QMessageBox=_Box):
+        w.ops._run_dedupe(None)
+    clear_u = d_u / CLEAR_DIR_NAME
+    check("L2c 夹具：GUI 去重已写还原清单", (clear_u / ".restore_map.json").is_file())
+    _Box.reset()
+    with patch_ac(QMessageBox=_Box):
+        w.on_undo_batch()
+    check("L2d 撤销上一批 dedupe：move 回原位 + restore_map 同步清理",
+          (d_u / "dup1.flac").is_file()
+          and (d_u / "dup1.lrc").is_file()
+          and not (clear_u / "dup1.flac").exists()
+          and not (clear_u / ".restore_map.json").exists(),
+          f"files={rel_files(d_u)}")
+
     # ---- on_playlist：弹窗在锁外；接受后持锁复制 + 记账 ----
     import widgets.playlist_dialog as _PD
     orig_pd = _PD.PlaylistDialog

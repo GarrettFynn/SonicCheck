@@ -997,8 +997,48 @@ def section_k() -> None:
         check("K11e 草稿补 root 后还原清单写对位置（空 root 会静默丢失）",
               rmap4 == {str(lib4 / CLEAR_DIR_NAME / "s(1).flac"):
                         str(lib4 / "s(1).flac")}, str(rmap4))
+        # v3.2.2：撤销隔离区批次（kind=quarantine，同样移入 _待清除/）也清 restore_map
+        u4 = wo.undo_batch(db4, b4["id"])
+        check("K11f undo 隔离区批次：还原清单同步清空删除 + 文件回原位",
+              u4["ok"] == 1 and u4["failed"] == 0
+              and (lib4 / "s(1).flac").is_file()
+              and not (lib4 / CLEAR_DIR_NAME / ".restore_map.json").exists(),
+              f"{u4} / manifest={(lib4 / CLEAR_DIR_NAME / '.restore_map.json').exists()}")
     finally:
         db4.close()
+
+    # v3.2.2：dedupe 条目级 / 整批 undo 的 restore_map 清理
+    lib5 = _lib("lib_k5", {"x.flac": b"x" * 100, "x(1).flac": b"x" * 100,
+                           "y.flac": b"y" * 50, "y(1).flac": b"y" * 50})
+    g5x = DupGroup(label="X", items=[_item(lib5 / "x.flac", title="x"),
+                                     _item(lib5 / "x(1).flac", title="x")])
+    g5y = DupGroup(label="Y", items=[_item(lib5 / "y.flac", title="y"),
+                                     _item(lib5 / "y(1).flac", title="y")])
+    d5 = wo.plan_dedupe(lib5, [g5x, g5y], settings=_settings())
+    c5 = wo.create_plan(lib5, d5)
+    db5 = LibraryDB(str(lib5)).open()
+    try:
+        r5 = wo.apply_plan(db5, c5["record"], safe_mode=False, with_results=True)
+        rows5 = [(e["id"], e["dst"]) for e in
+                 db5.journal_of_batch(r5["batch_id"]) if e["ok"]]
+        rmap5 = load_restore_map(str(lib5 / CLEAR_DIR_NAME))
+        u5 = wo.undo_batch(db5, r5["batch_id"],
+                           entry_ids=[("journal", rows5[0][0])])
+        rmap5b = load_restore_map(str(lib5 / CLEAR_DIR_NAME))
+        check("K11g undo dedupe 条目级：只清本次撤销条目的 mapping，其余保留",
+              len(rows5) == 2 and u5["ok"] == 1 and len(rmap5) == 2
+              and rows5[0][1] not in rmap5b and rows5[1][1] in rmap5b
+              and len(rmap5b) == 1,
+              f"rows={rows5} undo={u5} map={rmap5b}")
+        u5b = wo.undo_batch(db5, r5["batch_id"])
+        check("K11h undo dedupe 整批：全部撤销后删除 .restore_map.json",
+              u5b["ok"] == 1 and u5b["failed"] == 0
+              and (lib5 / "x(1).flac").is_file()
+              and (lib5 / "y(1).flac").is_file()
+              and not (lib5 / CLEAR_DIR_NAME / ".restore_map.json").exists(),
+              f"{u5b} / manifest={(lib5 / CLEAR_DIR_NAME / '.restore_map.json').exists()}")
+    finally:
+        db5.close()
 
     # ---------------- tag-write ----------------
     from core.ffmpeg_locator import find_ffmpeg

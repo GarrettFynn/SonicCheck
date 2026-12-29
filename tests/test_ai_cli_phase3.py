@@ -1409,6 +1409,9 @@ def t_bl005_dedupe(cfg):
           and (lib / "晴天 (1).flac").is_file()
           and not (clear / "晴天 (1).flac").exists(),
           str(file_names(lib))[:200])
+    check("undo dedupe：还原清单同步清理（全空删除 .restore_map.json）",
+          not (clear / ".restore_map.json").exists(),
+          str(file_names(clear))[:200])
 
     # ---------------- 范围三件套只筛被清除的候选文件 ----------------
     lib2 = _build_titled_lib("bl005scope", [

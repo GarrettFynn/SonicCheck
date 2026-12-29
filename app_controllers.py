@@ -3476,10 +3476,16 @@ class FileOpsController(QObject):
                     continue
                 src, dst = e.get("src"), e.get("dst")
                 if src and dst:
-                    moved.append((src, dst))
+                    # 撤销 restore 时 src=原位置、dst=_待清除/...；还原清单
+                    # 要写 new(_待清除)→old(原位置)，故 (dst, src)
+                    moved.append((dst, src))
             if moved:
                 record_restore_map(
                     str(Path(self.mw._current_folder) / CLEAR_DIR_NAME), moved)
+        elif original_batch.get("kind") in ("dedupe", "quarantine"):
+            # v3.2.2：撤销去重 / 隔离区批次把文件移回原位后，同步清 restore_map 死条目
+            write_ops.prune_dedupe_restore_map(
+                db, undo_batch_id, selected_journal_ids)
         refresh = getattr(self.mw, "_refresh_restore_enabled", None)
         if callable(refresh):
             refresh()
