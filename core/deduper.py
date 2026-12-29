@@ -300,11 +300,13 @@ def load_restore_map(clear_dir: str) -> dict:
         return {}
 
 
-def build_restore_plan(clear_dir: str) -> tuple:
+def build_restore_plan(clear_dir: str, *, prune: bool = True) -> tuple:
     """从 manifest 建还原计划：_待清除 里的文件移回原始位置。
 
     返回 (plan, skipped)：skipped 为 (path, 原因)——源已不在（已还原过）
-    或原位置已被占用的项；同时清理 manifest 中源已不在的死条目。
+    或原位置已被占用的项；``prune=True``（默认）同时清理 manifest 中源
+    已不在的死条目并写回活条目。``prune=False`` 为**只读预览**：不写
+    manifest（供 GUI 在确认弹窗前 / 取写锁前使用，保证锁被占时零写入）。
     """
     mapping = load_restore_map(clear_dir)
     plan: list = []
@@ -324,16 +326,17 @@ def build_restore_plan(clear_dir: str) -> tuple:
                            'audio' if src.suffix.lower() != '.lrc' else 'lrc',
                            "还原"))
         alive[new_path] = old_path
-    # 写回活条目（死条目清除；全空则删 manifest）
-    manifest = Path(clear_dir) / RESTORE_MANIFEST
-    try:
-        if alive:
-            manifest.write_text(json.dumps(alive, ensure_ascii=False,
-                                           indent=1), encoding='utf-8')
-        elif manifest.is_file():
-            manifest.unlink()
-    except OSError:
-        pass
+    if prune:
+        # 写回活条目（死条目清除；全空则删 manifest）
+        manifest = Path(clear_dir) / RESTORE_MANIFEST
+        try:
+            if alive:
+                manifest.write_text(json.dumps(alive, ensure_ascii=False,
+                                               indent=1), encoding='utf-8')
+            elif manifest.is_file():
+                manifest.unlink()
+        except OSError:
+            pass
     return plan, skipped
 
 

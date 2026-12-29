@@ -126,11 +126,16 @@ class _KeyImportWorker(QRunnable):
 class UnlockDialog(QDialog):
     """构造后可读 self.results（UnlockResult 列表）"""
 
-    def __init__(self, default_out: str = "", parent: QWidget = None):
+    def __init__(self, default_out: str = "", parent: QWidget = None,
+                 lock_factory=None):
         super().__init__(parent)
         self.setWindowTitle("格式解锁（ncm / mflac / qmc… → flac / wav）")
         self.resize(640, 560)
         self.results: list = []
+        # v3.2.2：可选写锁工厂（返回上下文管理器，__enter__ -> bool）。
+        # 只在「开始解锁」到 worker 完成期间持有；None 时保持旧行为（不加锁）。
+        self._lock_factory = lock_factory
+        self._lock_cm = None
         self._files: list = []
         self._cancel = threading.Event()
         self._cancel_import = threading.Event()
@@ -423,6 +428,26 @@ class UnlockDialog(QDialog):
             return str(Path(self._files[0]).parent / "已解锁")
         return ""
 
+    # ---------------- 曲库写锁（v3.2.2） ----------------
+    def _acquire_write_lock(self) -> bool:
+        """开始写输出前取锁；锁被占 / 不可用 → False（调用方零写入中止）。"""
+        if self._lock_factory is None:
+            return True
+        cm = self._lock_factory()
+        if not cm.__enter__():
+            return False
+        self._lock_cm = cm
+        return True
+
+    def _release_write_lock(self) -> None:
+        """幂等放锁：完成、取消、关闭 / reject 路径都调用。"""
+        cm, self._lock_cm = self._lock_cm, None
+        if cm is not None:
+            try:
+                cm.__exit__(None, None, None)
+            except Exception:  # noqa: BLE001 —— 放锁异常不能盖住收尾
+                logger.exception("释放格式解锁写锁失败")
+
     # ---------------- 执行 ----------------
     def _on_start(self) -> None:
         # 审查修复③：运行中按钮文字是"取消"，但接线仍指向本函数且被
@@ -438,35 +463,45 @@ class UnlockDialog(QDialog):
         out_dir = self._out_dir()
         if not out_dir:
             return
-        # 批 4 D1：开跑前清掉上次崩溃残留的解锁临时文件（只按 unlock_ 前缀）
-        removed = sweep_unlock_temp_dir(out_dir)
-        if removed:
-            logger.info("已清理 %d 个历史临时文件（%s）", removed, out_dir)
-            self.status_label.setText(f"已清理 {removed} 个历史临时文件")
-        target = {0: 'auto', 1: 'flac', 2: 'wav'}[
-            self.combo_fmt.currentIndex()]
-        self._running = True
-        self._cancel.clear()
-        self.results = []
-        reset_tag_breaker()   # B6：熔断器按批次重置
-        self._fetch_tags_wanted = self.check_tags.isChecked()
-        self._breaker_notified = False
-        self.progress.setVisible(True)
-        self.progress.setRange(0, len(self._files))
-        self.progress.setValue(0)
-        self.btn_start.setText("取消")
-        self.btn_add_files.setEnabled(False)
-        self.btn_add_folder.setEnabled(False)
-        self.btn_clear.setEnabled(False)
+        if not self._acquire_write_lock():
+            self.status_label.setText(
+                "曲库写锁被占用或不可用，未开始解锁（未写入任何文件）")
+            return
+        try:
+            # 批 4 D1：开跑前清掉上次崩溃残留的解锁临时文件（只按 unlock_ 前缀）
+            removed = sweep_unlock_temp_dir(out_dir)
+            if removed:
+                logger.info("已清理 %d 个历史临时文件（%s）", removed, out_dir)
+                self.status_label.setText(f"已清理 {removed} 个历史临时文件")
+            target = {0: 'auto', 1: 'flac', 2: 'wav'}[
+                self.combo_fmt.currentIndex()]
+            self._running = True
+            self._cancel.clear()
+            self.results = []
+            reset_tag_breaker()   # B6：熔断器按批次重置
+            self._fetch_tags_wanted = self.check_tags.isChecked()
+            self._breaker_notified = False
+            self.progress.setVisible(True)
+            self.progress.setRange(0, len(self._files))
+            self.progress.setValue(0)
+            self.btn_start.setText("取消")
+            self.btn_add_files.setEnabled(False)
+            self.btn_add_folder.setEnabled(False)
+            self.btn_clear.setEnabled(False)
 
-        worker = _UnlockWorker(list(self._files), out_dir, target,
-                               self._cancel,
-                               fetch_tags=self.check_tags.isChecked())
-        worker.signals.progress.connect(self._on_progress)
-        worker.signals.file_progress.connect(self._on_file_progress)
-        worker.signals.file_done.connect(self._on_file_done)
-        worker.signals.finished.connect(self._on_finished)
-        self._pool.start(worker)
+            worker = _UnlockWorker(list(self._files), out_dir, target,
+                                   self._cancel,
+                                   fetch_tags=self.check_tags.isChecked())
+            worker.signals.progress.connect(self._on_progress)
+            worker.signals.file_progress.connect(self._on_file_progress)
+            worker.signals.file_done.connect(self._on_file_done)
+            worker.signals.finished.connect(self._on_finished)
+            self._pool.start(worker)
+        except Exception:
+            # 启动失败：回滚运行态并放锁，绝不带着锁或假运行态卡住
+            self._running = False
+            self._release_write_lock()
+            raise
 
     def _on_progress(self, idx: int, total: int, name: str) -> None:
         self.progress.setValue(idx)
@@ -503,6 +538,7 @@ class UnlockDialog(QDialog):
 
     def _on_finished(self, cancelled: bool) -> None:
         self._running = False
+        self._release_write_lock()
         self.progress.setValue(self.progress.maximum())
         ok_cnt = sum(1 for r in self.results if r.ok)
         fail_cnt = len(self.results) - ok_cnt
@@ -527,4 +563,6 @@ class UnlockDialog(QDialog):
         if self._running or self._importing or self._scanning:
             # 必须等线程池排空：池销毁时仍有运行中的 QRunnable 会崩溃
             self._pool.waitForDone(-1)
+        # 运行中关闭：排空后立即放锁（幂等；_on_finished 晚到也不会重复放）
+        self._release_write_lock()
         super().reject()

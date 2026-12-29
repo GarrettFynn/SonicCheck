@@ -56,7 +56,7 @@ import main_window as MW  # noqa: E402
 from core import quality_marks as qm  # noqa: E402
 from core import write_ops as wo  # noqa: E402
 from core.deduper import (CLEAR_DIR_NAME, DupGroup, build_clear_plan,  # noqa: E402
-                          load_restore_map)
+                          load_restore_map, record_restore_map)
 from core.ffmpeg_locator import find_ffmpeg  # noqa: E402
 from core.journal import (ACTION_COPY, ACTION_MOVE, ACTION_ORGANIZE,  # noqa: E402
                           ACTION_RENAME, ACTION_TAG_RENAME, ACTION_TAG_WRITE)
@@ -93,6 +93,16 @@ def check(name: str, cond, extra: str = "") -> None:
 
 
 # ---------------------------------------------------------------- 替身与探针
+
+class _BoxButton:
+    """QMessageBox 按钮替身：保留 label，支持 .text() 与身份比较。"""
+
+    def __init__(self, label):
+        self._label = str(label)
+
+    def text(self):
+        return self._label
+
 
 class _Box:
     """QMessageBox 替身：实例 exec 点第一个按钮（= 撤销），静态方法可配置。"""
@@ -133,7 +143,7 @@ class _Box:
         self.info = text
 
     def addButton(self, label, role=None):
-        btn = f"btn::{label}"
+        btn = _BoxButton(label)
         self._buttons.append(btn)
         return btn
 
@@ -221,6 +231,83 @@ class _FakeTagWriteDialog:
         return [{"filepath": it.filepath, "title": "新标题", "artist": "",
                  "album": "", "track": "", "year": "", "cover": ""}
                 for it in self._items]
+
+
+class _PlaylistEntry:
+    def __init__(self, title="晴天", artist="周杰伦"):
+        self.title = title
+        self.artist = artist
+
+
+class _PlaylistMatch:
+    def __init__(self, matched, unmatched=None):
+        self.matched = list(matched)
+        self.unmatched = list(unmatched or [])
+
+
+class _FakePlaylistDialog:
+    """歌单弹窗替身：接受并把首首歌配成命中。"""
+
+    DialogCode = QDialog.DialogCode
+    calls: list = []
+
+    def __init__(self, items, parent=None):
+        self._items = list(items)
+        _FakePlaylistDialog.calls.append(len(self._items))
+        self.playlist_name = "测试歌单"
+        self.match_result = _PlaylistMatch(
+            [(_PlaylistEntry(), self._items[0])])
+
+    def exec(self):
+        return QDialog.DialogCode.Accepted
+
+
+class _UnlockRes:
+    def __init__(self, ok, src, dst="", message=""):
+        self.ok = bool(ok)
+        self.src = str(src)
+        self.dst = str(dst)
+        self.message = str(message)
+
+
+class _FakeUnlockDialog:
+    """格式解锁弹窗替身：按控制器注入的锁工厂取锁后再写输出。"""
+
+    last = None
+
+    def __init__(self, default_out="", parent=None, lock_factory=None):
+        self.default_out = str(default_out or "")
+        self.lock_factory = lock_factory
+        self.results = []
+        _FakeUnlockDialog.last = self
+
+    def exec(self):
+        if self.lock_factory is None:
+            return 0
+        cm = self.lock_factory()
+        if not cm.__enter__():
+            return 0
+        try:
+            out = Path(self.default_out)
+            out.mkdir(parents=True, exist_ok=True)
+            dst = out / "unlocked.flac"
+            dst.write_bytes(b"ok")
+            self.results = [_UnlockRes(
+                True, Path(self.default_out).parent / "src.mflac", dst)]
+        finally:
+            cm.__exit__(None, None, None)
+        return 1
+
+
+class _FakeUnlockPool:
+    def __init__(self):
+        self.started = []
+
+    def start(self, worker):
+        self.started.append(worker)
+
+    def waitForDone(self, timeout=None):
+        return True
 
 
 class _FakeTagWritePreview:
@@ -1213,6 +1300,168 @@ def section_k(w) -> None:
           not tags2.get("title") and not tags2.get("artist"), str(tags2))
 
 
+def section_l(w) -> None:
+    print("\n[L] v3.2.2 Q-02 余量补锁：还原清除 / 歌单复制 / 格式解锁")
+    # ---- on_restore：确认前只读预览；确认后持锁重建 + 执行 + 清死条目 ----
+    _Box.reset()
+    _FakeCompare.calls = []
+    d, _items = new_dup_lib(w)
+    with patch_ac(CompareDialog=_FakeCompare, QMessageBox=_Box):
+        w.ops._run_dedupe(None)
+    clear = d / CLEAR_DIR_NAME
+    manifest = clear / ".restore_map.json"
+    record_restore_map(str(clear), [(str(clear / "ghost.flac"),
+                                     str(d / "ghost.flac"))])
+    map_text = manifest.read_text(encoding="utf-8")
+    files_before = rel_files(d)
+    batches_before = [b["id"] for b in w._open_library().list_batches(50)]
+    _Box.reset()
+    with library_write_lock(str(d), command="test-holder"), \
+            patch_ac(QMessageBox=_Box):
+        w.on_restore()
+    check("L1 还原锁占用：零写入 + 预览不改写还原清单 + 不记账 + 提示",
+          rel_files(d) == files_before
+          and manifest.read_text(encoding="utf-8") == map_text
+          and (clear / "dup1.flac").is_file()
+          and not (d / "dup1.flac").exists()
+          and [b["id"] for b in w._open_library().list_batches(50)]
+          == batches_before
+          and _Box.warnings and "test-holder" in str(_Box.warnings[-1][2]),
+          str(_Box.warnings[-1][2:3]) if _Box.warnings else "无提示")
+
+    _Box.reset()
+    with patch_ac(QMessageBox=_Box):
+        w.on_restore()
+    top_r = w._open_library().list_batches(10)[0]
+    check("L2 还原成功路径：持锁移动 + 清理还原清单 + 记账 restore + 放锁",
+          (d / "dup1.flac").is_file()
+          and not (clear / "dup1.flac").exists()
+          and not manifest.exists()
+          and top_r["kind"] == "restore"
+          and "还原完成: 成功 2 个，失败 0 个" in logs(w)
+          and probe_write_lock(str(d))["locked"] is False,
+          f"{top_r['kind']} / {logs(w)[-120:]}")
+
+    # ---- on_playlist：弹窗在锁外；接受后持锁复制 + 记账 ----
+    import widgets.playlist_dialog as _PD
+    orig_pd = _PD.PlaylistDialog
+    _PD.PlaylistDialog = _FakePlaylistDialog
+    try:
+        _Box.reset()
+        d2, _items2 = new_lib(w, SONGS)
+        before2 = rel_files(d2)
+        batches2 = [b["id"] for b in w._open_library().list_batches(50)]
+        with library_write_lock(str(d2), command="test-holder"), \
+                patch_ac(QMessageBox=_Box):
+            w.on_playlist()
+        check("L3 歌单锁占用：零复制 + 不建目录 + 不记账 + 提示",
+              rel_files(d2) == before2
+              and not (d2 / "测试歌单").exists()
+              and [b["id"] for b in w._open_library().list_batches(50)]
+              == batches2
+              and _Box.warnings and "test-holder" in str(_Box.warnings[-1][2]),
+              str(_Box.warnings[-1][2:3]) if _Box.warnings else "无提示")
+
+        _Box.reset()
+        w.on_playlist()
+        db2 = w._open_library()
+        top_p = db2.list_batches(10)[0]
+        dest = d2 / "测试歌单"
+        check("L4 歌单成功路径：持锁复制（含同 stem lrc）+ 记账 playlist + 放锁",
+              (dest / "raw0.flac").is_file()
+              and (dest / "raw0.lrc").is_file()
+              and top_p["kind"] == "playlist"
+              and "测试歌单" in str(top_p["summary"] or "")
+              and probe_write_lock(str(d2))["locked"] is False,
+              f"{top_p['kind']} / {top_p['summary']}")
+    finally:
+        _PD.PlaylistDialog = orig_pd
+
+    # ---- on_unlock：控制器注入锁工厂；锁内写输出、完成即放锁 ----
+    _Box.reset()
+    d3, _items3 = new_lib(w, SONGS)
+    before3 = rel_files(d3)
+    with patch_ac(UnlockDialog=_FakeUnlockDialog, QMessageBox=_Box):
+        with library_write_lock(str(d3), command="test-holder"):
+            w.on_unlock()
+    check("L5 解锁锁占用：注入锁工厂 + 零输出 + 不记账 + 提示",
+          _FakeUnlockDialog.last is not None
+          and _FakeUnlockDialog.last.lock_factory is not None
+          and _FakeUnlockDialog.last.results == []
+          and not (d3 / "已解锁").exists()
+          and rel_files(d3) == before3
+          and w._open_library().list_batches(10) == []
+          and _Box.warnings and "test-holder" in str(_Box.warnings[-1][2]),
+          str(_Box.warnings[-1][2:3]) if _Box.warnings else "无提示")
+
+    _Box.reset()
+    with patch_ac(UnlockDialog=_FakeUnlockDialog, QMessageBox=_Box):
+        w.on_unlock()
+    db3 = w._open_library()
+    top_u = db3.list_batches(10)[0]
+    check("L6 解锁成功路径：持锁写输出 + 记账 unlock + 放锁",
+          (d3 / "已解锁" / "unlocked.flac").is_file()
+          and top_u["kind"] == "unlock"
+          and "成功 1 个，失败 0 个" in str(top_u["summary"] or "")
+          and "格式解锁完成：成功 1 个，失败 0 个" in logs(w)
+          and probe_write_lock(str(d3))["locked"] is False,
+          f"{top_u['kind']} / {top_u['summary']}")
+
+    from widgets.unlock_dialog import UnlockDialog as RealUnlockDialog
+    _Box.reset()
+    d4, _items4 = new_lib(w, SONGS)
+    dlg = RealUnlockDialog(
+        default_out=str(d4 / "已解锁"), parent=w,
+        lock_factory=lambda: w.ops._write_lock(str(d4), "格式解锁"))
+    pool = _FakeUnlockPool()
+    dlg._pool = pool
+    dlg._files = [str(d4 / "x.mflac")]
+    dlg._on_start()
+    held = probe_write_lock(str(d4))["locked"]
+    started = len(pool.started)
+    dlg._on_finished(False)
+    check("L7 真实解锁对话框：开始取锁、完成放锁（worker 已启动）",
+          started == 1 and held is True
+          and probe_write_lock(str(d4))["locked"] is False,
+          f"started={started} held={held}")
+    dlg.close()
+
+    # 运行中关闭：取消并等待线程池排空后立即放锁（不等晚到的 finished 信号）
+    d6, _items6 = new_lib(w, SONGS)
+    dlg3 = RealUnlockDialog(
+        default_out=str(d6 / "已解锁"), parent=w,
+        lock_factory=lambda: w.ops._write_lock(str(d6), "格式解锁"))
+    dlg3._pool = _FakeUnlockPool()
+    dlg3._files = [str(d6 / "z.mflac")]
+    dlg3._on_start()
+    held3 = probe_write_lock(str(d6))["locked"]
+    dlg3._cancel.clear()
+    dlg3.reject()
+    check("L8 真实解锁对话框：运行中关闭 → 取消并放锁",
+          held3 is True and dlg3._cancel.is_set()
+          and probe_write_lock(str(d6))["locked"] is False,
+          f"held={held3} cancelled={dlg3._cancel.is_set()}")
+
+    _Box.reset()
+    d5, _items5 = new_lib(w, SONGS)
+    dlg2 = RealUnlockDialog(
+        default_out=str(d5 / "已解锁"), parent=w,
+        lock_factory=lambda: w.ops._write_lock(str(d5), "格式解锁"))
+    pool2 = _FakeUnlockPool()
+    dlg2._pool = pool2
+    dlg2._files = [str(d5 / "y.mflac")]
+    with library_write_lock(str(d5), command="test-holder"), \
+            patch_ac(QMessageBox=_Box):
+        dlg2._on_start()
+    check("L9 真实解锁对话框：锁占用时拒绝启动（不启动 worker / 零写入）",
+          not dlg2._running and pool2.started == []
+          and not (d5 / "已解锁").exists()
+          and "未开始解锁" in dlg2.status_label.text()
+          and _Box.warnings and "test-holder" in str(_Box.warnings[-1][2]),
+          str(dlg2.status_label.text()))
+    dlg2.close()
+
+
 def finish(w) -> None:
     """显式销毁 Qt 对象并等后台任务收尾，避免退出析构偶发崩溃。"""
     w.close()
@@ -1240,6 +1489,7 @@ def main() -> int:
         section_i(w)
         section_j(w)
         section_k(w)
+        section_l(w)
     finally:
         finish(w)
     print(f"\n结果: {PASS}/{PASS + FAIL} 通过")

@@ -2492,7 +2492,12 @@ class FileOpsController(QObject):
         mw = self.mw
         default_out = (str(Path(mw._current_folder) / "已解锁")
                        if mw._current_folder else "")
-        dialog = UnlockDialog(default_out, mw)
+        root = self._write_root()
+        # 输出写入发生在对话框的后台 worker 里：注入锁工厂，由对话框在
+        # 「开始解锁」时取锁、完成 / 取消 / 关闭时放锁（选择文件阶段不占锁）
+        dialog = UnlockDialog(
+            default_out, mw,
+            lock_factory=lambda: self._write_lock(root, "格式解锁"))
         dialog.exec()
         if dialog.results:
             ok_cnt = sum(1 for r in dialog.results if r.ok)
@@ -3318,8 +3323,14 @@ class FileOpsController(QObject):
     def on_restore(self) -> None:
         """功能 C+：把 _待清除/ 里的文件按记录移回原位"""
         mw = self.mw
-        clear_dir = str(Path(mw._current_folder) / CLEAR_DIR_NAME)
-        plan, skipped = build_restore_plan(clear_dir)
+        root = self._write_root()
+        if not root:
+            mw.log_panel.log("请先选择曲库文件夹")
+            return
+        clear_dir = str(Path(root) / CLEAR_DIR_NAME)
+        # v3.2.2：确认前只读预览（prune=False 不改写 restore_map），
+        # 确认后持写锁再重建计划 + 清理死条目 + 执行，锁占用时零写入。
+        plan, skipped = build_restore_plan(clear_dir, prune=False)
         for path, why in skipped:
             mw.log_panel.log(f"还原跳过: {Path(path).name} ← {why}")
         if not plan:
@@ -3337,26 +3348,37 @@ class FileOpsController(QObject):
             mw.log_panel.log("还原已取消")
             return
 
-        db = mw._open_library()
-        batch_id = self._begin(db, "restore")
-        results = execute_move_plan(plan)
-        ok_cnt = 0
-        restored = []
-        for op, ok, err in results:
-            name = Path(op.new_path).name
-            if ok:
-                ok_cnt += 1
-                restored.append(op.old_path)
-                mw.log_panel.log(f"已还原: {name}")
-                if op.kind == 'audio':
-                    self._on_audio_renamed(op.old_path, op.new_path)
-            else:
-                mw.log_panel.log_error(f"还原失败: {name} ← {err}")
-        if restored:
-            prune_restore_map(clear_dir, restored)
-        self._record(db, batch_id, ACTION_RESTORE, results)
-        self._end(db, batch_id,
-                  f"还原 {ok_cnt} 个，失败 {len(results) - ok_cnt} 个")
+        with self._write_lock(root, "还原清除") as locked:
+            if not locked:
+                return
+            # 锁内重建（默认 prune=True：清理 manifest 死条目，并防止
+            # 确认期间文件状态变化导致计划过期）
+            plan, _skipped2 = build_restore_plan(clear_dir)
+            if not plan:
+                mw.log_panel.log(
+                    "没有可还原的文件（_待清除 为空或已全部还原）")
+                mw._refresh_restore_enabled()
+                return
+            db = mw._open_library()
+            batch_id = self._begin(db, "restore")
+            results = execute_move_plan(plan)
+            ok_cnt = 0
+            restored = []
+            for op, ok, err in results:
+                name = Path(op.new_path).name
+                if ok:
+                    ok_cnt += 1
+                    restored.append(op.old_path)
+                    mw.log_panel.log(f"已还原: {name}")
+                    if op.kind == 'audio':
+                        self._on_audio_renamed(op.old_path, op.new_path)
+                else:
+                    mw.log_panel.log_error(f"还原失败: {name} ← {err}")
+            if restored:
+                prune_restore_map(clear_dir, restored)
+            self._record(db, batch_id, ACTION_RESTORE, results)
+            self._end(db, batch_id,
+                      f"还原 {ok_cnt} 个，失败 {len(results) - ok_cnt} 个")
         mw._refresh_restore_enabled()
         mw.log_panel.log(
             f"还原完成: 成功 {ok_cnt} 个，失败 {len(results) - ok_cnt} 个")
@@ -3375,56 +3397,61 @@ class FileOpsController(QObject):
             mw.log_panel.log("歌单没有匹配到任何文件，未执行复制")
             return
 
-        db = mw._open_library()
-        batch_id = self._begin(db, "playlist")
-        try:
-            copied, failed, dest_dir = copy_matched(
-                mr.matched,
-                str(mw._safe_root()) if mw.safe_mode_on
-                else mw._current_folder,
-                dialog.playlist_name)
-        except OSError as exc:
-            # 歌单名净化后仍可能撞 Windows 保留名/目标被占用等
-            mw.log_panel.log_error(f"歌单文件夹创建失败: {exc}")
-            self._end(db, batch_id, "歌单文件夹创建失败")
-            return
-        audio_copied = len({c[1] for c in copied})
-        if db is not None and batch_id:
-            # 复制产出是副本：如实记账但不可自动撤销
+        # v3.2.2：复制产出与未匹配清单都落盘，接受后全程持写锁；锁占用零写入
+        root = self._write_root()
+        with self._write_lock(root, "歌单复制") as locked:
+            if not locked:
+                return
+            db = mw._open_library()
+            batch_id = self._begin(db, "playlist")
             try:
-                for src, dst in copied:
-                    record_one(db, batch_id, ACTION_COPY, src, dst,
-                               reason=dialog.playlist_name, reversible=False)
-                for src, err in failed:
-                    record_one(db, batch_id, ACTION_COPY, src, "",
-                               reason=dialog.playlist_name, ok=False,
-                               error=err, reversible=False)
-            except sqlite3.Error as exc:
-                mw.log_panel.log_error(f"变更记账失败: {exc}")
-        self._end(db, batch_id,
-                  f"歌单「{dialog.playlist_name}」复制 {audio_copied} 个文件")
-        if mw.safe_mode_on:
-            mw.log_panel.log(
-                f"安全模式：歌单文件夹建在安全输出目录 {dest_dir}")
-        mw.log_panel.log(
-            f"歌单「{dialog.playlist_name}」: 复制 {audio_copied} 个文件到 "
-            f"{dest_dir}（未匹配 {len(mr.unmatched)} 首）")
-        for src, err in failed:
-            mw.log_panel.log_error(
-                f"复制失败: {Path(src).name} ← {err}")
-        if mr.unmatched:
-            miss_text = "\n".join(
-                f"{e.title} - {e.artist}" if e.artist else e.title
-                for e in mr.unmatched)
-            try:
-                miss_path = Path(dest_dir) / "未匹配清单.txt"
-                miss_path.write_text(miss_text, encoding="utf-8")
-                mw.log_panel.log(f"未匹配清单已写入: {miss_path}")
+                copied, failed, dest_dir = copy_matched(
+                    mr.matched,
+                    str(mw._safe_root()) if mw.safe_mode_on
+                    else mw._current_folder,
+                    dialog.playlist_name)
             except OSError as exc:
-                mw.log_panel.log_error(f"未匹配清单写入失败: {exc}")
-            # 未匹配清单同步到剪贴板，方便去别处置歌
-            QApplication.clipboard().setText(miss_text)
-            mw.log_panel.log("未匹配清单已复制到剪贴板")
+                # 歌单名净化后仍可能撞 Windows 保留名/目标被占用等
+                mw.log_panel.log_error(f"歌单文件夹创建失败: {exc}")
+                self._end(db, batch_id, "歌单文件夹创建失败")
+                return
+            audio_copied = len({c[1] for c in copied})
+            if db is not None and batch_id:
+                # 复制产出是副本：如实记账但不可自动撤销
+                try:
+                    for src, dst in copied:
+                        record_one(db, batch_id, ACTION_COPY, src, dst,
+                                   reason=dialog.playlist_name, reversible=False)
+                    for src, err in failed:
+                        record_one(db, batch_id, ACTION_COPY, src, "",
+                                   reason=dialog.playlist_name, ok=False,
+                                   error=err, reversible=False)
+                except sqlite3.Error as exc:
+                    mw.log_panel.log_error(f"变更记账失败: {exc}")
+            self._end(db, batch_id,
+                      f"歌单「{dialog.playlist_name}」复制 {audio_copied} 个文件")
+            if mw.safe_mode_on:
+                mw.log_panel.log(
+                    f"安全模式：歌单文件夹建在安全输出目录 {dest_dir}")
+            mw.log_panel.log(
+                f"歌单「{dialog.playlist_name}」: 复制 {audio_copied} 个文件到 "
+                f"{dest_dir}（未匹配 {len(mr.unmatched)} 首）")
+            for src, err in failed:
+                mw.log_panel.log_error(
+                    f"复制失败: {Path(src).name} ← {err}")
+            if mr.unmatched:
+                miss_text = "\n".join(
+                    f"{e.title} - {e.artist}" if e.artist else e.title
+                    for e in mr.unmatched)
+                try:
+                    miss_path = Path(dest_dir) / "未匹配清单.txt"
+                    miss_path.write_text(miss_text, encoding="utf-8")
+                    mw.log_panel.log(f"未匹配清单已写入: {miss_path}")
+                except OSError as exc:
+                    mw.log_panel.log_error(f"未匹配清单写入失败: {exc}")
+                # 未匹配清单同步到剪贴板，方便去别处置歌
+                QApplication.clipboard().setText(miss_text)
+                mw.log_panel.log("未匹配清单已复制到剪贴板")
 
     # ---------------- 变更历史（v2.1 批 0） ----------------
     def _finish_undo_side_effects(self, db, original_batch: dict,
