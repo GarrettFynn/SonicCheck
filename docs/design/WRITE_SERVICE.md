@@ -713,6 +713,6 @@ Step 3 交付 CLI 六命令接线（`plan rename|organize` / `plans` / `show-pla
 ### 14.5 不变量与未决
 
 - **不变量**：`APP_VERSION=3.2.0`（本批不发版）、`ENGINE_VERSION=1`、`SCHEMA_VERSION=6`、`core/analyzer.py` 零改动、`cli/` 无 Qt import、服务层不 import cli 命令模块；安全模式生成计划与执行**双拒**（dedupe / tag-write / organize）。
-- **未决**：① 推送待「批准推送」（本地积压 `e32085c` / `085bf80` / `98b3add` / `a17453d` + Step 6 提交）；② v3.2.1 是否发版另议；③ CLI undo dedupe 不回删 `.restore_map.json`（见 §14.2）；④ `on_restore` / `on_playlist` / 格式解锁产出仍不加锁（Q-02 边界）；⑤ PRD v1.3 偏差 #7 的正文是否回写（当前只在本文 §4 标注 v3.2.1 已消除）。
+- **未决**：① 推送已完成（`e32085c..62692bc` 已推 origin + github 并 AtomGit 同步，四端一致 `62692bc`、CI success）；② v3.2.1 是否发版另议；③ CLI undo dedupe 不回删 `.restore_map.json`（见 §14.2）；④ `on_restore` / `on_playlist` / 格式解锁产出仍不加锁（Q-02 边界）；⑤ PRD v1.3 偏差 #7 的正文是否回写（当前只在本文 §4 标注 v3.2.1 已消除）。
 
 
