@@ -46,7 +46,7 @@
 - **重打包**（2026-12-30，`--noconfirm --clean` 按当前源码重打）：GUI `dist/SonicCheck` 290 文件 / 447.6 MB（469,380,573 bytes，含 ffmpeg / ffprobe）；CLI `dist/SonicCheckCLI` 113 文件 / 51.3 MB（53,748,647 bytes，不带 ffmpeg）。
 - **冻结包验收**：`tests/test_ai_cli_frozen.py` 通过 49 项、失败 0 项（含冻结包 `app_version=3.2.2`）；`SonicCheckCLI.exe version` 报 `app_version 3.2.2 / engine_version 1 / schema_version 6 / cli_schema_version "1.0"`；GUI `SonicCheck.exe` 可启动（offscreen 8 秒存活）；AC-P4-1 冒烟：zip 解压到中文 + 空格路径、cwd=`C:\` 跑 `doctor --dir` / `version` / `scan` / `query --redact-paths`（根路径脱敏为 `<ROOT>`）/ `report --format html --out`（2,977 bytes）/ `export --format csv --out` / `duplicates` / `sentinel` / `plan rename → show-plan → apply --confirm → undo --confirm`（改名后复原）/ 旧 `SonicCheck.exe --scan --out`（894 bytes CSV）均正常。
 - **发布包**：`SonicCheck_v3.2.2_win64.zip` 209,555,233 bytes，SHA256 `F85F862151904D3629CB99306F6F03DCA481DA102A9A705E1CC16E0234B0F565`；403 条目 / 0 目录条目；顶层 `SonicCheck.exe` + `_internal/` + `SonicCheckCLI/`（`使用说明.txt` 未打入包，与 v3.2.0 结构一致）。
-- **推送与四端一致性**：待 Step 5 回填（origin / github / AtomGit 实际 HEAD + CI 结论）。
+- **推送与一致性**：origin + github 已推 `7dcfc90`；GitHub Actions `tests` success（run `163343420078`，14:46:34Z → 14:50:05Z）。AtomGit 国内镜像 2026-12-30 补同步时被平台冷却拦截（「请勿频繁操作，请95分钟后再试」），待冷却结束后补同步。
 
 ## ⚠️ 已知问题与边界
 

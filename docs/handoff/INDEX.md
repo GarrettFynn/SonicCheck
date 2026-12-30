@@ -379,3 +379,17 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | 推送与同步 | 已推 origin + github（`ad7b330..b8cae8f`）；AtomGit 镜像「Pull → 立即同步」（更新于刚刚）；`git ls-remote` 四端一致 `b8cae8f3eb4d8e7e9e75c8a74080e79ca7f506b6`；GitHub Actions `tests` success（run `52769632579`） |
 | 现状口径修正（评审） | v0.1 的「二态 → 六态契约迁移」不准确：CLI `query --verdict` / `plan … --verdict` / `report` 已六态精确；GUI 表格筛选与导出范围为聚合（真无损侧 = 真无损 + 疑似升频；假无损侧 = 假无损 + 有损转码）；`export --format html` 与 GUI HTML 报告为旧二态（`is_fake`）；自然语言过滤二态（`is_fake` + `upscale_only`）；旧 CSV 二态列且只导 `STATUS_DONE` / `STATUS_DRM`（不含 error 行）；顶栏「真无损」计数卡为严格计数 |
 | 下一步 | 按 `TASK_v3.2.2_合并发版.md` Step 1→5 执行（版本号 3.2.2 / 发布说明 / 文档同步 → 门禁复跑 → 重打 GUI + CLI → 冻结 49 + 冒烟 → 哈希一致性 → 推送 + CI + AtomGit）；**tag / Release 待所有者另行批准**；BL-008 只放行 Step 0 只读设计（已立任务书，待顾问复审） |
+
+---
+
+## 续二十四、v3.2.2 合并补丁发版 Step 1–5（2026-12-30；AtomGit 待冷却补同步）
+
+| 项 | 说明 |
+|---|---|
+| 批准 | 所有者 2026-12-30「按推荐」拍板 A–E：路线 P0 收口 → v3.2.2 合并发版 → BL-008 只放行 Step 0；正式号 v3.2.2（v3.2.1 + v3.2.2 合并，不补发 v3.2.1）；先做到「重打双包 + 哈希 / 文档一致性校验」，**tag / Release 另批** |
+| Step 1 | 提交 `5ae4f84`（release(v3.2.2)）：`APP_VERSION` / `_FALLBACK_APP_VERSION` → 3.2.2；新增 `docs/release/release_notes_v3.2.2.md`；README / 使用说明 / AI_CLI / WRITE_SERVICE / BACKLOG / ONBOARDING / INDEX 续二十三同步；`tests/test_theme_review_fixes.py` 54/54 |
+| Step 2 | `tests/run_all.py` 首轮 60/61（唯一失败：冻结包 app_version 3.2.0 != 3.2.2，旧包所致）；`dev/audit_slots_dynamic.py` 60 入口无异常；重打包后复跑 `tests/run_all.py` **61/61 通过、退出码 0** |
+| Step 3 | 重打包（`--noconfirm --clean`）：GUI `dist/SonicCheck` 290 文件 / 447.6 MB（含 ffmpeg / ffprobe）；CLI `dist/SonicCheckCLI` 113 文件 / 51.3 MB（不带 ffmpeg）；`tests/test_ai_cli_frozen.py` **49/49**；`SonicCheckCLI.exe version` → `app_version 3.2.2`；GUI offscreen 启动 8 秒存活；AC-P4-1 冒烟（zip 解压到中文 + 空格路径、cwd=`C:\`）doctor / version / scan / query --redact-paths / report html / export csv / duplicates / sentinel / plan rename → show-plan → apply --confirm → undo --confirm（改名后复原）/ 旧 `SonicCheck.exe --scan --out`（894 bytes CSV）全通过 |
+| Step 4 | 组包 `dist/SonicCheck_v3.2.2_win64/`（顶层 `SonicCheck.exe` + `_internal/` + `SonicCheckCLI/`）→ `dist/SonicCheck_v3.2.2_win64.zip` **209,555,233 bytes**、SHA256 `F85F862151904D3629CB99306F6F03DCA481DA102A9A705E1CC16E0234B0F565`、403 条目 / 0 目录条目；提交 `7dcfc90` 回填 `release_notes_v3.2.2.md` 与 TASK §10 Step 0–4 |
+| Step 5（部分） | 已推 origin + github（`b8cae8f..7dcfc90`）；GitHub Actions `tests` 对 `7dcfc90` success（run `163343420078`，14:46:34Z → 14:50:05Z）；**AtomGit 同步被平台冷却挡住**（「请勿频繁操作，请95分钟后再试」；上次同步 14:25Z、本次尝试 14:52Z），AtomGit 仍 `b8cae8f` —— 约 16:25Z / 00:25 CST 后补一次 Pull 同步并 `git ls-remote` 核验；**当前四端未一致**（local/origin/github 领先 AtomGit 3 个文档提交） |
+| Step 6（待批） | 附注 tag `v3.2.2` → GitHub Release 草稿 → 上传 zip、核对 size / SHA256 → Publish → AtomGit Release + 附件 → 回填直链并再推、再同步——**须所有者另行批准** |

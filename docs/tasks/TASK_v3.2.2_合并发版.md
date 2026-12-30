@@ -1,6 +1,6 @@
 # 任务书：SonicCheck v3.2.2 合并补丁发版（v3.2.1 + v3.2.2 合并 · 正式号 v3.2.2）
 
-> 状态：**Step 0 任务书已立（2026-12-30）｜Step 1–5 已获批待执行｜Step 6 待另行批准**｜规模：**M**｜版本口径：**正式发布号 v3.2.2**（v3.2.1 与 v3.2.2 两个内部批次合并为一次补丁发版，**不补发 v3.2.1**）
+> 状态：**Step 0–4 已完成（2026-12-30，实测已回填 §10）｜Step 5 部分完成（origin + github 已推、CI 绿；AtomGit 被平台冷却挡住待补同步）｜Step 6 待另行批准**｜规模：**M**｜版本口径：**正式发布号 v3.2.2**（v3.2.1 与 v3.2.2 两个内部批次合并为一次补丁发版，**不补发 v3.2.1**）
 > 依据：顾问席评审 Q1「五条必要门禁」（2026-12-30）+ 所有者 2026-12-30「按推荐」拍板 C：先做到「重打 GUI + CLI 双包 + 哈希 / 文档一致性校验」，**tag / Release 另需单独批准**
 > 关联：`docs/tasks/PLAN_v0.2_后续计划.md`、`docs/tasks/TASK_v3.2.1_BL-027与BL-005.md`、`docs/tasks/TASK_v3.2.2_收尾小批.md`、`docs/tasks/TASK_v3.2.0_发布.md`（发版先例）、`docs/release/release_notes_v3.2.0.md`（发布说明样板）
 > 基线：**执行前重新锁定** —— 记录时点 2026-12-30：`main@11e3830`、`origin/main` = `github/main` = `ad7b330`、ahead 7；工作树仅未跟踪 `docs/skill/`、`ui-design-runs/`。**不写死领先数。**
@@ -149,5 +149,5 @@ $env:QT_QPA_PLATFORM='offscreen'; $env:PYTHONIOENCODING='utf-8'
 | 2026-12-30 | Step 2 | 版本号提升后重跑：`tests/run_all.py` 首轮 60/61（唯一失败：`test_ai_cli_frozen.py` 冻结包 `app_version 3.2.0 != 3.2.2`，系旧冻结包所致）；`dev/audit_slots_dynamic.py` 60 入口无异常、退出码 0；Step 3 重打包后复跑 `tests/run_all.py` **61/61 套件通过、退出码 0** |
 | 2026-12-30 | Step 3 | 重打包（`--noconfirm --clean`）：GUI `dist/SonicCheck` 290 文件 / 447.6 MB（469,380,573 bytes，含 ffmpeg / ffprobe）；CLI `dist/SonicCheckCLI` 113 文件 / 51.3 MB（53,748,647 bytes，不带 ffmpeg）；`tests/test_ai_cli_frozen.py` **49/49 通过**（含 `app_version=3.2.2`）；`SonicCheckCLI.exe version` 报 `app_version 3.2.2`；GUI `SonicCheck.exe` offscreen 启动 8 秒存活；AC-P4-1 冒烟（zip 解压到中文 + 空格路径、cwd=`C:\`）`doctor --dir` / `version` / `scan` / `query --redact-paths`（`<ROOT>`）/ `report --format html --out` / `export --format csv --out` / `duplicates` / `sentinel` / `plan rename → show-plan → apply --confirm → undo --confirm`（改名后复原）/ 旧 `SonicCheck.exe --scan --out` 全通过 |
 | 2026-12-30 | Step 4 | 组包 `dist/SonicCheck_v3.2.2_win64/`（顶层 `SonicCheck.exe` + `_internal/` + `SonicCheckCLI/`）→ `dist/SonicCheck_v3.2.2_win64.zip`：**209,555,233 bytes**、SHA256 `F85F862151904D3629CB99306F6F03DCA481DA102A9A705E1CC16E0234B0F565`、403 条目 / 0 目录条目 / 顶层三项；`release_notes_v3.2.2.md` 验收记录与下载区已回填 |
-| | Step 5 | （待填） |
+| 2026-12-30 | Step 5 | 已推 origin + github（`b8cae8f..7dcfc90`）；GitHub Actions `tests` 对 `7dcfc90` success（run `163343420078`，14:46:34Z → 14:50:05Z）；**AtomGit 同步被平台冷却挡住**（「请勿频繁操作，请95分钟后再试」，上次同步 14:25Z、本次尝试 14:52Z），AtomGit 仍 `b8cae8f` —— 待冷却结束（约 16:25Z / 00:25 CST）后补一次 Pull 同步并 `git ls-remote` 核验；**当前四端未一致**（local/origin/github 领先 AtomGit 3 个文档提交） |
 | | Step 6 | 待所有者另行批准 |
