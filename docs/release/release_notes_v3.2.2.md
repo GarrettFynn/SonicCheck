@@ -33,7 +33,7 @@
   - 至此 GUI 写入口 **11 处全部持锁**（Phase 3 五处 + v3.2.1 三处 + v3.2.2 三处），无未加锁入口。
 - **undo dedupe / 隔离区（quarantine）批次清理还原清单**：`core/write_ops.py` 新增 `prune_dedupe_restore_map`，`undo_batch` 成功后按成功 `undo` 行（`src` 在 `_待清除/`）清理 `.restore_map.json` 对应 key；全空删除 manifest；条目级 `--entry` 只清本次成功条目；清理失败不改判撤销结果；其它批次不动 restore_map。
 - **GUI「撤销上一批」同口径 + 方向修正**：`_finish_undo_side_effects` 对 dedupe / 隔离区批次同样清 restore_map；对 restore 批次的回补方向修正为 `(dst, src)`（修前误写 `(src, dst)`，方向相反）。
-- **PRD 偏差 #7 正文回写**：`docs/tasks/PRD_v3.2.0_AI接入CLI.md` 升 v1.4，`plan dedupe` / `plan tag-write` 统一写「v3.2.1 补丁批次落地（源码已落、未发版；正式发布版本仍为 v3.2.0）」。
+- **PRD 偏差 #7 正文回写**：`docs/tasks/PRD_v3.2.0_AI接入CLI.md` 升 v1.4，`plan dedupe` / `plan tag-write` 统一写「v3.2.1 补丁批次落地（源码已落、未发版；正式发布版本仍为 v3.2.0）」（该表述是 v3.2.1/v3.2.2 合并发版拍板前所写，正式发布口径以本说明为准）。
 - **文档**：`docs/design/WRITE_SERVICE.md` v1.7（§15）、`docs/design/AI_CLI.md`（GUI 十一处写入口）、`docs/tasks/BACKLOG.md`、`README.md`、`使用说明.txt`、`docs/guide/ONBOARDING.md`、`docs/handoff/INDEX.md` 续二十一已回写。
 
 ## ✅ 验收记录
@@ -41,11 +41,11 @@
 > 以下为 v3.2.2 合并发版 Step 2–4 的重新实测（升版本号后重跑；此前文档里的 61/61、60、49 均为历史记录，不作为本版发布证明）。
 
 - **版本号**：`APP_VERSION = "3.2.2"`、`_FALLBACK_APP_VERSION = "3.2.2"`（Step 1）。
-- **全量门禁**：`tests/run_all.py`（待 Step 2 实测回填）。
-- **动态审计**：`dev/audit_slots_dynamic.py` 60 入口（待 Step 2 实测回填）。
-- **重打包**：GUI `dist/SonicCheck`（待 Step 3 实测回填）；CLI `dist/SonicCheckCLI`（待 Step 3 实测回填，不带 ffmpeg）。
-- **冻结包验收**：`tests/test_ai_cli_frozen.py`（待 Step 3 实测回填，含 `app_version=3.2.2`）；GUI / CLI 冒烟（待 Step 3 实测回填）。
-- **发布包**：`SonicCheck_v3.2.2_win64.zip`（待 Step 4 实测回填：字节数 / SHA256 / 顶层结构）。
+- **全量门禁**：`tests/run_all.py` **61/61 套件通过、退出码 0**（2026-12-30 升版本号后重跑）。首轮 60/61：唯一失败是 `test_ai_cli_frozen.py` 的「冻结包 app_version 与源码单源一致 3.2.0 != 3.2.2」（`dist/SonicCheckCLI` 还是旧包），Step 3 重打包后复跑 61/61。
+- **动态审计**：`dev/audit_slots_dynamic.py` **60 个用户入口全部无异常、退出码 0**（2026-12-30 重跑）。
+- **重打包**（2026-12-30，`--noconfirm --clean` 按当前源码重打）：GUI `dist/SonicCheck` 290 文件 / 447.6 MB（469,380,573 bytes，含 ffmpeg / ffprobe）；CLI `dist/SonicCheckCLI` 113 文件 / 51.3 MB（53,748,647 bytes，不带 ffmpeg）。
+- **冻结包验收**：`tests/test_ai_cli_frozen.py` 通过 49 项、失败 0 项（含冻结包 `app_version=3.2.2`）；`SonicCheckCLI.exe version` 报 `app_version 3.2.2 / engine_version 1 / schema_version 6 / cli_schema_version "1.0"`；GUI `SonicCheck.exe` 可启动（offscreen 8 秒存活）；AC-P4-1 冒烟：zip 解压到中文 + 空格路径、cwd=`C:\` 跑 `doctor --dir` / `version` / `scan` / `query --redact-paths`（根路径脱敏为 `<ROOT>`）/ `report --format html --out`（2,977 bytes）/ `export --format csv --out` / `duplicates` / `sentinel` / `plan rename → show-plan → apply --confirm → undo --confirm`（改名后复原）/ 旧 `SonicCheck.exe --scan --out`（894 bytes CSV）均正常。
+- **发布包**：`SonicCheck_v3.2.2_win64.zip` 209,555,233 bytes，SHA256 `F85F862151904D3629CB99306F6F03DCA481DA102A9A705E1CC16E0234B0F565`；403 条目 / 0 目录条目；顶层 `SonicCheck.exe` + `_internal/` + `SonicCheckCLI/`（`使用说明.txt` 未打入包，与 v3.2.0 结构一致）。
 - **推送与四端一致性**：待 Step 5 回填（origin / github / AtomGit 实际 HEAD + CI 结论）。
 
 ## ⚠️ 已知问题与边界
@@ -68,7 +68,7 @@
 
 | 文件 | 说明 |
 |---|---|
-| **SonicCheck_v3.2.2_win64.zip** | Windows 10/11 64 位，解压即用，ffmpeg 已内置；含 GUI（`SonicCheck.exe`）与 AI CLI（`SonicCheckCLI\SonicCheckCLI.exe`）；（待 Step 4 回填：字节数 / SHA256） |
+| **SonicCheck_v3.2.2_win64.zip** | Windows 10/11 64 位，解压即用，ffmpeg 已内置；含 GUI（`SonicCheck.exe`）与 AI CLI（`SonicCheckCLI\SonicCheckCLI.exe`）；209,555,233 bytes；SHA256 `F85F862151904D3629CB99306F6F03DCA481DA102A9A705E1CC16E0234B0F565` |
 
 - GitHub Release：待所有者另行批准 tag / Release 后回填。
 - AtomGit 国内镜像：https://atomgit.com/probe427/SonicCheck/releases （待批准后回填 attach id 与直链）。

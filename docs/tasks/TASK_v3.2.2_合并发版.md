@@ -144,10 +144,10 @@ $env:QT_QPA_PLATFORM='offscreen'; $env:PYTHONIOENCODING='utf-8'
 
 | 日期 | Step | 结果 |
 |---|---|---|
-| 2026-12-30 | Step 0 | 本任务书立稿（与 `PLAN_v0.2_后续计划.md`、`TASK_v3.3.0_BL-008_六态契约迁移.md` 同批）；待提交 → 推送 |
-| | Step 1 | （待填） |
-| | Step 2 | （待填） |
-| | Step 3 | （待填） |
-| | Step 4 | （待填） |
+| 2026-12-30 | Step 0 | 三份文档落档：`PLAN_v0.2_后续计划.md`（`416fd0a`）、本任务书（`120ad2a`）、`TASK_v3.3.0_BL-008_六态契约迁移.md`（`b8cae8f`）；已推 origin + github、AtomGit 同步，四端一致 `b8cae8f`，CI `tests`（run `52769632579`）success |
+| 2026-12-30 | Step 1 | 提交 `5ae4f84`（`release(v3.2.2): Step 1 版本号升 3.2.2 + 发布说明 + 文档同步`）：`APP_VERSION` / `_FALLBACK_APP_VERSION` 3.2.0 → 3.2.2；新增 `docs/release/release_notes_v3.2.2.md`；README / 使用说明 / AI_CLI / WRITE_SERVICE / BACKLOG / ONBOARDING / INDEX 续二十三同步；`tests/test_theme_review_fixes.py` 54/54 通过 |
+| 2026-12-30 | Step 2 | 版本号提升后重跑：`tests/run_all.py` 首轮 60/61（唯一失败：`test_ai_cli_frozen.py` 冻结包 `app_version 3.2.0 != 3.2.2`，系旧冻结包所致）；`dev/audit_slots_dynamic.py` 60 入口无异常、退出码 0；Step 3 重打包后复跑 `tests/run_all.py` **61/61 套件通过、退出码 0** |
+| 2026-12-30 | Step 3 | 重打包（`--noconfirm --clean`）：GUI `dist/SonicCheck` 290 文件 / 447.6 MB（469,380,573 bytes，含 ffmpeg / ffprobe）；CLI `dist/SonicCheckCLI` 113 文件 / 51.3 MB（53,748,647 bytes，不带 ffmpeg）；`tests/test_ai_cli_frozen.py` **49/49 通过**（含 `app_version=3.2.2`）；`SonicCheckCLI.exe version` 报 `app_version 3.2.2`；GUI `SonicCheck.exe` offscreen 启动 8 秒存活；AC-P4-1 冒烟（zip 解压到中文 + 空格路径、cwd=`C:\`）`doctor --dir` / `version` / `scan` / `query --redact-paths`（`<ROOT>`）/ `report --format html --out` / `export --format csv --out` / `duplicates` / `sentinel` / `plan rename → show-plan → apply --confirm → undo --confirm`（改名后复原）/ 旧 `SonicCheck.exe --scan --out` 全通过 |
+| 2026-12-30 | Step 4 | 组包 `dist/SonicCheck_v3.2.2_win64/`（顶层 `SonicCheck.exe` + `_internal/` + `SonicCheckCLI/`）→ `dist/SonicCheck_v3.2.2_win64.zip`：**209,555,233 bytes**、SHA256 `F85F862151904D3629CB99306F6F03DCA481DA102A9A705E1CC16E0234B0F565`、403 条目 / 0 目录条目 / 顶层三项；`release_notes_v3.2.2.md` 验收记录与下载区已回填 |
 | | Step 5 | （待填） |
 | | Step 6 | 待所有者另行批准 |
