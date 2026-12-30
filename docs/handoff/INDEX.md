@@ -393,3 +393,16 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | Step 4 | 组包 `dist/SonicCheck_v3.2.2_win64/`（顶层 `SonicCheck.exe` + `_internal/` + `SonicCheckCLI/`）→ `dist/SonicCheck_v3.2.2_win64.zip` **209,555,233 bytes**、SHA256 `F85F862151904D3629CB99306F6F03DCA481DA102A9A705E1CC16E0234B0F565`、403 条目 / 0 目录条目；提交 `7dcfc90` 回填 `release_notes_v3.2.2.md` 与 TASK §10 Step 0–4 |
 | Step 5（部分） | 已推 origin + github（`b8cae8f..7dcfc90`）；GitHub Actions `tests` 对 `7dcfc90` success（run `163343420078`，14:46:34Z → 14:50:05Z）；**AtomGit 同步被平台冷却挡住**（「请勿频繁操作，请95分钟后再试」；上次同步 14:25Z、本次尝试 14:52Z），AtomGit 仍 `b8cae8f` —— 约 16:25Z / 00:25 CST 后补一次 Pull 同步并 `git ls-remote` 核验；**当前四端未一致**（local/origin/github 领先 AtomGit 3 个文档提交） |
 | Step 6（待批） | 附注 tag `v3.2.2` → GitHub Release 草稿 → 上传 zip、核对 size / SHA256 → Publish → AtomGit Release + 附件 → 回填直链并再推、再同步——**须所有者另行批准** |
+---
+
+## 续二十五、v3.2.2 合并补丁发版 Step 5 补同步 + Step 6 tag / GitHub Release（2026-12-31；AtomGit Release 待冷却）
+
+| 项 | 说明 |
+|---|---|
+| 批准 | 所有者 2026-12-30「按推荐」：批准按 `TASK_v3.2.2_合并发版.md` 推进（含 Step 6：tag `v3.2.2` → GitHub Release → AtomGit Release → 回填） |
+| Step 5 补（00:35 CST） | 冷却结束后 AtomGit 镜像「Pull → 立即同步」一次通过；`git ls-remote` AtomGit main = `483da3616dc318ba58d04fdba15cf6dbcb32c597`，四端一致（local / origin / github / AtomGit）→ 门禁①过 |
+| tag | 附注 tag `v3.2.2`（对象 `b12e7a69e3efc8a0ef1b991c71f7f79b9cb0e562` → commit `483da36`）已推 origin + github；AtomGit 侧待冷却后随镜像补同步 |
+| GitHub Release | ✅ 已发布：id `504216046`、`published_at 2026-12-30T16:40:44Z`、Latest / Immutable；标题「SonicCheck v3.2.2 —— 写锁全覆盖 + 写面补齐（v3.2.1 + v3.2.2 合并补丁）」；资产 `SonicCheck_v3.2.2_win64.zip`，209,555,233 bytes，SHA256 `F85F862151904D3629CB99306F6F03DCA481DA102A9A705E1CC16E0234B0F565`，asset id `972814404`（state=uploaded，digest 一致）；直链 `https://github.com/GarrettFynn/SonicCheck/releases/download/v3.2.2/SonicCheck_v3.2.2_win64.zip` HEAD 302 → HTTP 200、Content-Length 209555233、`application/octet-stream` |
+| AtomGit 国内镜像 | main 已同步 `483da36`；**tag / Release / 同名附件未上架**：2026-12-31 00:46 CST「立即同步」被平台冷却拦截（「请勿频繁操作，请115分钟后再试」，上次同步 00:35 CST）→ 约 02:40 CST 后补同步（拉 tag）→ AtomGit OpenAPI 建 Release（`release_status=latest`、target `483da36`、正文同 GitHub Release）+ 上传同名附件 + 直链核验 → 回填 |
+| 回填 | `release_notes_v3.2.2.md` 状态行 / 推送与一致性 / 下载区；本 INDEX 续二十五；`TASK_v3.2.2_合并发版.md` 状态行 + §10 Step 5 补 / Step 6；`BACKLOG.md` 顶部增量块；提交并推 origin + github |
+| 待办 | ① AtomGit 冷却结束后：补同步（拉 `v3.2.2` tag）、AtomGit Release + 同名附件 + 直链核验、回填 attach id / 直链、再推 + 再同步；② `build.yml`（run `52793708516`）看结果（自动建 `v3.2.2-ci` 草稿，不发布不删）；③ BL-008 Step 0 设计稿待顾问席复审 |
