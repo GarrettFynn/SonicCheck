@@ -406,3 +406,16 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | AtomGit 国内镜像 | main 已同步 `483da36`；**tag / Release / 同名附件未上架**：2026-12-31 00:46 CST「立即同步」被平台冷却拦截（「请勿频繁操作，请115分钟后再试」，上次同步 00:35 CST）→ 约 02:40 CST 后补同步（拉 tag）→ AtomGit OpenAPI 建 Release（`release_status=latest`、target `483da36`、正文同 GitHub Release）+ 上传同名附件 + 直链核验 → 回填 |
 | 回填 | `release_notes_v3.2.2.md` 状态行 / 推送与一致性 / 下载区；本 INDEX 续二十五；`TASK_v3.2.2_合并发版.md` 状态行 + §10 Step 5 补 / Step 6；`BACKLOG.md` 顶部增量块；提交并推 origin + github |
 | 待办 | ① AtomGit 冷却结束后：补同步（拉 `v3.2.2` tag）、AtomGit Release + 同名附件 + 直链核验、回填 attach id / 直链、再推 + 再同步；② `build.yml`（run `52793708516`）看结果（自动建 `v3.2.2-ci` 草稿，不发布不删）；③ BL-008 Step 0 设计稿待顾问席复审 |
+---
+
+## 续二十六、v3.2.2 发版收尾：AtomGit Release 上架 + 回填（2026-12-31 03:10 CST；Step 6 全部完成）
+
+| 项 | 说明 |
+|---|---|
+| 触发 | 所有者 2026-12-31「继续Atomgit收尾」 |
+| AtomGit 同步（03:03 CST） | 冷却结束，镜像页 Pull →「立即同步」→ 确定，一次通过：`main` = `97ed95e`、tag `v3.2.2`（`b12e7a6` → `483da36`）已拉取，四端 `main` 一致 `97ed95e` |
+| AtomGit Release | ✅ 已上架（OpenAPI，临时经典令牌 `soniccheck-v322-release-temp`：用户只读 / 项目读写 / Repository 读写，其余禁止）：`tag_name=v3.2.2`、`target_commitish=483da36…`、`release_status=latest`、正文同 GitHub Release（7,816 字） |
+| AtomGit 附件 | `SonicCheck_v3.2.2_win64.zip`：PUT 上传 HTTP 200（32 s）；attach id `515290`、type=attach、209,555,233 bytes、digest `sha256:f85f862151904d3629cb99306f6f03dca481da102a9a705e1cc16e0234b0f565` 一致；直链 `https://atomgit.com/probe427/SonicCheck/releases/download/v3.2.2/SonicCheck_v3.2.2_win64.zip` HEAD HTTP 200、Content-Length 209555233、`application/zip`；`/releases/latest` = v3.2.2 |
+| 令牌回收 | 网页删除成功（列表仅剩 `fynn-gitcode-mirror`）；删除后复测 `/api/v5/user` 200 → 401（约 1–2 分钟缓存生效）；本机临时令牌文件已删 |
+| 回填 | `release_notes_v3.2.2.md`（状态行 / 推送与一致性 / AtomGit 下载区 attach id `515290` + 直链实测）；本 INDEX 续二十六；`TASK_v3.2.2_合并发版.md` 状态行→Step 0–6 全部完成 + §10 Step 6（补）；`BACKLOG.md` 顶部增量块；提交并推 origin + github → AtomGit 再同步 |
+| 待办 | BL-008 Step 0 设计稿待顾问席复审（§4–§7 + 五个 Q：Q-B1/B2/G1/C1/H1）；`v3.2.2-ci` 草稿（id `504219209`）按先例不发布不删 |

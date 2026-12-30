@@ -42,6 +42,8 @@
 
 > **v3.2.2 合并补丁发版：Step 5 补同步 + Step 6 tag / GitHub Release（2026-12-31）**：AtomGit 镜像 00:35 CST 补同步成功（main = `483da36`，四端一致）；附注 tag `v3.2.2`（对象 `b12e7a6` → `483da36`）已推 origin + github；GitHub Release 已发布（id `504216046`，`published_at 2026-12-30T16:40:44Z`，Latest / Immutable，标题「SonicCheck v3.2.2 —— 写锁全覆盖 + 写面补齐（v3.2.1 + v3.2.2 合并补丁）」，asset id `972814404` / 209,555,233 bytes / digest 一致，直链 302 → 200）；**AtomGit tag / Release / 同名附件被平台冷却拦截**（00:46 CST「请勿频繁操作，请115分钟后再试」），约 02:40 CST 后补；回填 `release_notes_v3.2.2.md` / `INDEX.md` 续二十五 / `TASK_v3.2.2_合并发版.md` §10。
 
+> **v3.2.2 合并补丁发版：AtomGit 上架收尾（2026-12-31 03:10 CST，Step 0–6 全部完成）**：冷却结束，03:03 CST AtomGit「立即同步」一次通过（`main` = `97ed95e`、tag `v3.2.2` 已拉取，四端一致）；AtomGit Release 已上架（`release_status=latest`、target `483da36`、正文同 GitHub Release），附件 `SonicCheck_v3.2.2_win64.zip` attach id `515290`（type=attach、209,555,233 bytes、digest 一致），直链 HEAD HTTP 200 / Content-Length 209555233 / `application/zip`；临时令牌 `soniccheck-v322-release-temp` 已删并复测 401。
+
 ## 怎么用这本账
 
 - 编号 `BL-xxx` 递增、不复用；条目闭环后在「状态」写 `已闭环 @vX.Y.Z`，过一段时间再清进文末归档区，**不删历史**。

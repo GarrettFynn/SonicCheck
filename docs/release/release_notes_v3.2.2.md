@@ -1,6 +1,6 @@
 # SonicCheck v3.2.2 发布说明（补丁版：v3.2.1 + v3.2.2 合并）
 
-> 状态：**已发布（2026-12-31）**——GitHub Release id `504216046`（`published_at 2026-12-30T16:40:44Z`，Latest / Immutable）；tag `v3.2.2`（附注对象 `b12e7a6`）→ `483da36`；AtomGit 国内镜像 `main` 已同步 `483da36`，tag / Release / 同名附件待平台冷却结束后补同步上架。
+> 状态：**已发布（2026-12-31）**——GitHub Release id `504216046`（`published_at 2026-12-30T16:40:44Z`，Latest / Immutable）；AtomGit 国内镜像 Release 已上架（`release_status=latest`，attach id `515290`）；tag `v3.2.2`（附注对象 `b12e7a6` → `483da36`）origin / github / AtomGit 均可见。
 > 本版主题：**写锁全覆盖 + 写面补齐**——上一次正式版 v3.2.0 之后的两批内部改动（v3.2.1 补丁批次 + v3.2.2 收尾小批）合并为**一个正式补丁版本 v3.2.2** 发布。
 > **合并说明**：v3.2.1 与 v3.2.2 原是两个内部批次名，本次合并为一次正式补丁发布，**不单独发布 v3.2.1**（不打 `v3.2.1` tag、不出 v3.2.1 包）；v3.2.1 批次的记录见 `docs/tasks/TASK_v3.2.1_BL-027与BL-005.md`，v3.2.2 批次见 `docs/tasks/TASK_v3.2.2_收尾小批.md`。
 > **不变量**：判定口径未变（`core/analyzer.py` 零改动，`ENGINE_VERSION=1`）；状态库 schema 未变（`SCHEMA_VERSION=6`）；CLI 协议 `CLI_SCHEMA_VERSION` 仍 `"1.0"`；CLI 命令面 18 命令 / 26 错误码 / 14 档退出码不变。
@@ -46,7 +46,7 @@
 - **重打包**（2026-12-30，`--noconfirm --clean` 按当前源码重打）：GUI `dist/SonicCheck` 290 文件 / 447.6 MB（469,380,573 bytes，含 ffmpeg / ffprobe）；CLI `dist/SonicCheckCLI` 113 文件 / 51.3 MB（53,748,647 bytes，不带 ffmpeg）。
 - **冻结包验收**：`tests/test_ai_cli_frozen.py` 通过 49 项、失败 0 项（含冻结包 `app_version=3.2.2`）；`SonicCheckCLI.exe version` 报 `app_version 3.2.2 / engine_version 1 / schema_version 6 / cli_schema_version "1.0"`；GUI `SonicCheck.exe` 可启动（offscreen 8 秒存活）；AC-P4-1 冒烟：zip 解压到中文 + 空格路径、cwd=`C:\` 跑 `doctor --dir` / `version` / `scan` / `query --redact-paths`（根路径脱敏为 `<ROOT>`）/ `report --format html --out`（2,977 bytes）/ `export --format csv --out` / `duplicates` / `sentinel` / `plan rename → show-plan → apply --confirm → undo --confirm`（改名后复原）/ 旧 `SonicCheck.exe --scan --out`（894 bytes CSV）均正常。
 - **发布包**：`SonicCheck_v3.2.2_win64.zip` 209,555,233 bytes，SHA256 `F85F862151904D3629CB99306F6F03DCA481DA102A9A705E1CC16E0234B0F565`；403 条目 / 0 目录条目；顶层 `SonicCheck.exe` + `_internal/` + `SonicCheckCLI/`（`使用说明.txt` 未打入包，与 v3.2.0 结构一致）。
-- **推送与一致性**：origin + github 已推 `483da36`；GitHub Actions `tests` success（run `163347131594`，14:52:42Z → 14:56:35Z）；AtomGit 国内镜像 2026-12-31 00:35（CST）补同步成功 → `main` = `483da36`（四端一致）；tag `v3.2.2`（附注对象 `b12e7a6`）已推 origin + github，AtomGit 侧 tag 待平台冷却结束后随镜像补同步。
+- **推送与一致性**：origin + github 已推回填提交 `97ed95e`（`tests` run `52794639723` success；`build.yml` tag 触发 run `52793708516` success，自动建 `v3.2.2-ci` 草稿按先例不发布不删）；AtomGit 国内镜像 2026-12-31 03:03（CST）「立即同步」成功 → `main` = `97ed95e`、tag `v3.2.2`（附注对象 `b12e7a6` → `483da36`）随之拉取，四端一致。
 
 ## ⚠️ 已知问题与边界
 
@@ -71,7 +71,7 @@
 | **SonicCheck_v3.2.2_win64.zip** | Windows 10/11 64 位，解压即用，ffmpeg 已内置；含 GUI（`SonicCheck.exe`）与 AI CLI（`SonicCheckCLI\SonicCheckCLI.exe`）；209,555,233 bytes；SHA256 `F85F862151904D3629CB99306F6F03DCA481DA102A9A705E1CC16E0234B0F565` |
 
 - GitHub Release：[v3.2.2](https://github.com/GarrettFynn/SonicCheck/releases/tag/v3.2.2)（Release id `504216046`，`published_at 2026-12-30T16:40:44Z`，Latest / Immutable；asset id `972814404`，state=uploaded，digest `sha256:f85f862151904d3629cb99306f6f03dca481da102a9a705e1cc16e0234b0f565` 一致；直链 `https://github.com/GarrettFynn/SonicCheck/releases/download/v3.2.2/SonicCheck_v3.2.2_win64.zip` HEAD 302 → HTTP 200、Content-Length 209555233、`application/octet-stream`）
-- AtomGit 国内镜像：https://atomgit.com/probe427/SonicCheck/releases （同名附件；2026-12-31 00:46 CST 尝试拉 tag / 上架时被平台冷却拦截「请勿频繁操作，请115分钟后再试」，约 02:40 CST 后补同步 + 上架并回填 attach id 与直链）。
+- AtomGit 国内镜像：https://atomgit.com/probe427/SonicCheck/releases （Release 已上架：`release_status=latest`，target `483da36`，正文同 GitHub Release；同名附件 `SonicCheck_v3.2.2_win64.zip`，attach id `515290`，type=attach，209,555,233 bytes，digest `sha256:f85f862151904d3629cb99306f6f03dca481da102a9a705e1cc16e0234b0f565` 一致；直链 `https://atomgit.com/probe427/SonicCheck/releases/download/v3.2.2/SonicCheck_v3.2.2_win64.zip` HEAD HTTP 200、Content-Length 209555233、`application/zip`；临时发布令牌 `soniccheck-v322-release-temp` 用后已删并复测 401）
 
 > 完整更新历史见各版 `docs/release/release_notes_*.md`；上一已发布版本 [v3.2.0 AI 接入 CLI](release_notes_v3.2.0.md)。
 
