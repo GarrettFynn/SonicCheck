@@ -355,3 +355,13 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | 不变量 | `APP_VERSION=3.2.0`（不发版不改）、`ENGINE_VERSION=1`、`SCHEMA_VERSION=6`；`core/analyzer.py` 零改动；`cli/` 无 Qt import；服务层 Qt-free 不 import `cli/`；锁语义不变（空 root / 被占 / 不可用一律拒绝，绝不静默降级无锁写；确认 / 选择对话框在锁外；同进程禁止嵌套取锁）；不删业务文件；`docs/skill/`、`ui-design-runs/` 仍禁入库（禁止 `git add -A`）；gitee 弃用不推 |
 | 未决 / 外部动作 | ① **推送待批准**：本地积压 `b323a67`、`f036d67`、`de0fc7e`、`2f71e93`、`85a0578` + 记录提交，未推；所有者说「批准推送」后推 origin + github，再在 AtomGit「仓库镜像 → Pull → 立即同步」并 `git ls-remote` 核验（平台约 2 小时冷却）② v3.2.1 / v3.2.2 是否发版另议（当前拍板先不发版，要发另写发版任务书，届时改 `APP_VERSION`、写 release notes、重打包）③ 下一批候选：BL-008（二态→六态契约迁移，单独立批）、BL-006（LLM 建议层）、BL-007（MCP）、BL-022（internal 记忆回写，可插空） |
 | 关键坑 / 口径提醒 | ① `on_restore` 确认前必须 `prune=False` 只读预览（否则锁被占时仍写 manifest），确认后在锁内以默认 `prune=True` 重建；② `on_playlist` 的 `from widgets.playlist_dialog import PlaylistDialog` 是函数内导入，测试用模块级替换 + finally 恢复；③ `UnlockDialog` 的锁覆盖只从 `_on_start` 到 `_on_finished` / `reject()`，选文件阶段不占锁；④ undo 行口径：`src`=撤销前位置、`dst`=撤销后落点，故「撤销 restore 批次」回补清单需 `(dst, src)`；dedupe / quarantine 撤销清理只认成功 `undo` 行且 `src` 父目录为 `_待清除`；⑤ `_Box.addButton` 现返回 `_BoxButton`（带 `.text()`），`clickedButton()` 返回同一对象 |
+
+---
+
+## 续二十二、交接给新主脑席（2026-12-30）
+
+| 项 | 说明 |
+|---|---|
+| 交接文档 | `docs/handoff/HANDOFF_新主脑席_2026-12-30.md`（交接任务书 + 附录「交接启动提示词」） |
+| 交接时状态 | 正式版 v3.2.0；HEAD `af12387`（v3.2.2 本地 6 提交未推，外加本交接文档提交）；未发版；下一步等所有者转发顾问席审核意见 |
+| 新主脑席首轮动作 | 只读核对 git 基线 → 读交接任务书与 §0 指定文档 → 复述基线 → 等顾问席意见与所有者拍板；未经批准不改文件/不提交/不推送/不发版 |
