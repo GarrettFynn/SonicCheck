@@ -1,0 +1,76 @@
+# SonicCheck 后续计划 v0.2（顾问席评审修订版）
+
+> 状态：**已拍板（2026-12-30，所有者「按推荐」）**｜规模：跨批次（P0 → P4）｜取代：`docs/handoff/HANDOFF_新主脑席_2026-12-30.md` §5 的 v0.1 计划（v0.1 原文保留不动，作为历史）
+> 依据：顾问席评审结论（2026-12-30，结论「有条件通过」）+ 所有者 2026-12-30 回复「按推荐」（拍板 A–E 全部采纳，见 §4）
+> 基线：**记录时点 2026-12-30** —— `main@11e3830`（docs(handoff) 交接提交），`origin/main` = `github/main` = `ad7b330`，本地 ahead 7；工作树仅有未跟踪禁区 `docs/skill/`、`ui-design-runs/`。**执行前一律以 `git rev-parse HEAD` 重新锁定，本文件不写死提交号与领先数**（评审「必须修改的最小项」第 1 条）。
+
+---
+
+## 1. 评审修正的现状事实（取代 v0.1 D-1 的「二态 → 六态」笼统表述）
+
+v0.1 的 D-1 写成「二态 → 六态契约迁移」不准确。2026-12-30 只读核代码后的真实状态：
+
+| 面 | 现状 | 依据（2026-12-30 实测） |
+|---|---|---|
+| CLI `query --verdict` | **六态机器键精确匹配**（`row.get("verdict") not in verdicts` 才过滤） | `cli/commands/query.py:29` |
+| CLI `plan` 范围 `--verdict` | **六态精确**（`verdict_key(item) not in wanted` 才过滤；`load_items` 与 `plan dedupe` 共用 `item_matches_filters`） | `cli/commands/_write.py:115` |
+| CLI `report`（json / md / html） | **六态**（`verdict_counts` 六态键） | `cli/commands/report.py`（`build_report_doc`） |
+| CLI `export --format html` | **旧 HTML 二态**（走旧 `export_html_report`，`is_fake` 二分）——与 `report --format html` 是**两条路径** | `cli/commands/export.py:126` → `core/html_report.py:133、242` |
+| GUI 结果表筛选（只看真 / 假无损） | **聚合**：`StatusKind.TRUE` = 真无损 + 疑似升频；`StatusKind.FAKE` = 假无损 + 有损转码 | `widgets/result_model.py:375-380`、`core/verdicts.py:44-56` |
+| GUI 导出范围（仅真无损 / 仅假无损） | **聚合**：`not i.is_fake` / `i.is_fake` | `app_controllers.py:995-998` |
+| 自然语言查询过滤 | **二态**：`is_fake` + `upscale_only` | `core/query_filters.py:273-274、295-296` |
+| CSV 导出 | 二态列（假无损 / 疑似升频等列）；**只导 `STATUS_DONE` / `STATUS_DRM`，失败行（error）被排除** | `core/csv_exporter.py:74-75` |
+| 旧 HTML 报告（GUI 导出） | 二态（`fake-row` 钩子；证据卡「假无损 / 真无损」） | `core/html_report.py:133、144、242` |
+| 顶栏「真无损」计数卡 | **严格计数**（`verdict_for(i)[0] == "真无损"`），与表格「只看真无损」聚合口径**不一致**，需消歧 | `main_window.py:1265-1278` |
+| 只读查询的「零写」边界 | `connect_readonly` 遇坏库会 `_heal_corrupt_db` 隔离重建（写 `.soniccheck`）→ 不是严格只读 | `cli/library.py:73-102` |
+| LLM 错误码 | `E_LLM_UNAVAILABLE = (21, True, ...)`，`retryable=True` 写死 | `cli/errors.py:44` |
+| CLI 协议版本 | `CLI_SCHEMA_VERSION = "1.0"` | `cli/protocol.py:30` |
+
+## 2. 修订后的计划（v0.2）
+
+| 优先级 | 项 | 规模 | 说明 |
+|---|---|---|---|
+| **P0-A** | **同步收口**：本地提交推送 → origin + GitHub → 等 CI 绿 → AtomGit「Pull → 立即同步」→ `git ls-remote` 四端核验（以执行前 HEAD 为准） | S | 所有者 2026-12-30 已**批准推送** |
+| **P0-B** | **合并补丁发版 v3.2.2**：v3.2.1 + v3.2.2 合并为一个正式补丁版本，不补发 v3.2.1 | M | 任务书 `docs/tasks/TASK_v3.2.2_合并发版.md`；按评审 5 条必要门禁；**先做到「重打双包 + 哈希 / 文档一致性校验」；tag / Release 另需单独批准** |
+| **P1** | **BL-008 Step 0 只读设计（硬门）** | M | 任务书 `docs/tasks/TASK_v3.3.0_BL-008_六态契约迁移.md`；产出「现状矩阵 + 六态契约定义」交顾问复审，通过前不写代码 |
+| **P2** | BL-008 Step 1–3（编码） | L | 归 **v3.3.0**（新功能批次，不混 v3.2.2 补丁）；每步自带「新增测试 + 旧行为回归 + 独立停点」；`CLI_SCHEMA_VERSION` 1.0→1.1；`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 不动 |
+| **P3** | BL-006 LLM 建议层 | M | 排 BL-008 之后；按评审六条边界：默认关闭 + 显式 `--llm` + 联网授权；复用既有 Provider / 凭据；出站隐私与输出脱敏分开；限额可执行但不承诺硬费用上限；`llm_advisory` 隔离；失败分可重试 / 不可重试且规则回退显式 |
+| **P4** | BL-007 MCP 适配层 | M | 排 BL-006 之后；首版只暴露**无写白名单** `capabilities` / `version` / `doctor` / `verify`；查询类先修 strict-readonly（`connect_readonly` 遇坏库不得自愈）；`scan` 写状态库不算严格只读；写命令全后置 |
+| 可插空 | BL-022 / BL-017 / BL-023 / BL-024 | S | 不阻塞主链，可穿插 |
+| 质量专项 | BL-011 真机基线（放 BL-008 GUI 前，不阻塞 v3.2.2）；BL-012 独立（BL-008 只补代表性大结果集筛选 / 导出测试）；BL-013 排后续 GUI 迭代并写触发条件 | — | 均不阻塞 v3.2.2 |
+| 更后 | BL-016（放 BL-008 完成之后）；BL-020（独立） | — | 顺序按评审 Q8 |
+
+## 3. 评审「六项必须修改的最小项」落法
+
+| # | 评审要求 | 落点 |
+|---|---|---|
+| 1 | 基线不写死领先数，改为「执行前重新锁定 HEAD」 | 本文件头、两份任务书头部的基线行；执行第一步统一 `git rev-parse HEAD` + `git status --short` |
+| 2 | 修正 D-1：CLI `query` / `plan` / `report` 已六态；分开 report 与 export 两条 HTML 路径 | 本文件 §1 矩阵；BL-008 任务书 §4 沿用 |
+| 3 | 修 PRD AC-P1-3 冲突并补单值 `fake_lossless` 回归 | BL-008 Step 1：PRD 改措辞（单值 `fake_lossless` 只回假无损）+ 新增单值回归断言；聚合筛选走新参数 `--verdict-group true_side\|fake_side` |
+| 4 | Step 0 写死：精确 / 聚合口径、过渡态分母、CSV 是否含 error 行、旧 CSV 兼容 | BL-008 任务书 §5 契约草案 + §6 待拍板项（按所有者 2026-12-30 预确认） |
+| 5 | 测试 / 兼容验收分配到每个 Step | BL-008 任务书 §7 每步「新增测试 + 旧行为回归 + 独立停点」；`TASK_v3.2.2_合并发版.md` §5 每步验收 |
+| 6 | BL-006 出站隐私 / 失败分类；BL-007 只读定义与首批工具名单 | 本文件 §2 P3 / P4 行；进入各自批次时落任务书 |
+
+## 4. 拍板记录（2026-12-30，所有者回复「按推荐」）
+
+| 项 | 拍板内容 |
+|---|---|
+| A 路线 | 同意评审路线：P0 收口 → v3.2.2 合并发版 → BL-008 只放行 Step 0 → BL-006 / BL-007 排后 |
+| B 推送 | **批准推送**：origin + GitHub → 等 CI 绿 → AtomGit 同步 → 四端核验 |
+| C 发版口径 | 正式号 **v3.2.2**；v3.2.1 + v3.2.2 合并为一次正式补丁发版，**不补发 v3.2.1**；先做到「重打 GUI + CLI 双包 + 哈希 / 文档一致性校验」，**tag / Release 另需单独批准** |
+| D BL-008 Step 0 预确认 | 按评审推荐：CLI `--verdict` 保持精确（不得改成聚合）+ 新增 `--verdict-group true_side\|fake_side`；旧 CSV 默认不动 + 新增显式六态导出；过渡态不进六态合计；`CLI_SCHEMA_VERSION` 1.0→1.1；BL-008 归 v3.3.0 |
+| E 文档 | 批准先写三份文档（不动代码）：本文件、`TASK_v3.2.2_合并发版.md`、`TASK_v3.3.0_BL-008_六态契约迁移.md` |
+
+## 5. 红线（全程有效）
+
+- 先只读勘察后动手；先推荐后拍板；未经明确批准不改代码 / 文档、不提交、不推送、不发版。
+- 推送与发版是**两道独立批准**；tag / Release 单独批。
+- 只显式 `git add <文件>`，禁 `git add -A` / `git add .`；`docs/skill/`、`ui-design-runs/` 永不入库。
+- 不改 `core/analyzer.py` 与 `ENGINE_VERSION` / `SCHEMA_VERSION` / `APP_VERSION`（未经批准）；不推 gitee。
+
+## 6. 下一步（按序）
+
+1. 提交本计划 + 两份任务书 → 推送 origin + GitHub → 等 CI 绿 → AtomGit 同步 → `git ls-remote` 四端核验（P0-A）。← **当前所在位置**
+2. 按 `TASK_v3.2.2_合并发版.md` Step 1→5 执行并回报；待所有者另行批准 tag / Release。
+3. BL-008 Step 0 只读设计成稿 → 交顾问席复审；复审通过前不写代码。
+4. 复审通过后按 BL-008 任务书 Step 1–3 推进（v3.3.0）。
