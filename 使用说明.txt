@@ -1,5 +1,5 @@
 ═══════════════════════════════════════════════
-  声鉴·曲库管家 SonicCheck v3.2.0 使用说明
+  声鉴·曲库管家 SonicCheck v3.2.2 使用说明
 ═══════════════════════════════════════════════
 
 【这是什么？】
@@ -67,8 +67,8 @@ FLAC、APE、WAV、AIFF（以及同目录下的 .lrc 歌词文件）
     SonicCheckCLI.exe show-plan D:\Music <plan_id>
     SonicCheckCLI.exe apply D:\Music <plan_id> --confirm
     SonicCheckCLI.exe undo D:\Music <batch_id> --confirm
-    SonicCheckCLI.exe plan dedupe D:\Music                                    （v3.2.1，未发版）
-    SonicCheckCLI.exe plan tag-write D:\Music --edits-json edits.json         （v3.2.1，未发版）
+    SonicCheckCLI.exe plan dedupe D:\Music                                    （v3.2.2 起可用）
+    SonicCheckCLI.exe plan tag-write D:\Music --edits-json edits.json         （v3.2.2 起可用）
 
   常用全局开关：
     --format json|text（scan 可 jsonl；report 可 md/html；export 可 csv/html/md/json）
@@ -79,12 +79,12 @@ FLAC、APE、WAV、AIFF（以及同目录下的 .lrc 歌词文件）
   18 个命令：
     capabilities、version、doctor、scan、query、report、duplicates、receipts、advise、
     verify、sentinel、export、plan rename|organize|dedupe|tag-write、plans、show-plan、apply、undo、cancel-plan
-  （plan dedupe / plan tag-write 为 v3.2.1 补丁批次新增：源码已落、未发版；v3.2.0 正式包内调用仍返回 E_NOT_IMPLEMENTED）
+  （plan dedupe / plan tag-write 自 v3.2.2 合并补丁版起可用；v3.2.0 及更早的正式包内调用返回 E_NOT_IMPLEMENTED）
   （plan dedupe 把重复组的非保留项移入 <曲库>/_待清除/，只移动不删除；plan tag-write 需 --edits-json <文件> 逐文件字段映射，原地改写前先备份、可 undo）
 
   退出码：
     0   成功
-    2   参数错误 / 已规划未实现（v3.2.1 起后者已无命令到达）
+    2   参数错误 / 已规划未实现（v3.2.2 起后者已无命令到达）
     3   目录里没有音频 / 没有可导出结果
     4   全部分析失败
     5   传输校验不一致（verify）
@@ -99,7 +99,7 @@ FLAC、APE、WAV、AIFF（以及同目录下的 .lrc 歌词文件）
     130 被用户中断（已完成条目已入库）
 
   写操作三步走：plan 生成计划（不动音乐）→ show-plan 看明细 → apply --confirm 执行；后悔就 undo <批次号> --confirm。
-  （v3.2.2 收尾小批，源码已落、未发版：undo 撤销 dedupe / 隔离区批次后同步清理 _待清除/.restore_map.json 对应条目；GUI 界面十一处写入口全部共用同一把写锁）
+  （v3.2.2：undo 撤销 dedupe / 隔离区批次后同步清理 _待清除/.restore_map.json 对应条目；GUI 界面十一处写入口全部共用同一把写锁）
   全程与界面共用同一把曲库写锁，大改前建议先开安全模式或备份。
   详细说明见仓库 docs/design/AI_CLI.md 与 README 的「AI CLI（SonicCheckCLI）」一节。
 

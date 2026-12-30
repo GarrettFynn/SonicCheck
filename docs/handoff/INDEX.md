@@ -365,3 +365,17 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | 交接文档 | `docs/handoff/HANDOFF_新主脑席_2026-12-30.md`（交接任务书 + 附录「交接启动提示词」） |
 | 交接时状态 | 正式版 v3.2.0；HEAD `af12387`（v3.2.2 本地 6 提交未推，外加本交接文档提交）；未发版；下一步等所有者转发顾问席审核意见 |
 | 新主脑席首轮动作 | 只读核对 git 基线 → 读交接任务书与 §0 指定文档 → 复述基线 → 等顾问席意见与所有者拍板；未经批准不改文件/不提交/不推送/不发版 |
+
+
+---
+
+## 续二十三、顾问席评审 → 计划 v0.2 → 三份文档 + 同步收口（2026-12-30）
+
+| 项 | 说明 |
+|---|---|
+| 触发 | 所有者转发顾问席评审结论（「有条件通过」）→ 2026-12-30 回复「按推荐」（拍板 A–E 全采纳） |
+| 拍板 A–E | A 路线：P0 收口 → v3.2.2 合并发版 → BL-008 只放行 Step 0 → BL-006 / 007 排后；B 批准推送；C 正式号 **v3.2.2**（v3.2.1 + v3.2.2 合并，不补发 v3.2.1），先做到「重打双包 + 哈希 / 文档一致性校验」，tag / Release 另批；D BL-008 Step 0 按评审推荐预确认；E 批准写三份文档 |
+| 三份文档 | `docs/tasks/PLAN_v0.2_后续计划.md`（提交 `416fd0a`）、`docs/tasks/TASK_v3.2.2_合并发版.md`（`120ad2a`）、`docs/tasks/TASK_v3.3.0_BL-008_六态契约迁移.md`（`b8cae8f`） |
+| 推送与同步 | 已推 origin + github（`ad7b330..b8cae8f`）；AtomGit 镜像「Pull → 立即同步」（更新于刚刚）；`git ls-remote` 四端一致 `b8cae8f3eb4d8e7e9e75c8a74080e79ca7f506b6`；GitHub Actions `tests` success（run `52769632579`） |
+| 现状口径修正（评审） | v0.1 的「二态 → 六态契约迁移」不准确：CLI `query --verdict` / `plan … --verdict` / `report` 已六态精确；GUI 表格筛选与导出范围为聚合（真无损侧 = 真无损 + 疑似升频；假无损侧 = 假无损 + 有损转码）；`export --format html` 与 GUI HTML 报告为旧二态（`is_fake`）；自然语言过滤二态（`is_fake` + `upscale_only`）；旧 CSV 二态列且只导 `STATUS_DONE` / `STATUS_DRM`（不含 error 行）；顶栏「真无损」计数卡为严格计数 |
+| 下一步 | 按 `TASK_v3.2.2_合并发版.md` Step 1→5 执行（版本号 3.2.2 / 发布说明 / 文档同步 → 门禁复跑 → 重打 GUI + CLI → 冻结 49 + 冒烟 → 哈希一致性 → 推送 + CI + AtomGit）；**tag / Release 待所有者另行批准**；BL-008 只放行 Step 0 只读设计（已立任务书，待顾问复审） |

@@ -696,13 +696,15 @@ def test_release_notes() -> None:
     check("发布说明披露独立交叉审查与修复及已知边界",
           "交叉审查" in notes and "已知问题" in notes
           and "列宽" in notes and "Toast" in notes)
-    check("README 已把 v3.2.0 写成当前正式发布版本",
-          "当前正式发布版本 v3.2.0" in readme
+    check("README 已把 v3.2.2 写成当前正式发布版本",
+          "当前正式发布版本 v3.2.2" in readme
+          and "当前正式发布版本 v3.2.0" not in readme
           and "当前正式发布版本 v3.1.0" not in readme
           and "当前正式发布版本 v3.0.0" not in readme
-          and "待发布版本 v3.2.0" not in readme)
-    check("README 下载区直接引导下载 v3.2.0 正式安装包",
-          "下载当前正式版 `SonicCheck_v3.2.0_win64.zip`" in readme
+          and "待发布版本 v3.2.2" not in readme)
+    check("README 下载区直接引导下载 v3.2.2 正式安装包",
+          "下载当前正式版 `SonicCheck_v3.2.2_win64.zip`" in readme
+          and "下载当前正式版 `SonicCheck_v3.2.0_win64.zip`" not in readme
           and "下载当前正式版 `SonicCheck_v3.1.0_win64.zip`" not in readme
           and "下载当前正式版 `SonicCheck_v3.0.0_win64.zip`" not in readme)
     check("README 结果表列数与六态状态描述与当前界面一致",
