@@ -143,7 +143,9 @@ COMMAND_BRIEFS: Dict[str, str] = {
     "duplicates": "只读列出库内重复组与证据（标签 / 内容签名 / 声纹 / 哈希线索），"
                   "不改任何文件",
     "receipts": "只读查看历史操作批次回执与可撤销状态（--batch-id 查看单批次明细）",
-    "advise": "按扫描结果生成带证据的规则建议（advisory[]；不接 LLM、不改文件）",
+    "advise": "按扫描结果生成带证据的规则建议（advisory[]；默认纯规则不改文件；"
+              "仅 --llm + --allow-network 同给才启用可选 LLM 建议层，"
+              "llm_advisory 独立隔离）",
     "verify": "拿传输清单逐文件校验目标目录，输出结构化差异（只读；不一致退出码 5）",
     "sentinel": "新歌哨兵：默认 dry-run 只读检查新增 / 变化文件；--write 才写「新歌」标记与快照",
     "export": "把已扫描结果导出到指定文件（csv / html / md / json；--out 必填、原子写）",
@@ -252,6 +254,12 @@ COMMAND_PARAMS: Dict[str, List[dict]] = {
          "description": "最低严重度阈值：high 只给高优先 / medium 含中 / low 含全部（默认 low）"},
         {"name": "--limit", "type": "int", "min": 1, "max": 1000, "default": 100,
          "description": "最多返回建议条数 1~1000（默认 100；total 仍给出过滤后的总数）"},
+        {"name": "--llm", "type": "flag", "default": False,
+         "description": "请求启用可选 LLM 建议层（默认关闭；必须同时给 --allow-network；"
+                        "本参数不是联网授权，不改写规则建议）"},
+        {"name": "--allow-network", "type": "flag", "default": False,
+         "description": "显式授权本次 advise 向既有配置 Provider 发起出站 HTTP 请求"
+                        "（必须同时给 --llm；本地 Ollama 同样需要授权；不新增 URL / Key 覆盖）"},
     ],
     "verify": [
         dict(_DIR_PARAM),

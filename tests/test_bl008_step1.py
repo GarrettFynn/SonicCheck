@@ -6,7 +6,7 @@
 1. core.verdicts：两侧聚合常量 / verdict_group_of / verdict_group_counts；
    共享 golden fixture（六态 + 三种过渡态 + 优先级「24bit+截止」+ unknown 行）；
    旧 verdict_counts 契约（键形 / extra / unknown）不变；
-2. capabilities / version：cli_schema_version 1.1、query 与 plan 范围参数新增
+2. capabilities / version：cli_schema_version 1.2、query 与 plan 范围参数新增
    --verdict-group（tag-write / report 不带）、conventions 口径说明；
 3. query：--verdict-group true_side / fake_side 行集与计数、与 --verdict 互斥
    （E_BAD_ARGS + details 固定字段）、单值 --verdict fake_lossless 精确回归；
@@ -15,9 +15,9 @@
    export stdout data 与 csv / html 文件不出现该字段；
 5. plan：rename / organize / dedupe 支持 --verdict-group；与 --verdict 互斥同规则；
 6. 旧输出快照回归：与 tests/fixtures/bl008_step1_legacy_snapshot.json 比对，
-   差异只允许落在任务书 §5.6 白名单（协议版本 1.1、report 新字段、filters 回显
+   差异只允许落在任务书 §5.6 白名单（协议版本 1.2、report 新字段、filters 回显
    verdict_group、capabilities 另见第 2 节；md / html 正文只允许 cli_schema_version
-   版本行 1.0 → 1.1）。另：旧快照采于 v3.2.2，发版升 v3.3.0 后仅把
+   版本行 1.0 → 1.2（Step 2 协议 1.2 契约更新，仅期望值随协议版本平移））。另：旧快照采于 v3.2.2，发版升 v3.3.0 后仅把
    app_version（meta / versions / 正文版本行）的期望同步为当前版本，其余仍逐键比对。
 
 运行: python tests/test_bl008_step1.py
@@ -169,9 +169,9 @@ def main():
     rp = _params_of(commands, "report") or {}
     ep = _params_of(commands, "export") or {}
     pg = qp.get("--verdict-group") or {}
-    check("capabilities：envelope/cli_schema_version 均为 1.1",
-          rc == 0 and env.get("schema_version") == "1.1"
-          and cap.get("cli_schema_version") == "1.1",
+    check("capabilities：envelope/cli_schema_version 均为 1.2",
+          rc == 0 and env.get("schema_version") == "1.2"
+          and cap.get("cli_schema_version") == "1.2",
           f"rc={rc} env={env.get('schema_version')} cap={cap.get('cli_schema_version')}")
     check("query params 含 --verdict-group（choice=true_side|fake_side，默认空）",
           pg.get("type") == "choice"
@@ -201,9 +201,9 @@ def main():
           and "互斥" in vg and "verdict_group_counts" in vg, vg[:120])
 
     rc, env, _ = run_json(["version"])
-    check("version：cli_schema_version=1.1、envelope 1.1",
-          rc == 0 and env.get("schema_version") == "1.1"
-          and (env.get("data") or {}).get("cli_schema_version") == "1.1",
+    check("version：cli_schema_version=1.2、envelope 1.2",
+          rc == 0 and env.get("schema_version") == "1.2"
+          and (env.get("data") or {}).get("cli_schema_version") == "1.2",
           f"rc={rc} env={env.get('schema_version')} data={(env.get('data') or {}).get('cli_schema_version')}")
 
     print("\n[3] query：聚合过滤 / 互斥 / 精确单值回归")
@@ -310,8 +310,8 @@ def main():
           and d["verdict_group_counts"]["fake_side"]
           == d["verdict_counts"]["fake_lossless"]
           + d["verdict_counts"]["lossy_transcode"])
-    check("report json：versions.cli_schema_version=1.1",
-          ((d.get("versions") or {}).get("cli_schema_version")) == "1.1",
+    check("report json：versions.cli_schema_version=1.2",
+          ((d.get("versions") or {}).get("cli_schema_version")) == "1.2",
           str(d.get("versions")))
 
     md_path = base / "out" / "report.md"
@@ -319,8 +319,8 @@ def main():
     rc, env, _ = run_json(["report", str(lib), "--format", "md",
                            "--out", str(md_path)])
     md_text = md_path.read_text(encoding="utf-8") if md_path.is_file() else ""
-    check("report md：正文出现 cli_schema_version：1.1、不出现 verdict_group_counts",
-          rc == 0 and "cli_schema_version：1.1" in md_text
+    check("report md：正文出现 cli_schema_version：1.2、不出现 verdict_group_counts",
+          rc == 0 and "cli_schema_version：1.2" in md_text
           and "verdict_group_counts" not in md_text
           and "true_side" not in md_text and "fake_side" not in md_text,
           f"rc={rc}")
@@ -332,8 +332,8 @@ def main():
     rc, env, _ = run_json(["report", str(lib), "--format", "html",
                            "--out", str(html_path)])
     html_text = html_path.read_text(encoding="utf-8") if html_path.is_file() else ""
-    check("report html：正文出现 cli_schema_version：1.1、不出现 verdict_group_counts",
-          rc == 0 and "cli_schema_version：1.1" in html_text
+    check("report html：正文出现 cli_schema_version：1.2、不出现 verdict_group_counts",
+          rc == 0 and "cli_schema_version：1.2" in html_text
           and "verdict_group_counts" not in html_text
           and "true_side" not in html_text and "fake_side" not in html_text,
           f"rc={rc}")
@@ -348,7 +348,7 @@ def main():
           == info["verdict_group_counts"]
           and list(doc.get("verdict_group_counts") or {})
           == ["true_side", "fake_side"]
-          and (doc.get("versions") or {}).get("cli_schema_version") == "1.1",
+          and (doc.get("versions") or {}).get("cli_schema_version") == "1.2",
           str(doc.get("verdict_group_counts")))
     check("export stdout data 不含 verdict_group_counts",
           rc == 0 and "verdict_group_counts" not in (env.get("data") or {})
@@ -454,7 +454,7 @@ def main():
             elif k == "versions":
                 v2 = copy.deepcopy(v)
                 if v2.get("cli_schema_version") == "1.0":
-                    v2["cli_schema_version"] = "1.1"
+                    v2["cli_schema_version"] = "1.2"
                 v2["app_version"] = current_app_version
                 out[k] = v2
             else:
@@ -463,9 +463,9 @@ def main():
 
     def _patch_envelope(env):
         out = copy.deepcopy(env)
-        out["schema_version"] = "1.1"
+        out["schema_version"] = "1.2"
         if isinstance(out.get("meta"), dict):
-            out["meta"]["cli_schema_version"] = "1.1"
+            out["meta"]["cli_schema_version"] = "1.2"
             out["meta"]["app_version"] = current_app_version
         data = out.get("data")
         if isinstance(data, dict):
@@ -489,7 +489,7 @@ def main():
         elif isinstance(v, str) and k in ("report_md", "report_html",
                                           "export_md"):
             expected[k] = v.replace("cli_schema_version：1.0",
-                                    "cli_schema_version：1.1").replace(
+                                    "cli_schema_version：1.2").replace(
                 "app_version：3.2.2",
                 f"app_version：{current_app_version}")
     expected["export_json__doc"] = _patch_report_doc(
@@ -542,7 +542,7 @@ def main():
           not differ, "; ".join(differ[:4]))
     check("旧快照 md/html 差异只在协议版本行与 app_version 发版行："
           "report_md/report_html/export_md 各 1 处",
-          all(snap_cur[k].replace("cli_schema_version：1.1",
+          all(snap_cur[k].replace("cli_schema_version：1.2",
                                   "cli_schema_version：1.0").replace(
               f"app_version：{current_app_version}",
               "app_version：3.2.2") == snap_base[k]

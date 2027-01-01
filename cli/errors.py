@@ -41,7 +41,14 @@ ERROR_SPECS: Dict[str, Tuple[int, bool, str]] = {
     "E_MANIFEST_INVALID": (13, False, "传输清单无法读取或格式 / 版本不符（verify --manifest）"),
     "E_LIB_LOCKED": (14, True, "曲库 / 状态库被占用或锁定"),
     "E_INTERNAL": (20, False, "内部错误（未预期异常，诊断见 stderr）"),
-    "E_LLM_UNAVAILABLE": (21, True, "可选 LLM 层不可用（不影响只读命令）"),
+    "E_LLM_UNAVAILABLE": (21, False,
+                          "可选 LLM 层不可用（配置 / 请求被拒；不影响只读命令）"),
+    "E_LLM_BUDGET_EXCEEDED": (21, False,
+                              "LLM 预算超限，未发送请求（预检失败）"),
+    "E_LLM_TRANSIENT": (21, True,
+                        "LLM 暂时不可用（超时 / 网络 / 可重试 HTTP；运行期回退）"),
+    "E_LLM_RESPONSE_INVALID": (21, True,
+                               "LLM 响应格式无效（运行期回退）"),
     "E_INTERRUPTED": (130, True, "被用户中断（Ctrl+C）"),
 }
 
@@ -58,7 +65,7 @@ EXIT_CODE_MEANINGS: Dict[int, str] = {
     13: "路径 / 权限错误或环境缺失（ffmpeg）",
     14: "曲库 / 状态库被占用",
     20: "内部错误",
-    21: "可选 LLM 层不可用",
+    21: "可选 LLM 层预检不可用 / 预算超限（运行期失败不触发 21，走规则回退）",
     130: "被用户中断",
 }
 

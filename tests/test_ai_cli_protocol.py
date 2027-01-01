@@ -132,7 +132,7 @@ def t_envelope_contract(env, tmp):
         check(f"{command} envelope 顶层字段齐全",
               set(envelope) == ENVELOPE_KEYS, str(sorted(envelope)))
         check(f"{command} schema_version/ok/command 正确",
-              envelope["schema_version"] == "1.1" and envelope["ok"] is True
+              envelope["schema_version"] == "1.2" and envelope["ok"] is True
               and envelope["command"] == command)
         check(f"{command} error 为 null 且 warnings 是数组",
               envelope["error"] is None
@@ -173,7 +173,7 @@ def t_version_single_source(env):
     check("schema_version 恒为 6",
           data["schema_version"] == int(SCHEMA_VERSION) == 6)
     check("cli_schema_version 独立于 app_version",
-          data["cli_schema_version"] == "1.1"
+          data["cli_schema_version"] == "1.2"
           and data["cli_schema_version"] != data["app_version"])
 
 
@@ -230,7 +230,7 @@ def t_capabilities_content(env):
     check("receipts 退出码含 10（E_BATCH_NOT_FOUND）",
           10 in by_name["receipts"]["exit_codes"]
           and by_name["duplicates"]["exit_codes"] == [0, 2, 13, 20]
-          and by_name["advise"]["exit_codes"] == [0, 2, 13, 20],
+          and by_name["advise"]["exit_codes"] == [0, 2, 13, 20, 21],
           str({k: by_name[k]["exit_codes"] for k in
                ("duplicates", "receipts", "advise")}))
     scan = by_name["scan"]
@@ -346,6 +346,17 @@ def t_capabilities_content(env):
     check("Phase 3 新错误码：E_PLAN_INVALID=13",
           errors.get("E_PLAN_INVALID", {}).get("exit_code") == 13,
           str(errors.get("E_PLAN_INVALID")))
+    check("BL-006：错误码总数 29，4 个 LLM 码退出码/retryable 正确",
+          len(data["error_codes"]) == 29
+          and errors["E_LLM_UNAVAILABLE"]["exit_code"] == 21
+          and errors["E_LLM_UNAVAILABLE"]["retryable"] is False
+          and errors["E_LLM_BUDGET_EXCEEDED"]["exit_code"] == 21
+          and errors["E_LLM_BUDGET_EXCEEDED"]["retryable"] is False
+          and errors["E_LLM_TRANSIENT"]["exit_code"] == 21
+          and errors["E_LLM_TRANSIENT"]["retryable"] is True
+          and errors["E_LLM_RESPONSE_INVALID"]["exit_code"] == 21
+          and errors["E_LLM_RESPONSE_INVALID"]["retryable"] is True,
+          str(len(data["error_codes"])))
 
     global_params = {item["name"] for item in data["global_params"]}
     check("全局参数表含 --format/--pretty/--out/--log-file/--quiet/--version/--redact-paths",
@@ -354,7 +365,7 @@ def t_capabilities_content(env):
           str(sorted(global_params)))
     check("E_BATCH_NOT_FOUND=10", errors["E_BATCH_NOT_FOUND"]["exit_code"] == 10)
     check("capabilities 自带 cli_schema_version",
-          data["cli_schema_version"] == "1.1")
+          data["cli_schema_version"] == "1.2")
     check("通道约定写明 stdout / stderr 与判读方式",
           {"stdout", "stderr", "judge_by"} <= set(data["conventions"]))
 

@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""advise 命令（Phase 2）：纯规则建议（Qt-free，无网络、不接 LLM、只读）。
+"""advise 命令（Phase 2 + BL-006 Step 2）：规则建议 + 可选 LLM 建议层。
 
-每条建议都来自确定性规则 + 可核验证据：
+每条规则建议都来自确定性规则 + 可核验证据：
 
 - 每条 advisory 必带 ``rule_id / evidence / source:"rule"``；
 - 证据全部取自状态库行（六态 / 评分 / fake_reasons / upscale_hint / error）
   或只读查重发现的证据（``cli.dupdetect``）；**没有证据就不出建议**；
 - 数据不足（静音 / 过短，``insufficient=true``）的行进 ``unverified[]``，
   不生成低分建议；
-- ``llm_advisory`` 恒为 ``null``（网络 / LLM 默认关闭，不读凭据、不输出凭据）；
+- 默认关闭 LLM（``--llm`` + ``--allow-network`` 双闸同时给出才启用）：
+  不读配置 / 凭据、不联网，``llm_advisory`` 恒为 ``null``；
+- 启用后 ``llm_advisory`` 独立隔离，仅建议、不参与判定评分、不改文件；
+  预检失败 / 预算超限走 exit 21，运行期失败回退规则建议（exit 0）；
 - 建议不改变六态判定与评分，不改任何文件；未扫描目录（EX-14）空结果 + warning。
 """
 
@@ -188,14 +191,163 @@ def _duplicate_proposals(group: dict) -> list:
              evidence, score)]
 
 
+_LLM_FALLBACK_HINT = ("同时去掉 --llm 与 --allow-network 重新运行即可获取规则建议"
+                      "（不联网、不读凭据）")
+_LLM_ENABLED_NOTES = (
+    "纯规则建议：不改变六态判定与评分，不改任何文件",
+    "每条建议带 rule_id / evidence / source=rule；没有证据不出建议",
+    "llm_advisory 仅建议、不参与判定评分、不改文件",
+)
+_LLM_MAX_REPLY_TOKENS = 1200
+
+
+def _llm_rule_catalog(by_rule: dict) -> list:
+    """按 RULE_ORDER 输出命中规则目录（仅静态白名单字段，不含证据/路径）。"""
+    out = []
+    for rule_id in sorted(RULES, key=lambda rid: RULE_ORDER[rid]):
+        count = by_rule.get(rule_id, 0)
+        if isinstance(count, bool) or not isinstance(count, int) or count <= 0:
+            continue
+        meta = RULES[rule_id]
+        out.append({
+            "rule_id": rule_id,
+            "severity": meta["severity"],
+            "title": meta["title"],
+            "count": count,
+            "suggested_action": meta["suggested_action"],
+        })
+    return out
+
+
+def _llm_policy(base_policy: dict, status: str, budget_limit):
+    policy = dict(base_policy)
+    policy["llm_enabled"] = True
+    policy["llm_network_authorized"] = True
+    policy["llm_status"] = status
+    policy["llm_budget_limit"] = budget_limit
+    policy["llm_max_reply_tokens"] = _LLM_MAX_REPLY_TOKENS
+    return policy
+
+
+def _raise_llm_preflight(error: dict) -> None:
+    """预检失败 / 预算超限 → 结构化 CliError（exit 21，ok:false，data:null）。"""
+    from cli.errors import CliError
+
+    raw_code = str(error.get("code") or "E_LLM_UNAVAILABLE")
+    code = (raw_code if raw_code in (
+        "E_LLM_UNAVAILABLE", "E_LLM_BUDGET_EXCEEDED") else "E_LLM_UNAVAILABLE")
+    details = {
+        "reason_code": str(error.get("reason_code") or "UNKNOWN_ERROR"),
+        "provider_type": error.get("provider_type"),
+        "model": error.get("model"),
+        "fallback": {
+            "mode": "rule_only",
+            "exit_code": 0,
+            "hint": _LLM_FALLBACK_HINT,
+            "network_sent": False,
+        },
+    }
+    budget = error.get("budget")
+    if isinstance(budget, dict):
+        for key in ("est_prompt_tokens", "est_reply_tokens",
+                    "limit", "within_limit"):
+            if key in budget:
+                details[key] = budget[key]
+    reason = details["reason_code"]
+    if reason == "PORTABLE_VAULT_LOCKED":
+        message = ("便携保险箱凭据已锁定；本批 CLI 不支持便携保险箱凭据；"
+                   "请改用 CLI 可读取的 DPAPI／兼容配置，或改用 Ollama"
+                   "（无需 key）；同时去掉 --llm 与 --allow-network 可获取规则建议")
+    elif code == "E_LLM_BUDGET_EXCEEDED":
+        message = ("LLM 预算超限，未发送请求；" + _LLM_FALLBACK_HINT)
+    else:
+        message = str(error.get("message") or "")
+    raise CliError(code, message, details)
+
+
+def _finish_enabled(base: dict, ctx, *, summary: dict, page: list,
+                    unverified: list, result: dict, has_db: bool) -> dict:
+    """把启用 LLM 的编排结果装配为 advise data（失败分层见任务书 §5.5）。"""
+    status = result.get("status")
+    advisory = result.get("llm_advisory")
+    if status == "preflight_error":
+        error = result.get("error") or {}
+        ctx.log.info("advise.llm: status=preflight_error code=%s reason_code=%s",
+                     error.get("code") or "", error.get("reason_code") or "")
+        _raise_llm_preflight(error)
+    if status == "skipped":
+        llm_status = "skipped"
+        budget_limit = None
+    elif status == "ok":
+        llm_status = "ok"
+        budget = advisory.get("budget") if isinstance(advisory, dict) else None
+        budget_limit = budget.get("limit") if isinstance(budget, dict) else None
+    elif status == "fallback":
+        llm_status = "fallback_rule_only"
+        budget = advisory.get("budget") if isinstance(advisory, dict) else None
+        budget_limit = budget.get("limit") if isinstance(budget, dict) else None
+        error = (advisory.get("error") if isinstance(advisory, dict) else None) or {}
+        retryable = "true" if bool(error.get("retryable")) else "false"
+        ctx.warn("LLM 调用失败（%s/%s，retryable=%s），已回退到规则建议" % (
+            error.get("code") or "E_LLM_UNAVAILABLE",
+            error.get("reason_code") or "UNKNOWN_ERROR", retryable))
+    else:
+        ctx.log.info("advise.llm: status=unknown")
+        _raise_llm_preflight({
+            "code": "E_LLM_UNAVAILABLE",
+            "reason_code": "UNKNOWN_ERROR",
+            "message": "LLM 层返回未知状态",
+            "provider_type": None,
+            "model": None,
+        })
+    reason = ""
+    if status == "skipped" and isinstance(advisory, dict):
+        reason = str(advisory.get("reason_code") or "")
+    elif status == "fallback" and isinstance(advisory, dict):
+        reason = str((advisory.get("error") or {}).get("reason_code") or "")
+    ctx.log.info("advise: llm_status=%s advisory=%d returned=%d unverified=%d",
+                 llm_status, int(summary.get("total") or 0), len(page),
+                 len(unverified))
+    ctx.log.info("advise.llm: status=%s reason_code=%s budget_limit=%s",
+                 llm_status, reason,
+                 "null" if budget_limit is None else str(budget_limit))
+    data = dict(base, has_db=has_db, summary=summary, advisory=page,
+                unverified=unverified)
+    data["policy"] = _llm_policy(base["policy"], llm_status, budget_limit)
+    data["llm_advisory"] = advisory
+    data["notes"] = list(_LLM_ENABLED_NOTES)
+    return data
+
+
 def run_advise(ctx, ns) -> dict:
     from cli.dupdetect import discover_duplicates
+    from cli.errors import CliError
     from cli.library import connect_readonly, drm_rows_on_disk, fetch_marks, \
         fetch_track_rows, validate_root
     from cli.protocol import now_iso
     from cli.rows import row_from_db_row
 
     root = validate_root(ns.dir)
+    ctx.add_redact_root(root)
+    llm_enabled = bool(getattr(ns, "llm", False))
+    allow_network = bool(getattr(ns, "allow_network", False))
+    if llm_enabled != allow_network:
+        if llm_enabled:
+            details = {"param": "--allow-network", "requires": "--llm",
+                       "missing": True, "network_sent": False,
+                       "credentials_read": False}
+            message = "启用 --llm 时必须同时给出 --allow-network（显式授权出站网络）"
+        else:
+            details = {"param": "--llm", "requires": "--allow-network",
+                       "missing": True, "network_sent": False,
+                       "credentials_read": False}
+            message = "--allow-network 必须与 --llm 同时给出（仅服务于 LLM 建议层）"
+        raise CliError("E_BAD_ARGS", message, details)
+    ai_advise = None
+    if llm_enabled:
+        from core import ai_advise as _ai_advise
+        ai_advise = _ai_advise
+
     min_severity = getattr(ns, "min_severity", "low") or "low"
     limit = int(getattr(ns, "limit", 100))
     max_rank = MIN_SEVERITY_LIMIT[min_severity]
@@ -219,8 +371,13 @@ def run_advise(ctx, ns) -> dict:
                      "by_rule": {}}
     conn = connect_readonly(root, ctx)
     if conn is None:
-        return dict(base, has_db=False, summary=empty_summary,
-                    advisory=[], unverified=[])
+        if not llm_enabled:
+            return dict(base, has_db=False, summary=empty_summary,
+                        advisory=[], unverified=[])
+        result = ai_advise.run_llm_advisory(
+            None, {"skip_reason": ai_advise.SKIP_NO_DATA})
+        return _finish_enabled(base, ctx, summary=empty_summary, page=[],
+                               unverified=[], result=result, has_db=False)
     try:
         db_rows = fetch_track_rows(conn)
         marks_map = fetch_marks(conn)
@@ -295,8 +452,65 @@ def run_advise(ctx, ns) -> dict:
             "suggested_action", "confidence")} | {"source": "rule"})
     summary = {"total": len(candidates), "returned": len(page),
                "by_severity": by_severity, "by_rule": by_rule}
-    ctx.log.info("advise: root=%s rows=%d advisory=%d returned=%d unverified=%d",
-                 str(root), len(rows), len(candidates), len(page),
-                 len(unverified))
-    return dict(base, has_db=True, summary=summary, advisory=page,
-                unverified=unverified)
+
+    if not llm_enabled:
+        ctx.log.info("advise: rows=%d advisory=%d returned=%d unverified=%d",
+                     len(rows), len(candidates), len(page), len(unverified))
+        return dict(base, has_db=True, summary=summary, advisory=page,
+                    unverified=unverified)
+
+    if not rows:
+        result = ai_advise.run_llm_advisory(
+            None, {"skip_reason": ai_advise.SKIP_NO_DATA})
+        return _finish_enabled(base, ctx, summary=summary, page=page,
+                               unverified=unverified, result=result,
+                               has_db=True)
+    if int(summary.get("total") or 0) == 0:
+        result = ai_advise.run_llm_advisory(
+            None, {"skip_reason": ai_advise.SKIP_NO_RULE_FINDINGS})
+        return _finish_enabled(base, ctx, summary=summary, page=page,
+                               unverified=unverified, result=result,
+                               has_db=True)
+
+    from core import ai_config as ai_config_mod
+    from core.user_paths import active_config_dir
+
+    cfg = ai_config_mod.load()
+    provider = ai_config_mod.normalize_provider(
+        str(getattr(cfg, "provider_type", "") or ""))
+    api_key = str(getattr(cfg, "api_key", "") or "").strip()
+    vault_locked = False
+    if provider != ai_config_mod.PROVIDER_OLLAMA and not api_key:
+        try:
+            if ai_config_mod.key_status() == "vault_locked":
+                vault_locked = True
+            else:
+                try:
+                    cfg_file = active_config_dir() / "ai_config.json"
+                    if ai_config_mod.key_status(cfg_file) == "vault_locked":
+                        vault_locked = True
+                except Exception:  # noqa: BLE001
+                    pass
+        except Exception:  # noqa: BLE001
+            vault_locked = False
+    context = {
+        "rule_summary": summary,
+        "rules": _llm_rule_catalog(by_rule),
+        "unverified_count": len(unverified),
+        "filters": {"min_severity": min_severity, "limit": limit},
+        "vault_locked": vault_locked,
+    }
+    from core.ai_client import AIError
+    try:
+        result = ai_advise.run_llm_advisory(cfg, context)
+    except AIError:  # 安全边界：原始 AIError 绝不逃逸到 cli/app.py 未预期异常日志
+        _raise_llm_preflight({
+            "code": "E_LLM_UNAVAILABLE",
+            "reason_code": "UNKNOWN_ERROR",
+            "message": "LLM 层异常已转换为安全错误",
+            "provider_type": provider,
+            "model": getattr(cfg, "model", None) or None,
+        })
+        raise  # pragma: no cover（_raise_llm_preflight 必抛）
+    return _finish_enabled(base, ctx, summary=summary, page=page,
+                           unverified=unverified, result=result, has_db=True)

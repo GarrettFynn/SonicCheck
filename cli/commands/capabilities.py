@@ -82,7 +82,7 @@ COMMAND_EXIT_CODES = {
     "report": [0, 2, 13, 20],
     "duplicates": [0, 2, 13, 20],
     "receipts": [0, 2, 10, 13, 20],
-    "advise": [0, 2, 13, 20],
+    "advise": [0, 2, 13, 20, 21],
     "verify": [0, 2, 5, 13, 20],
     "sentinel": [0, 2, 13, 20],
     "export": [0, 2, 3, 13, 20],
@@ -160,10 +160,28 @@ def run_capabilities(ctx, ns=None) -> dict:
                           "5 校验不一致 / 6 部分失败 / 10 计划或回执批次不存在、"
                           "已过期或已取消 / 11 缺少 --confirm 或摘要不符 / "
                           "12 状态冲突 / 13 路径、计划文件或环境缺失 / 14 曲库被占用 / "
-                          "20 内部 / 21 可选 LLM 不可用 / 130 中断",
+                          "20 内部 / 21 可选 LLM 层预检不可用 / 预算超限"
+                          "（运行期失败不触发 21，走规则回退）/ 130 中断",
             "redact_paths": "--redact-paths 把输出里的曲库根路径替换为 <ROOT>"
                             "（data / warnings / error.details / report 与 export 正文 / jsonl 事件；"
                             "meta.out 保留实际路径）",
+            "llm_advise": "advise 可选 LLM 建议层：默认关闭（不读配置 / 凭据、不联网、"
+                          "llm_advisory=null）；必须同时给 --llm 与 --allow-network 才启用，"
+                          "单给任一 → E_BAD_ARGS（2），非法目录 E_PATH_*（13）优先。"
+                          "出站业务载荷只含聚合计数 + 静态规则目录；OpenAI 兼容仅按既有协议"
+                          "在 Authorization 头携带 key 发往已配置端点，Ollama 不发；"
+                          "CLI 显式禁重定向。失败分层：预检不可用 / 预算超限 → 进程 exit 21"
+                          "（E_LLM_UNAVAILABLE / E_LLM_BUDGET_EXCEEDED，ok:false、data:null、"
+                          "retryable=false）；已发请求后的运行期失败（超时 / 网络 / "
+                          "HTTP 3xx·4xx·5xx / 响应非法）→ 进程 exit 0 + "
+                          "llm_advisory.status=\"fallback\" + warnings 显式规则回退；"
+                          "E_LLM_TRANSIENT / E_LLM_RESPONSE_INVALID 只出现在 "
+                          "llm_advisory.error 子对象，不触发进程 exit 21；"
+                          "E_LLM_UNAVAILABLE 在预检顶层 error 与运行期子对象两处可用，"
+                          "HTTP 401 属运行期。凭据不进入提示词 / 请求 JSON / 输出 / 日志；"
+                          "llm_advisory 独立隔离，不进入 advisory[]、不改变判定 / 评分 / "
+                          "规则建议；LLM 层不新增写入（既有损坏库自愈不在本批修改）；"
+                          "token 估算与 max_tokens 是执行护栏，不是硬费用上限",
         },
         "global_params": cli_args.GLOBAL_OPTIONS,
         "commands": [_command_entry(name) for name in cli_args.IMPLEMENTED],
@@ -196,5 +214,9 @@ def run_capabilities(ctx, ns=None) -> dict:
             "no_delete": True,
             "no_telemetry": True,
             "secrets_never_printed": True,
+            "llm_opt_in_network": True,
+            "llm_never_writes": True,
+            "llm_never_writes_note": "仅 LLM 层不新增写入；既有损坏库自愈不在本批修改",
+            "llm_no_verdict_effect": True,
         },
     }

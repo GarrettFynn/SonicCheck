@@ -171,7 +171,7 @@ def main() -> int:
             check(f"冻结 {command} ok:true 且 command 正确",
                   envelope.get("ok") is True
                   and envelope.get("command") == command
-                  and envelope.get("schema_version") == "1.1",
+                  and envelope.get("schema_version") == "1.2",
                   str({k: envelope.get(k) for k in ("ok", "command")}))
             check(f"冻结 {command} stdout 无日志行污染",
                   LOG_LINE.search(proc.stdout.decode("utf-8", "replace")) is None)

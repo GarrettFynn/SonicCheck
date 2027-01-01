@@ -6,7 +6,8 @@
 [![Python](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/)
 [![PyQt6](https://img.shields.io/badge/PyQt6-6.6+-green.svg)](https://www.riverbankcomputing.com/software/pyqt/)
 
-> **当前正式发布版本 v3.3.0（六态契约迁移）**。近期版本的主线：
+> **当前正式发布版本 v3.4.0（可选 LLM 建议层接入 CLI）**。近期版本的主线：
+> - **v3.4.0 可选 LLM 建议层（BL-006）**：`advise` 保持默认纯规则、不联网；新增 `--llm --allow-network` 双 flag 显式启用可选 LLM 建议层（默认关闭、零配置 / 凭据读取；单给任一 `E_BAD_ARGS` 2）；AI CLI 协议升至 **`1.2`**，新增 `llm_advisory` 独立字段（`cli.advise.llm/1.0`）与 3 个 LLM 错误码共 **29 码**（4 个 LLM 码退出码均 21；预检 / 预算超限 exit 21，运行期失败保留规则结果并退出 0 回退）；出站仅聚合白名单、单次调用禁重定向、日志无根路径；判定口径（`core/analyzer.py` 零改动、`ENGINE_VERSION=1`）与状态库 schema 6 不变；下载 `SonicCheck_v3.4.0_win64.zip`。
 > - **v3.3.0 六态契约迁移（BL-008）**：保留旧聚合 / 旧导出兼容面，同时新增六态精确口径——GUI 结果表筛选改双轨（两侧聚合「真无损侧（含疑似升频）」「假无损侧（含有损转码）」+ 4 个精确项「严格真无损」「疑似升频」「假无损（狭义）」「有损转码」），顶栏双卡改名「严格真无损」/「假无损侧」并直接显示口径；AI CLI 协议升至 **`1.1`**（`query` / `plan` 新增 `--verdict-group true_side|fake_side`，`report` 新增 `verdict_group_counts`，`export --format csv` 新增 `--verdict-csv legacy|six`，`capabilities.conventions.verdict_groups`）；CSV 默认 `legacy` 旧 17 列 / 旧行集合逐字节不变，`six` 追加 `verdict_key` / `verdict_label` / `verdict_group` 3 列（20 列）；HTML 保留旧 6 张汇总卡 / `fake-row` / `err-row` / 证据卡标题，追加六态汇总区 `#verdict-six-summary` 与明细 `data-verdict`；**行为修正（M-1）**：导出范围的「严格真无损」按严格六态判定，不再混入 DRM / 失败 / 过渡态；判定口径（`core/analyzer.py` 零改动、`ENGINE_VERSION=1`）与状态库 schema 6 不变；下载 `SonicCheck_v3.3.0_win64.zip`。
 > - **v3.2.2 合并补丁版**：v3.2.1 与 v3.2.2 原为内部批次名，合并为一次正式补丁发布（不单独发布 v3.2.1）——`plan dedupe` / `plan tag-write` 补齐（`plan` 四子命令全部实现）；GUI 写回标签 / 去重清除 / 隔离区处置三处写入口切到写操作服务层，还原清除 / 歌单复制 / 格式解锁产出接入同一把曲库写锁（GUI 共 **11 处**写入口全部持锁）；`undo` 撤销 dedupe / 隔离区批次后同步清理 `_待清除/.restore_map.json` 对应条目；修 `tests/test_theme_p2d.py` 退出阶段偶发崩溃（BL-027）；判定口径（`core/analyzer.py` 零改动、`ENGINE_VERSION=1`）与状态库 schema 6 不变；下载 `SonicCheck_v3.2.2_win64.zip`。
 > - **v3.2.0 AI 接入 CLI**：新增机器优先的命令行入口 **`SonicCheckCLI.exe`**（解压后在 `SonicCheckCLI\` 子目录，18 个命令）——stdout 只有 JSON（统一 envelope，`schema_version "1.0"`，`scan` 可切 JSONL 事件流），失败必结构化，26 个错误码与 14 档退出码；只读面 `capabilities` / `version` / `doctor` / `scan` / `query` / `report` / `duplicates` / `receipts` / `advise` / `verify` / `sentinel` / `export` 默认零写入，全局 `--redact-paths` 把输出与报告正文里的曲库根路径替换为 `<ROOT>`；**受控写面** `plan rename|organize` → `show-plan` → `apply --confirm` → `undo`（`plans` / `cancel-plan`），全程取曲库写锁、整库 `.bak`、按 journal 可撤销，`plan dedupe` / `plan tag-write` 为已规划未实现；底层抽出四个 Qt-free 服务层模块 `core/write_ops.py` / `plan_store.py` / `wlock.py` / `settings_reader.py`，GUI 五处写入口（智能重命名 / 标签改名 / 归整目录 / 写回标签 / 回执撤销）切到同一服务层并共用同一把写锁；同时包含两项用户可见小修——工作台健康卡补回**便携模式开关**、弱提示文字与主按钮白字**对比度达标**；判定口径（`core/analyzer.py` 零改动、`ENGINE_VERSION=1`）与状态库 schema 6 不变；下载 `SonicCheck_v3.2.0_win64.zip`（内含 `SonicCheckCLI\` 子目录）。
@@ -50,9 +51,9 @@
 
 ### 方式一：绿色版（推荐）
 
-从 [GitHub Releases](https://github.com/GarrettFynn/SonicCheck/releases) 或国内镜像 [AtomGit Releases](https://atomgit.com/probe427/SonicCheck/releases) 下载当前正式版 `SonicCheck_v3.3.0_win64.zip`，**解压即用**——ffmpeg 已内置，目标机器无需安装 Python。包内同时带 GUI（`SonicCheck.exe`）与 AI CLI（`SonicCheckCLI\SonicCheckCLI.exe`）。
+从 [GitHub Releases](https://github.com/GarrettFynn/SonicCheck/releases) 或国内镜像 [AtomGit Releases](https://atomgit.com/probe427/SonicCheck/releases) 下载当前正式版 `SonicCheck_v3.4.0_win64.zip`，**解压即用**——ffmpeg 已内置，目标机器无需安装 Python。包内同时带 GUI（`SonicCheck.exe`）与 AI CLI（`SonicCheckCLI\SonicCheckCLI.exe`）。
 
-国内镜像直链：[SonicCheck_v3.3.0_win64.zip](https://atomgit.com/probe427/SonicCheck/releases/download/v3.3.0/SonicCheck_v3.3.0_win64.zip)（代码与标签由 AtomGit Pull 镜像同步 GitHub；发行包附件同名同 SHA256，单个附件上限 2GB）
+国内镜像直链：[SonicCheck_v3.4.0_win64.zip](https://atomgit.com/probe427/SonicCheck/releases/download/v3.4.0/SonicCheck_v3.4.0_win64.zip)（代码与标签由 AtomGit Pull 镜像同步 GitHub；发行包附件同名同 SHA256，单个附件上限 2GB）
 
 ### 方式二：源码运行
 
@@ -203,7 +204,7 @@ SonicCheck.exe --scan D:\Music --out report.html
 
 ## AI CLI（SonicCheckCLI）
 
-v3.2.0 起，发布包内多了一个面向 AI 助手与脚本的机器优先命令行入口 **`SonicCheckCLI.exe`**：解压后在 `SonicCheckCLI\` 子目录（与 `SonicCheck.exe` 同级）；源码运行等价于 `python -m cli`。它**不打开窗口**，**stdout 只有 JSON**（统一 envelope，`schema_version "1.1"`；`--format text` 出可读文本，`scan` 可切 `jsonl` 事件流），**失败必结构化**，**默认只读**，写操作一律「先生成计划、看清再确认、可撤销」。
+v3.2.0 起，发布包内多了一个面向 AI 助手与脚本的机器优先命令行入口 **`SonicCheckCLI.exe`**：解压后在 `SonicCheckCLI\` 子目录（与 `SonicCheck.exe` 同级）；源码运行等价于 `python -m cli`。它**不打开窗口**，**stdout 只有 JSON**（统一 envelope，`schema_version "1.2"`；`--format text` 出可读文本，`scan` 可切 `jsonl` 事件流），**失败必结构化**，**默认只读**，写操作一律「先生成计划、看清再确认、可撤销」。
 
 `SonicCheckCLI` 包本身**不带 ffmpeg**（约 51MB）：它会到发布包根目录（与 `SonicCheck.exe` 同级）的 `_internal/resources/ffmpeg/` 或系统 PATH 找；找不到返回 `E_FFMPEG_MISSING`（退出码 13），`doctor` 会列出全部候选路径。旧的无头参数 `--scan` / `--sentinel` 仍然保留，见下一节。
 
@@ -219,7 +220,7 @@ v3.2.0 起，发布包内多了一个面向 AI 助手与脚本的机器优先命
 | `report <dir>` | 证据报告（`--format json|md|html`，`md` / `html` 需配 `--out`） | 只写 `--out` |
 | `duplicates <dir>` | 重复候选分层证据（hash / signature / fingerprint / weak_name） | 只读 |
 | `receipts <dir>` | 整理记录（批次 / 明细 / 可撤销状态） | 只读 |
-| `advise <dir>` | 规则建议（不接 LLM） | 只读 |
+| `advise <dir>` | 规则建议 + 可选 LLM 建议层（默认关闭；仅 `--llm --allow-network` 双 flag 显式启用） | 只读（LLM 层不新增写入） |
 | `verify <dir> --manifest <p>` | 按传输清单校验目标介质 | 目标目录零修改 |
 | `sentinel <dir>` | 新歌哨兵（默认 dry-run，`--write` 才写状态库） | 仅 `--write` 写库 |
 | `export <dir> --out <p>` | 导出 `csv` / `html` / `md` / `json`（`--out` 必填）；CSV 可用 `--verdict-csv legacy\|six`（默认 legacy，six 追加三列） | 只写 `--out` |
@@ -231,6 +232,7 @@ v3.2.0 起，发布包内多了一个面向 AI 助手与脚本的机器优先命
 | `cancel-plan <dir> <plan_id>` | 取消计划（计划文件保留，仍可 `show-plan`） | 只写计划文件 |
 
 > **v3.3.0 六态契约迁移（当前正式版；BL-008）**：AI CLI 协议 `1.1`——`query` / `plan rename|organize|dedupe` 支持 `--verdict-group true_side|fake_side`（两侧聚合仅含 `done` 四态，不含 DRM / error / 过渡态），`report` 新增 `verdict_group_counts`，`capabilities.conventions` 新增 `verdict_groups`；`export --format csv` 新增 `--verdict-csv legacy|six`（默认 legacy 旧 17 列逐字节不变；six 追加 `verdict_key` / `verdict_label` / `verdict_group` 共 20 列）；非 CSV 格式显式传 `--verdict-csv` 报 `E_BAD_ARGS`。GUI 导出范围改严格六态谓词（M-1：旧「仅真无损」`not is_fake` 会混入 DRM / 失败 / 过渡态，现「严格真无损」有意排除）。旧 `--verdict` 六态精确、旧 CSV 默认、旧 HTML 6 卡 / `fake-row` / 证据卡标题、`verdict_counts` 等兼容面保留。
+> **v3.4.0 可选 LLM 建议层（当前正式版；BL-006）**：AI CLI 协议升至 **`1.2`**；`advise` 默认仍为纯规则（`llm_advisory=null`、`policy.llm_enabled=false`、不读配置 / 凭据、不联网）；仅 `--llm --allow-network` 双 flag 同给启用可选 LLM 建议层（单给任一 `E_BAD_ARGS` 2，且在连接数据库 / 读配置前拒绝）；`llm_advisory` 独立字段 `cli.advise.llm/1.0`（`ok` / `fallback` / `skipped`）；新增 `E_LLM_BUDGET_EXCEEDED` / `E_LLM_TRANSIENT` / `E_LLM_RESPONSE_INVALID`，`E_LLM_UNAVAILABLE` 改 `retryable=false`（共 **29** 个错误码，4 个 LLM 码退出码均 21）；预检 / 预算超限 exit 21，运行期超时 / 429 / 5xx / 401 / 400 / 302 / 非法响应保留规则结果并 exit 0 回退且 warning 标 `retryable`；出站仅聚合白名单（无路径 / 标签 / 证据明细）、单次调用禁重定向、日志无 root 绝对路径、`--redact-paths` 脱敏；`capabilities` 新增 `conventions.llm_advise` 与 `safety.llm_*`；判定口径（`core/analyzer.py` 零改动、`ENGINE_VERSION=1`）与状态库 schema 6 不变。详见 `docs/reviews/ACCEPT_v3.4.0_BL-006_Step3_验收报告.md`。
 >
 > **v3.2.2 合并补丁版（v3.2.1 与 v3.2.2 原为内部批次名，合并为一次正式补丁发布，不单独发布 v3.2.1）**：`plan` 的四个二级子命令全部实现——`plan dedupe`（与 `duplicates` 同源；非保留项移入 `<曲库>/_待清除/`，只移动不删除；可 `apply --confirm` → `undo`）与 `plan tag-write --edits-json <文件>`（逐文件字段映射 `{文件路径: {字段: 值}}`，字段仅 `title / artist / album / track / year / cover`；省略字段保持原值、`""` 清空；原地改写前先备份，可撤销）；两者在安全模式下拒绝生成计划；GUI 写回标签 / 去重清除 / 隔离区处置切到同一服务层与写锁，GUI 剩余三处写入口（还原清除 / 歌单复制 / 格式解锁产出）也接入同一把曲库写锁（GUI 共 **11 处**写入口，全部持锁）；`undo` 撤销 dedupe / 隔离区批次后同步清理 `_待清除/.restore_map.json` 对应条目（全空删除清单）；另修 `tests/test_theme_p2d.py` 退出阶段偶发崩溃（BL-027）。v3.2.0 正式包内不含 `plan dedupe` / `plan tag-write`（调用返回 `E_NOT_IMPLEMENTED`），升级到 v3.2.2 后可用。
 
@@ -252,6 +254,9 @@ SonicCheckCLI.exe plan rename D:\Music --policy quality
 SonicCheckCLI.exe show-plan D:\Music <plan_id>
 SonicCheckCLI.exe apply D:\Music <plan_id> --confirm
 SonicCheckCLI.exe undo D:\Music <batch_id> --confirm
+
+REM 可选 LLM 建议层（默认关闭；需双 flag 显式联网授权，先按既有 AI 设置配置 Provider / Key）
+SonicCheckCLI.exe advise D:\Music --llm --allow-network --redact-paths
 ```
 
 - 写命令会先取曲库写锁 `<曲库>/.soniccheck/write.lock`，与 GUI 写入口**同一把锁**（GUI 共 **11 处**写入口全部持锁：改名 / 归整 / 写标签 / 撤销上一批 / 回执撤销 / 写回标签 / 去重清除 / 隔离区处置 / 还原清除 / 歌单复制 / 格式解锁产出，v3.2.2 起无未加锁入口）；锁被占用返回 `E_LIB_LOCKED`（退出码 14，`retryable=true`）。
@@ -274,10 +279,10 @@ SonicCheckCLI.exe undo D:\Music <batch_id> --confirm
 | 13 | 路径 / 权限 / 环境缺失 / 计划损坏（含 `E_FFMPEG_MISSING`、`E_PLAN_INVALID`、`E_PATH_NOT_WRITABLE` 等） |
 | 14 | 曲库 / 状态库被占用（`E_LIB_LOCKED`，`retryable=true`） |
 | 20 | 内部错误（`E_INTERNAL`，traceback 只落 stderr） |
-| 21 | 可选 LLM 层不可用（`E_LLM_UNAVAILABLE`；v3.2.0 未接 LLM，`llm_advisory` 恒为 `null`） |
+| 21 | 可选 LLM 层不可用 / 预算超限 / 响应无效（4 个 LLM 错误码均注册退出码 21；仅预检 / 预算超限走顶层 exit 21，运行期失败保留规则结果并 exit 0 回退） |
 | 130 | 被用户中断（`E_INTERRUPTED`，已完成条目已落库，重跑复用缓存） |
 
-失败时 stdout 仍是一个完整的 error envelope（`ok:false`、`data:null`、`error.code` / `error.message` / `error.details` / `error.retryable`），完整 26 个错误码见 `capabilities` 输出或 [`docs/design/AI_CLI.md`](docs/design/AI_CLI.md)；接入步骤见 [`docs/guide/ONBOARDING.md`](docs/guide/ONBOARDING.md)。
+失败时 stdout 仍是一个完整的 error envelope（`ok:false`、`data:null`、`error.code` / `error.message` / `error.details` / `error.retryable`），完整 29 个错误码见 `capabilities` 输出或 [`docs/design/AI_CLI.md`](docs/design/AI_CLI.md)；接入步骤见 [`docs/guide/ONBOARDING.md`](docs/guide/ONBOARDING.md)。
 
 ---
 
@@ -330,7 +335,7 @@ SonicCheck/
 ├── main.py              # 入口（GUI + 旧 CLI 无头模式 --scan / --sentinel）
 ├── main_window.py       # 主窗口（布局、信号接线、状态记忆、转发）
 ├── app_controllers.py   # 业务控制器（扫描链 / 文件操作链）
-├── cli/                 # AI CLI（v3.2.0 起；v3.3.0 协议 1.1）：envelope 协议、18 命令、通道隔离（Qt-free，python -m cli）
+├── cli/                 # AI CLI（v3.2.0 起；v3.4.0 协议 1.2）：envelope 协议、18 命令、通道隔离（Qt-free，python -m cli）
 ├── widgets/             # 左栏 / 结果表格(Model/View) / 进度 / 汇总 / 日志 / 对话框
 ├── core/                # 分析引擎、扫描、去重、声纹、歌单、解锁、报告、写操作服务层（write_ops / plan_store / wlock / settings_reader）
 ├── models/              # ResultItem 数据模型
@@ -363,6 +368,7 @@ SonicCheck/
 - [x] M17（v3.1.0 Modern Dark 改版）：Modern Dark 主题与 `widgets/ui_kit/` 组件集；单壳五项左导航 + 只读 Inspector（详情/对比/结果/处置预填）；动作注册表 21 项 / Ctrl+K 命令面板 / 快捷键帮助；结果表徽章与统计卡、加载/空/错误三态；双击结果行调用系统默认播放器（只读）；判定口径与状态库 schema 不变
 - [x] M18（v3.2.0 AI 接入 CLI）：`SonicCheckCLI` 18 命令（只读 12 + 受控写 6），JSON envelope / 26 错误码 / 14 档退出码 / `--redact-paths`；`plan → show-plan → apply --confirm → undo` 写操作闭环（写锁 + `.bak` + journal 可撤销）；四个 Qt-free 服务层模块，GUI 五处写入口共用同一服务层与写锁；含便携模式入口补回与主题对比度达标（已随 **v3.2.2** 合并补丁版发布：`plan dedupe` / `plan tag-write` 补齐，GUI 写入口扩到十一处并全部持锁，undo dedupe 清 restore_map）
 - [x] M19（v3.3.0 六态契约迁移）：双轨六态契约（两侧聚合 + 4 精确项 + 共享排序）；GUI 筛选 / 顶栏双卡 / 自然语言查询 / 导出范围同步；AI CLI 协议 1.1（`--verdict-group` / `verdict_group_counts` / `--verdict-csv` / `conventions.verdict_groups`）；CSV legacy / six 双模式；HTML 追加六态汇总区与明细 `data-verdict`；保持旧聚合与旧导出兼容面
+- [x] M20（v3.4.0 可选 LLM 建议层）：`core/ai_client.py` 向后兼容禁重定向改造 + Qt-free `core/ai_advise.py`（聚合白名单 / 严格解析 / 预检 / 预算 / 单次编排）；`advise` 双 flag `--llm --allow-network`（默认关闭零读取零网络）、`llm_advisory` 隔离、4 个 LLM 错误码共 29 码、协议 1.2；日志无 root 路径；`capabilities` 安全声明；Step 1–3 总验收、冻结包重打与全量 67 套件验证
 
 ---
 

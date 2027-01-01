@@ -4,7 +4,7 @@
 
 envelope 顶层字段（计划书 §6.1，PRD §5.1）::
 
-    schema_version  "1.1"（cli_schema_version，同大版本只增可选字段）
+    schema_version  "1.2"（cli_schema_version，同大版本只增可选字段）
     ok              布尔；失败恒为 false 且 error 非空
     command         本次命令名
     data            成功时的结果；失败时为 null
@@ -27,7 +27,7 @@ from typing import Optional
 
 from cli.errors import CliError
 
-CLI_SCHEMA_VERSION = "1.1"
+CLI_SCHEMA_VERSION = "1.2"
 
 ENVELOPE_KEYS = ("schema_version", "ok", "command", "data", "warnings",
                  "error", "meta")

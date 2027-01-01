@@ -1,19 +1,15 @@
 ═══════════════════════════════════════════════
-  声鉴·曲库管家 SonicCheck v3.3.0 使用说明
+  声鉴·曲库管家 SonicCheck v3.4.0 使用说明
 ═══════════════════════════════════════════════
 
-【v3.3.0 本版要点（六态契约迁移）】
-  ● 结果表筛选改双轨：两侧聚合「真无损侧（含疑似升频）」「假无损侧（含有损转码）」
-    + 四个精确项「严格真无损」「疑似升频」「假无损（狭义）」「有损转码」
-  ● 顶栏双卡改名「严格真无损」「假无损侧」，并直接显示口径：
-    总曲目 = 严格真无损 + 疑似升频 + 假无损侧
-  ● 导出 CSV 时可选模式：默认「旧版兼容」（旧 17 列 / 旧行集合，与旧版逐字节一致）
-    或「六态完整」（追加 verdict_key / verdict_label / verdict_group 3 列，共 20 列）
-  ● HTML 报告保留旧 6 张汇总卡，追加六态汇总区与明细行 verdict 标记
-  ● AI CLI 协议升至 1.1：query / plan 新增 --verdict-group true_side|fake_side；
-    report 新增 verdict_group_counts；export --format csv 新增 --verdict-csv legacy|six
-  ● 注意：导出范围里的「严格真无损」按严格六态判定，不再包含 DRM / 失败 / 过渡态
-    （旧版「仅真无损」会混入上述行，属有意行为修正）
+【v3.4.0 本版要点（可选 LLM 建议层）】
+  ● advise 默认仍是纯规则建议，不读 AI 配置 / 凭据、不联网，旧输出保持不变
+  ● 仅同时加 --llm --allow-network 才启用可选 LLM 建议层；只给任一参数报 E_BAD_ARGS
+  ● 启用后若未配置 / 已禁用 / 缺 Key → 退出码 21；预算超限 → 退出码 21，均不发请求
+  ● 运行期超时 / 429 / 5xx / 401 / 400 / 302 / 非法响应：保留规则结果，退出码 0 并回退提示
+  ● 出站只发送聚合摘要，不发送曲库路径、文件名、标签、证据明细或规则建议原文
+  ● AI CLI 协议升至 1.2，错误码共 29 个（4 个 LLM 错误码退出码 21）；判定口径与 schema 6 不变
+  ● 旧 v3.3.0 六态契约（双轨筛选、CSV legacy|six、HTML 六态汇总区）保持不变
 
 【这是什么？】
 一个无损音频真伪检测工具。拖进一个音乐文件夹，自动帮你找出
@@ -65,7 +61,7 @@ FLAC、APE、WAV、AIFF（以及同目录下的 .lrc 歌词文件）
       --out 输出 .csv 或 .html（默认 ./SonicCheck报告_时间戳.csv）
       --sentinel 只读检查新增/变化音频并写「新歌」标记；加 --sentinel-dry-run 只打印不写库
 
-二、AI CLI（SonicCheckCLI\SonicCheckCLI.exe，v3.2.0 新增）
+二、AI CLI（SonicCheckCLI\SonicCheckCLI.exe，v3.2.0 新增；v3.4.0 协议 1.2）
   给 AI 助手和脚本用：不弹窗口，stdout 只有 JSON，失败必给结构化错误，默认只读。
   解压后 SonicCheckCLI\ 与 SonicCheck.exe 在同一层目录（不用另装 ffmpeg，它会找同包 SonicCheck 自带的 ffmpeg）。
   源码运行：python -m cli
@@ -78,6 +74,9 @@ FLAC、APE、WAV、AIFF（以及同目录下的 .lrc 歌词文件）
     SonicCheckCLI.exe report D:\Music --format html --out D:\report.html
     SonicCheckCLI.exe export D:\Music --out D:\out.csv
     SonicCheckCLI.exe export D:\Music --format csv --verdict-csv six --out D:\out_six.csv
+    SonicCheckCLI.exe advise D:\Music
+    SonicCheckCLI.exe advise D:\Music --llm --allow-network --redact-paths
+       （可选 LLM 建议层：默认关闭；仅双 flag 同给启用，需先按既有 AI 设置配置 Provider / Key）
     SonicCheckCLI.exe plan rename D:\Music --policy quality
     SonicCheckCLI.exe show-plan D:\Music <plan_id>
     SonicCheckCLI.exe apply D:\Music <plan_id> --confirm
@@ -110,7 +109,7 @@ FLAC、APE、WAV、AIFF（以及同目录下的 .lrc 歌词文件）
     13  路径 / 权限 / 缺 ffmpeg / 计划损坏
     14  曲库被占用（可稍后重试）
     20  内部错误
-    21  LLM 层不可用（本版未接 LLM）
+    21  LLM 层不可用 / 预算超限 / 响应无效（4 个 LLM 错误码均注册退出码 21；预检与预算超限走顶层 21，运行期失败保留规则结果并 exit 0 回退）
     130 被用户中断（已完成条目已入库）
 
   写操作三步走：plan 生成计划（不动音乐）→ show-plan 看明细 → apply --confirm 执行；后悔就 undo <批次号> --confirm。

@@ -1,11 +1,11 @@
-# SonicCheck AI CLI（v3.2.0 Phase 0 + Phase 1 + Phase 2 + Phase 2B + Phase 3 as-built；v3.2.1 补丁批次 BL-005 / Q7、v3.2.2 收尾小批、v3.3.0 BL-008 六态契约迁移已回写）
+# SonicCheck AI CLI（v3.2.0 Phase 0 + Phase 1 + Phase 2 + Phase 2B + Phase 3 as-built；v3.2.1 补丁批次 BL-005 / Q7、v3.2.2 收尾小批、v3.3.0 BL-008 六态契约迁移、v3.4.0 BL-006 可选 LLM 建议层 Step 2 契约与 Step 3 总验收已回写）
 
 > 一句话：给 AI 助手用的机器优先命令行入口——**stdout 只有 JSON（`scan` 可切 JSONL 事件流）、
 > 失败必结构化、默认只读、写操作走 `plan → show-plan → apply --confirm → undo`**。
 > Phase 0 定死协议骨架与 `capabilities` / `version` / `doctor`；
 > Phase 1 落地只读三件套 `scan` / `query` / `report` 与 Q8~Q11 三处拍板改动（CLI 不带 ffmpeg、
 > `E_PARTIAL_FAILED`=6、`E_INTERRUPTED`=130）；Phase 2 补齐只读查询面 `duplicates` / `receipts` /
-> `advise`（纯规则建议，不接 LLM）与全局 `--redact-paths`；Phase 2B 补齐只读余项 `verify`（拿传输清单校验目标介质）
+> `advise`（Phase 2 纯规则建议；v3.4.0 BL-006 起可选 LLM 建议层默认关闭、双 flag `--llm --allow-network` 启用）与全局 `--redact-paths`；Phase 2B 补齐只读余项 `verify`（拿传输清单校验目标介质）
 > / `sentinel`（新歌哨兵，默认 dry-run） / `export`（csv / html / md / json 统一导出）；
 > **Phase 3 落地受控写操作**：`plan rename|organize` / `plans` / `show-plan` / `apply --confirm` / `undo` / `cancel-plan`
 > 六个写命令（`PLANNED` 清空），底层是四个新 Qt-free `core` 模块
@@ -13,6 +13,7 @@
 > **v3.2.1 部分（BL-005 + Q7，已并入 v3.2.2 合并补丁版）**：`plan dedupe` / `plan tag-write` 上线（`plan` 四子命令全部实现，`planned_subcommands` 清空）；GUI 写回标签 / 去重清除 / 隔离区处置三入口也切到服务层并加锁（GUI 写入口共八处）。
 > **v3.2.2 部分（已并入 v3.2.2 合并补丁版）**：Q-02 余量清零——`on_restore`（还原清除）/ `on_playlist`（歌单复制）/ 格式解锁产出三入口接入曲库写锁（GUI 写入口共 **11 处**，无未加锁入口）；undo dedupe / 隔离区（`quarantine`）批次同步清理 `_待清除/.restore_map.json`（含撤销 restore 回补方向修正）；PRD 偏差 #7 正文已回写 PRD v1.4。
 > **v3.3.0 BL-008 部分（2027-01-01 Step 1–3 已完成本地总验收，待提交 / 推送 / 发版；`APP_VERSION` 仍 3.2.2）**：`CLI_SCHEMA_VERSION` 1.0→**1.1**；`query` / `plan rename|organize|dedupe` 新增 `--verdict-group true_side|fake_side` 聚合筛选（与 `--verdict` 互斥 → `E_BAD_ARGS`，details 固定 `param="--verdict-group"`、`conflict_with="--verdict"`）；`report` 文档（及 `export --format json` 复用）新增 `verdict_group_counts`；`capabilities.conventions` 新增 `verdict_groups`；`export --format csv` 新增 `--verdict-csv legacy|six`（默认 legacy；six 追加 `verdict_key` / `verdict_label` / `verdict_group` 3 列；非 CSV 显式传值报 `E_BAD_ARGS`）；`export --format html` / GUI HTML 保留旧 6 卡 / `fake-row` / 证据卡标题，新增六态汇总区与每行 `data-verdict`；GUI 筛选 / 导出范围 / 双卡消歧 / NL `verdict_keys` 同步。详见下文「BL-008 六态契约迁移（v3.3.0）as-built」。
+> **v3.4.0 BL-006 部分（2027-01-01 Step 1–3 已完成本地总验收，停在总验收停点待所有者决策；未提交 / 未推送 / 未发版，`APP_VERSION` 仍 3.3.0）**：Step 1 core 已通过顾问席独立复核；Step 2 CLI 接线、契约先行、mock HTTP 测试已通过顾问席独立复核；Step 3 冻结包重打、冻结验收 `tests/test_bl006_step3.py` 26/26、`tests/test_ai_cli_frozen.py` 51/51、全量 `tests/run_all.py` 67 个测试套件全绿、`dev/audit_slots_dynamic.py` 60 入口无异常均完成。`CLI_SCHEMA_VERSION` **1.1→1.2**；`advise` 新增 `--llm` 与 `--allow-network` 双 flag（默认关闭，不读配置 / 凭据、不联网；单给任一 → `E_BAD_ARGS` 2；仅两者同给启用可选 LLM 建议层）；`llm_advisory` 成功 / fallback / skipped 隔离结构；新增 3 个错误码 `E_LLM_BUDGET_EXCEEDED` / `E_LLM_TRANSIENT` / `E_LLM_RESPONSE_INVALID`，`E_LLM_UNAVAILABLE` 改为 `retryable=false`（共 29 码，全部退出码 21）；预检 / 预算超限 exit 21，运行期失败规则回退 exit 0；例行日志移除 root 绝对路径；`capabilities.conventions.llm_advise` 与 `safety.llm_*` 声明。详见下文「BL-006 可选 LLM 建议层（v3.4.0）契约（Step 2 as-built）」及 §6 Step 3 总验收记录。
 
 状态（2026-12-30）：Phase 0 + Phase 1 + Phase 2 + Phase 2B + Phase 3（Step 0 ~ Step 6）**已随 v3.2.0 发布**（2026-12-27 推送 origin / GitHub 并发布；GitHub Release id `499497430`、AtomGit attach id `499677`）；**v3.2.1 补丁批次（Step 0 ~ Step 6）与 v3.2.2 收尾小批（Step 0 ~ Step 3）合并为 v3.2.2 正式补丁版发布**（`APP_VERSION` 升 `3.2.2` 并重打包；见 `docs/release/release_notes_v3.2.2.md` 与 `docs/tasks/TASK_v3.2.2_合并发版.md`）。
 验收（v3.2.2 Step 3 实测）：`tests/test_ai_cli_protocol.py` 157 项、`tests/test_ai_cli_phase1.py` 174 项、
@@ -21,7 +22,7 @@
 `tests/test_settings_reader.py` 46 项、`tests/test_wlock.py` 32 项、`tests/test_plan_store.py` 82 项、
 `tests/test_gui_write_ops.py` 90 项；全量门禁 **61 套件全绿**、`dev/audit_slots_dynamic.py` 60 入口无异常。
 `APP_VERSION` = `3.2.2`（v3.2.2 合并补丁版），`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 未变，`core/analyzer.py` 零改动。
-**BL-008 v3.3.0 本地总验收（2027-01-01，未发版）**：`tests/test_bl008_step1.py` 61/61、`tests/test_bl008_step2.py` 55/55、`tests/test_bl008_step3.py` 35/35、`tests/test_ai_cli_frozen.py` **51/51**、`tests/test_ai_cli_protocol.py` 157/157、`phase1` 174/174、`phase2` 87/87、`phase2b` 86/86、`phase3` 374/374；全量门禁 **64 套件全绿**、`dev/audit_slots_dynamic.py` 60 入口无异常；`dist/SonicCheckCLI` 已重打为 **113 文件 / 51.3 MB**（不带 ffmpeg，`version` 报 `app_version 3.2.2` / `cli_schema_version 1.1`）。`CLI_SCHEMA_VERSION = "1.1"`，`APP_VERSION` 仍 `3.2.2` 待发版另批。
+**BL-008 v3.3.0 本地总验收（2027-01-01，未发版）**：`tests/test_bl008_step1.py` 61/61、`tests/test_bl008_step2.py` 55/55、`tests/test_bl008_step3.py` 35/35、`tests/test_ai_cli_frozen.py` **51/51**、`tests/test_ai_cli_protocol.py` 157/157、`phase1` 174/174、`phase2` 87/87、`phase2b` 86/86、`phase3` 374/374；全量门禁 **64 套件全绿**、`dev/audit_slots_dynamic.py` 60 入口无异常；`dist/SonicCheckCLI` 已重打为 **113 文件 / 51.3 MB**（不带 ffmpeg，`version` 报 `app_version 3.2.2` / `cli_schema_version 1.1`）。`CLI_SCHEMA_VERSION = "1.1"`，`APP_VERSION` 仍 `3.2.2` 待发版另批。**（v3.4.0 BL-006 Step 3 已将冻结 CLI 重打为协议 1.2：`dist/SonicCheckCLI` 113 文件 / 53,799,325 bytes / 51.31 MB，`version` 报 `app_version 3.3.0` / `cli_schema_version 1.2` / `engine_version 1` / `schema_version 6`。）**
 
 配套设计书：[WRITE_SERVICE.md](WRITE_SERVICE.md)（写操作服务层 DEP-02 / DEP-03 / DEP-04，v1.7，v3.2.1 实施记录见 §14、v3.2.2 见 §15）；
 实施任务书：[TASK_AI_CLI_Phase3.md](../tasks/TASK_AI_CLI_Phase3.md)（Step 0~6）、[TASK_v3.2.1_BL-027与BL-005.md](../tasks/TASK_v3.2.1_BL-027与BL-005.md)（v3.2.1，Step 0~6）、[TASK_v3.2.2_收尾小批.md](../tasks/TASK_v3.2.2_收尾小批.md)（v3.2.2，Step 0~3）。
@@ -45,7 +46,7 @@
 
 - ~~`plan dedupe` / `plan tag-write` 两个子命令不实现（`E_NOT_IMPLEMENTED`，`PLANNED_SUBCOMMANDS`，BL-005 后置）~~ → **v3.2.1 BL-005 已实现**（`E_NOT_IMPLEMENTED` 仅保留注册，当前无命令到达）；
   不提供删除命令（`delete` / `rm`），清理只走既有隔离区路径（dedupe 只把非保留项移入 `_待清除/`，不删除）；`export` 只导扫描结果，不接回执 / 变更报告导出（仍只由 GUI 用）。
-- 不接 LLM（`llm_advisory` 恒为 `null`，不读凭据、不联网）；不做 MCP；不做遥测。
+- ~~不接 LLM（`llm_advisory` 恒为 `null`，不读凭据、不联网）~~ → **v3.4.0 BL-006**：可选 LLM 建议层默认关闭（默认仍不读配置 / 凭据、不联网，`llm_advisory=null`）；仅在同时给 `--llm` 与 `--allow-network` 时启用，只发聚合白名单载荷、结果隔离在 `llm_advisory`、失败回退规则建议（仅 CLI `advise`；不改 GUI AI 层）。不做 MCP；不做遥测。
 - 不改旧 CLI（`main.py --scan / --export-manifest / --verify / --sentinel` 原样保留）；不改判定口径。
 - GUI 写入口：Phase 3 Step 5 已切 **五处**（改名 / 归整 / 写标签（当时仅加锁）/ 撤销上一批 / 回执撤销）；**v3.2.1 Step 5（Q7）再收编三处**——写回标签（改调服务层 `plan_tag_write → apply_plan`）、去重清除（`plan_dedupe → apply_plan`）、隔离区处置（`move_ops_to_items → apply_plan`）；**v3.2.2 Step 1 补齐剩余三处**——`on_restore`（还原清除）/ `on_playlist`（歌单复制）/ 格式解锁产出（`UnlockDialog` 后台 worker）接入同一把写锁，共 **十一处且全部持锁**，无未加锁 GUI 写入口；
   GUI 不加指纹校验门（CLI 的 `verify_plan` 是因为由 AI 驱动）。
@@ -61,20 +62,22 @@
 | `cli/__main__.py` | `python -m cli` 入口（等价 `cli_main.py`） |
 | `cli/app.py` | 命令注册表 `COMMANDS`（18 个）、`Context`（含 `event_sink` / `handled_out` / `out_info` / `redact_roots` / `add_redact_root()` / `redact_enabled` / `redact()`）、`main()`、`_run()`、`_emit()`、`_fail()`；help envelope 增 `planned_subcommands` |
 | `cli/args.py` | `PROG="soniccheck-cli"`、全局参数（含 `--redact-paths`）、`COMMAND_BRIEFS` / `COMMAND_PARAMS` / `IMPLEMENTED`（18 个）/ `COMMAND_PHASES` / `COMMAND_OUTPUT_SCHEMAS` / `PLANNED={}` / `COMMAND_SUBCOMMANDS={"plan":("rename","organize","dedupe","tag-write")}` / `PLANNED_SUBCOMMANDS={}` / `SUBCOMMAND_BRIEFS` / `subcommand_specs()` / `FORMAT_CHOICES`（含六写命令 `json\|text`）/ `MARK_KINDS`、`split_argv()`（只扫子命令之前的 token）、`parse_command()`（命令解析器同时接受共享全局选项，后写覆盖先写）、`help_text()`；位置参数支持 `type=int` 与 `metavar`；参数类型新增 `string_list`（`action="append"`，用于 `--rel-path` / `--entry`） |
-| `cli/protocol.py` | `CLI_SCHEMA_VERSION="1.1"`（v3.3.0 BL-008 Step 1 由 1.0 升版）、`build_envelope()`、`dumps()`、`jsonl_line()`、`write_stdout()`、`write_text_atomic()`（同目录临时文件 + `os.replace` + fsync，失败转 `E_PATH_NOT_WRITABLE`）、`write_out_file()`、`render_text()`（dict 列表显示「N 条」）、**`redact_paths(obj, roots)`（Phase 2：根路径替换为 `<ROOT>`，大小写不敏感 + 正/反斜杠变体 + 最长优先）** |
-| `cli/errors.py` | `ERROR_SPECS`（**26 个**错误码 → 退出码 / retryable / 说明，含 `E_PARTIAL_FAILED`=6、`E_BATCH_NOT_FOUND`=10、`E_NOTHING_TO_EXPORT`=3、`E_MANIFEST_INVALID`=13，**Phase 3 新增** `E_PLAN_NOT_FOUND` / `E_PLAN_EXPIRED` / `E_PLAN_CANCELLED`（10）、`E_CONFIRM_REQUIRED` / `E_CONFIRM_MISMATCH`（11）、`E_STATE_CONFLICT`（12）、`E_PLAN_INVALID`（13）、`E_LIB_LOCKED`（14，retryable））、`EXIT_CODE_MEANINGS`、`CliError`、`error_catalog()`、`exit_code_table()` |
+| `cli/protocol.py` | `CLI_SCHEMA_VERSION="1.2"`（v3.4.0 BL-006 Step 2 由 1.1 升版；历史：1.0→1.1 为 BL-008）、`build_envelope()`、`dumps()`、`jsonl_line()`、`write_stdout()`、`write_text_atomic()`（同目录临时文件 + `os.replace` + fsync，失败转 `E_PATH_NOT_WRITABLE`）、`write_out_file()`、`render_text()`（dict 列表显示「N 条」）、**`redact_paths(obj, roots)`（Phase 2：根路径替换为 `<ROOT>`，大小写不敏感 + 正/反斜杠变体 + 最长优先）** |
+| `cli/errors.py` | `ERROR_SPECS`（**29 个**错误码 → 退出码 / retryable / 说明；含 `E_PARTIAL_FAILED`=6、`E_BATCH_NOT_FOUND`=10、`E_NOTHING_TO_EXPORT`=3、`E_MANIFEST_INVALID`=13，Phase 3 新增 `E_PLAN_NOT_FOUND` / `E_PLAN_EXPIRED` / `E_PLAN_CANCELLED`（10）、`E_CONFIRM_REQUIRED` / `E_CONFIRM_MISMATCH`（11）、`E_STATE_CONFLICT`（12）、`E_PLAN_INVALID`（13）、`E_LIB_LOCKED`（14，retryable）；**v3.4.0 BL-006 新增/改** 4 个 LLM 码：`E_LLM_UNAVAILABLE`(21, false)、`E_LLM_BUDGET_EXCEEDED`(21, false)、`E_LLM_TRANSIENT`(21, true)、`E_LLM_RESPONSE_INVALID`(21, true)）、`EXIT_CODE_MEANINGS`、`CliError`、`error_catalog()`、`exit_code_table()` |
 | `cli/runtime.py` | `Runtime`（`meta()` 六项）、`resolve_app_version()`、`configure_logging()` |
 | `cli/library.py` | `validate_root()`（与 doctor 同口径的 13 类路径错误）、`connect_readonly()`（只读打开状态库：无库 → warn；`-wal` 有字节 → `mode=ro`；否则 `immutable=1`；坏库 → 调 `LibraryDB.open()` 自愈隔离重建并 warn）、`fetch_track_rows()`、`fetch_marks()`、`db_last_checked()`、`drm_rows_on_disk()`（从磁盘补齐 DRM 行并挂状态库标记）；**Phase 2 追加**：`fetch_dup_rows()`（tracks 全列含声纹 / 哈希缓存，不取 spectrum）、`fetch_duplicate_decisions()` / `is_decided_state()`（duplicate 标记决定状态）、`count_batches()`、`receipt_db()`（只读连接挂接到 `LibraryDB`，不 open / close / checkpoint）；**Phase 2B 追加**：`fetch_export_rows()`（tracks 全列含 `spectrum`，`bytes` 化，供 `export` 的 CSV / HTML 重建用，仍只读） |
 | `cli/rows.py` | 行口径转换 `item_from_analysis()` / `item_from_drm()` / `row_from_item()` / `row_from_db_row()`、`count_rows_by_verdict()` |
 | `cli/dupdetect.py` | **Phase 2 新增**：库内重复组只读发现 `discover_duplicates(root, conn)`——复用 `core.deduper.find_duplicate_groups`；声纹 / 全文件哈希只读状态库已缓存且当前文件 stat 仍匹配的值（不现场采集、不写库）；每组证据 `evidence[]`（`tag` / `filename_signature` / `content_signature` / `fingerprint` / `content_hash`），无证据的组不输出；`decision_state` / `decided` 来自 duplicate 标记；成员行为标准 23 字段 + `role`（keep / candidate）。**v3.2.1 追加**：Qt-free 入口 `discover_dup_groups(root, conn, *, marks_map=None)` 返回 `{groups:[DupGroup], evidence, rows_by_abs, total_tracks, stats}`（`discover_duplicates` 改消费它、输出逐字节不变），`plan dedupe` 与 `duplicates` 同源分组 |
-| `cli/commands/capabilities.py` | `run_capabilities()`（含 `writes` / `writes_files` / `writes_state_db` / `writes_plan_file`、`subcommands`、`phase`、`output_schema`、`exit_codes`、`conventions.write_ops / lock / safe_mode / redact_paths / verdict_groups`、`safety.write_requires_confirm / lock_before_write`、`write_operations.available=["rename","organize","dedupe","tag-write"]` / `not_implemented=[]` / `planned_subcommands={}`）、`run_version()`、`COMMAND_EXIT_CODES`（18 命令）、`writes_state_db` = `scan` / `sentinel`（只 `--write`）/ `apply` / `undo` |
+| `cli/commands/capabilities.py` | `run_capabilities()`（含 `writes` / `writes_files` / `writes_state_db` / `writes_plan_file`、`subcommands`、`phase`、`output_schema`、`exit_codes`、`conventions.write_ops / lock / safe_mode / redact_paths / verdict_groups`、**v3.4.0 BL-006：`conventions.llm_advise` 失败分层声明 + `safety.llm_opt_in_network / llm_never_writes / llm_no_verdict_effect`（并带 `llm_never_writes_note`）**、`safety.write_requires_confirm / lock_before_write`、`write_operations.available=["rename","organize","dedupe","tag-write"]` / `not_implemented=[]` / `planned_subcommands={}`）、`run_version()`、`COMMAND_EXIT_CODES`（18 命令；`advise` `[0,2,13,20,21]`）、`writes_state_db` = `scan` / `sentinel`（只 `--write`）/ `apply` / `undo` |
 | `cli/commands/doctor.py` | `run_doctor()` 与九类检查项（路径校验委托 `cli.library.validate_root`）；**Phase 3 起 `lock` 检查改用非破坏性 `core.wlock.probe_write_lock`**（`absent` / `free` / `held` / `unavailable`） |
 | `cli/commands/scan.py` | `run_scan()`：前置 ffmpeg 检查、并发分析、缓存复用、批次记录、进度事件、失败分级、Ctrl+C 收尾 |
 | `cli/commands/query.py` | `run_query()`：读状态库 + 磁盘 DRM 补齐 → 过滤 / 排序 / 分页 |
 | `cli/commands/report.py` | `run_report()`：`collect_report_rows(root, ctx)`（只读读库 + 磁盘 DRM 补齐，与 `export` 同口径）+ `build_report_doc()` 纯函数 + `render_markdown()` / `render_html()` + 原子写 `--out`；`--redact-paths` 时写文件前先脱敏 `doc` |
 | `cli/commands/duplicates.py` | **Phase 2 新增**：`run_duplicates()`——只读列重复组，`--min-score` / `--limit` / `--include-ignored`，默认隐藏已决组 |
 | `cli/commands/receipts.py` | **Phase 2 新增**：`run_receipts()`——复用 `core.receipts.receipt_detail / list_receipt_batches`，列表 / `--batch-id` 明细，批次不存在 `E_BATCH_NOT_FOUND`（10） |
-| `cli/commands/advise.py` | **Phase 2 新增**：`run_advise()`——纯规则建议（`RULES` 7 条，`--min-severity` / `--limit`，`unverified[]`，`llm_advisory` 恒 `null`） |
+| `cli/commands/advise.py` | **Phase 2 新增 / v3.4.0 BL-006 扩**：`run_advise()`——纯规则建议（`RULES` 7 条，`--min-severity` / `--limit`，`unverified[]`）默认完全保持旧输出（`llm_advisory` 恒 `null`、不读配置 / 凭据）；新增 `--llm` + `--allow-network` 双 flag（组合校验先于 `connect_readonly` / 配置读取；单给任一 `E_BAD_ARGS`，非法目录 `E_PATH_*` 优先）；启用后 `NO_DATA` / `NO_RULE_FINDINGS` 跳过（不读配置 / 凭据）、预检 / 预算 exit 21、运行期失败规则回退 exit 0；`ctx.add_redact_root(root)` 提前登记；例行日志移除 root 绝对路径 |
+| `core/ai_advise.py` | **v3.4.0 BL-006 Step 1 新增**（Qt-free、纯函数、不读文件 / 不写文件 / 不联网）：常量（`LLM_SCHEMA="cli.advise.llm/1.0"`、`PAYLOAD_KIND`、`EVIDENCE_SCOPE="aggregate_only"`、`LLM_REPLY_TOKEN_RESERVE=1200`）、`build_messages(rule_summary, rules, unverified_count, filters)`（聚合白名单载荷）、`parse_reply(content, allowed_rule_ids)`（严格 schema / 类型 / 上限 / `usage` 白名单 / `related_rule_ids` 白名单）、`classify_ai_error`、`preflight_check`、`plan_budget` / `budget_dict`、`run_llm_advisory(cfg, context, chat_fn=None)`（单次调用、skip / preflight_error / fallback / ok） |
+| `core/ai_client.py` | **v3.4.0 BL-006 Step 1 扩（向后兼容）**：`AIError(message, *, status_code=None, kind=None, reason_code=None)`；`chat(..., allow_redirects=True)` 默认仍走 GUI 现状；`allow_redirects=False` 通过 `_NoRedirectHandler` 拒绝 3xx 跟随；按类型 / cause 填 `kind=config|timeout|network|http|response` 与 `reason_code`（`TIMEOUT` 等） |
 | `cli/commands/verify.py` | **Phase 2B 新增**：`run_verify()`——`read_manifest` + `verifier.verify` 只读比对目标介质；不一致抛 `E_VERIFY_MISMATCH`（5），详情（与成功同结构）放 `error.details`；`--limit` 按类截断 |
 | `cli/commands/sentinel.py` | **Phase 2B 新增**：`run_sentinel_cli()`——默认 dry-run（`connect_readonly` + `receipt_db` 只读挂接传给 `core.sentinel.run_sentinel(db=…, dry_run=True)`）；`--write` 才写「新歌」marks 与哨兵快照 |
 | `cli/commands/export.py` | **Phase 2B 新增 / v3.3.0 BL-008 扩**：`run_export()`——csv（`build_csv_rows(items, verdict_csv)` → `CSV_COLUMNS` 或 `CSV_SIX_COLUMNS`）/ html（`core.html_report.export_html_report`，含 BL-008 六态汇总区与 `data-verdict` + 同目录临时文件 + `write_text_atomic`）/ md / json（`build_report_doc(..., include_rows=True)`）；`--out` 必填、原子写、`meta.out` 三元组；`--verdict-csv legacy|six` 仅 CSV 可用（默认 legacy，非 CSV 显式传值 → `E_BAD_ARGS`） |
@@ -95,7 +98,7 @@
 | `core/settings_reader.py` | **Phase 3 Step 1 新增**：无 Qt 读用户设置（只读不写设置）；四来源 `portable-ini` / `registry` / `default` / `error`；`resolve_safe_mode` / `describe` / `apply_marks_config`；读不到 ≠ 未设置 → 写命令拒绝执行（`E_STATE_CONFLICT` + `reason="settings_unreadable"`） |
 | `app_controllers.py` | **Phase 3 Step 5 改 / v3.2.1 Step 5 扩 / v3.2.2 Step 1 扩 / v3.3.0 BL-008 Step 2–3 扩**：新增模块级 `_GuiWriteLock` 与控制器 `_write_root()` / `_write_lock()` / `_write_settings()`（`source="gui"` 设置快照，不读注册表）；写入口共十一处切服务层 / 加锁：Phase 3 五处 + v3.2.1 三处（`_organize_tag_write` 由「仅加锁」改为调 `plan_tag_write → apply_plan`；`_run_dedupe` 调 `plan_dedupe → apply_plan(batch_kind="dedupe")`；`_run_quarantine` 调 `move_ops_to_items → apply_plan(batch_kind="quarantine")`）+ v3.2.2 三处（`on_restore`（`build_restore_plan(prune=False)` 只读预览 → 确认后持锁重建 + `prune_restore_map`）/ `on_playlist`（持锁 `copy_matched` + 记账）/ `on_unlock` 向 `widgets/unlock_dialog.py::UnlockDialog` 注入 `lock_factory`），见下文「GUI 十一处写入口」；**v3.3.0 BL-008**：`_pick_scope` 改按 `verdict_matches_filter`（M-1 严格真无损 / 假无损侧 / 4 精确项，旧 `not is_fake` 废弃），`on_export_csv` 在 `QFileDialog` 前用 `QInputDialog.getItem` 选 CSV 导出模式（默认「旧版兼容（旧列＋旧行集合）」），NL 明细展示与 `verdict_keys` 过滤同步 |
 
-### envelope（`schema_version = "1.1"`）
+### envelope（`schema_version = "1.2"`）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -159,8 +162,8 @@
 
 `plan` 的四个二级子命令 `rename` / `organize` / `dedupe` / `tag-write` **全部已接线**（`implemented=true`）；`PLANNED_SUBCOMMANDS = {}`（v3.2.1 BL-005 起 `E_NOT_IMPLEMENTED` 无命令到达，仅保留注册）。
 
-`capabilities.data` 关键键：`commands`（**18 项**；每项含 `name` / `phase` / `params`（含 `min`/`max`/`choices`/`default`/`positional`）/ `output_schema` / `read_only` / `writes` / `writes_files` / `writes_state_db` / `writes_plan_file` / `subcommands` / `exit_codes`）、`planned`（**空**）、`planned_subcommands`（**`{}`**，v3.2.1 起清空）、`global_params`、`exit_codes`、`error_codes`、`write_operations`（`available:["rename","organize","dedupe","tag-write"]`、`not_implemented:[]`、`policy:"plan → show-plan → apply --confirm；全程可撤销（安全模式副本除外）；不提供删除命令（dedupe 只把非保留项移入 <曲库根>/_待清除/，不删除）"`、每命令调用形态）、`safety`（`write_requires_confirm` / `lock_before_write` / `undoable`）、`conventions`（含 `state_db` / `exit_codes` / `redact_paths` / `write_ops` / `lock` / `safe_mode` / **`verdict_groups`（v3.3.0 BL-008：声明 `true_side` / `fake_side` 两组及其包含的六态键）** 说明；`safe_mode`：rename 复制到安全输出，organize / dedupe / tag-write 与 undo 执行直接拒绝（12））、`platform`。
-各命令 `exit_codes`：`duplicates` `[0,2,13,20]`；`receipts` `[0,2,10,13,20]`；`advise` `[0,2,13,20]`；`verify` `[0,2,5,13,20]`；`sentinel` `[0,2,13,20]`；`export` `[0,2,3,13,20]`；`plan` `[0,2,12,13,20]`；`plans` `[0,2,13,20]`；`show-plan` `[0,2,10,13,20]`；`apply` `[0,2,6,10,11,12,13,14,20,130]`；`undo` `[0,2,6,10,11,12,13,14,20,130]`（含 12：安全模式拒绝执行撤销，Q-07）；`cancel-plan` `[0,2,10,12,13,20]`（含 12：计划已执行 / 已作废时拒绝取消）。
+`capabilities.data` 关键键：`commands`（**18 项**；每项含 `name` / `phase` / `params`（含 `min`/`max`/`choices`/`default`/`positional`）/ `output_schema` / `read_only` / `writes` / `writes_files` / `writes_state_db` / `writes_plan_file` / `subcommands` / `exit_codes`）、`planned`（**空**）、`planned_subcommands`（**`{}`**，v3.2.1 起清空）、`global_params`、`exit_codes`、`error_codes`、`write_operations`（`available:["rename","organize","dedupe","tag-write"]`、`not_implemented:[]`、`policy:"plan → show-plan → apply --confirm；全程可撤销（安全模式副本除外）；不提供删除命令（dedupe 只把非保留项移入 <曲库根>/_待清除/，不删除）"`、每命令调用形态）、`safety`（`write_requires_confirm` / `lock_before_write` / `undoable`；**v3.4.0 BL-006 新增 `llm_opt_in_network` / `llm_never_writes` / `llm_no_verdict_effect` 及 `llm_never_writes_note`**）、`conventions`（含 `state_db` / `exit_codes` / `redact_paths` / `write_ops` / `lock` / `safe_mode` / **`verdict_groups`（v3.3.0 BL-008）** / **`llm_advise`（v3.4.0 BL-006：默认关闭 / 双闸 / 出站白名单 / 失败分层 / 运行期错误码只在 `llm_advisory.error` / 禁重定向 / 凭据边界 / 只读基线）** 说明；`safe_mode`：rename 复制到安全输出，organize / dedupe / tag-write 与 undo 执行直接拒绝（12））、`platform`。
+各命令 `exit_codes`：`duplicates` `[0,2,13,20]`；`receipts` `[0,2,10,13,20]`；`advise` `[0,2,13,20,21]`；`verify` `[0,2,5,13,20]`；`sentinel` `[0,2,13,20]`；`export` `[0,2,3,13,20]`；`plan` `[0,2,12,13,20]`；`plans` `[0,2,13,20]`；`show-plan` `[0,2,10,13,20]`；`apply` `[0,2,6,10,11,12,13,14,20,130]`；`undo` `[0,2,6,10,11,12,13,14,20,130]`（含 12：安全模式拒绝执行撤销，Q-07）；`cancel-plan` `[0,2,10,12,13,20]`（含 12：计划已执行 / 已作废时拒绝取消）。
 写面字段：`writes_state_db` = `scan` / `sentinel`（只 `--write`）/ `apply` / `undo`；`writes_files` = `apply` / `undo`；`writes_plan_file` = `plan` / `apply` / `cancel-plan`（`apply` 写计划状态为 `applied` / `conflict`）。
 
 ### 各命令返回的 `data`
@@ -215,10 +218,13 @@
 - `--batch-id` 不存在（含未扫描库）→ `E_BATCH_NOT_FOUND`（退出码 10，`details = {batch_id, has_db, hint}`）；列表模式未扫描库 → 退出码 0、`has_db:false`、`batches:[]` + warning；
 - 实现只读挂接 `LibraryDB`（只设置 `_conn`，不调 `open()/close()`、不 checkpoint、不写库；读完直接关连接）；复用 `core.receipts.receipt_detail / list_receipt_batches`。
 
-**`advise <dir>`**（Phase 2，只读、纯规则；参数：位置 `dir`；`--min-severity high|medium|low` 默认 low；`--limit 1..1000` 默认 100）
+**`advise <dir>`**（Phase 2 只读 + v3.4.0 BL-006 可选 LLM 建议层；参数：位置 `dir`；`--min-severity high|medium|low` 默认 low；`--limit 1..1000` 默认 100；**`--llm` flag 默认关**（请求启用可选 LLM 建议层）；**`--allow-network` flag 默认关**（显式授权向已配置 Provider 出站 HTTP））
 
-- `data = {schema:"cli.advise/1.0", root, generated_at, filters:{min_severity, limit}, policy:{low_score_threshold:60.0, rule_ids[7], llm_enabled:false}, has_db, summary:{total, returned, by_severity:{high,medium,low}, by_rule}, advisory[], llm_advisory:null, unverified[], notes[]}`；
-- `advisory[] = {id:"adv_001", rule_id, severity, subject, title, evidence[], suggested_action, confidence, source:"rule"}`；`id` 在 `--min-severity` 过滤后按排序编号；排序：severity（high>medium>low）→ 规则表顺序 → 评分升序（null 最后）→ 路径；
+- **双闸与默认关闭**：默认不带 flag 完全保持旧行为：不读 `ai_config` / 不调 `key_status` / 不调 `dpapi.decrypt()`、不联网、`llm_advisory:null`、`policy.llm_enabled:false`、规则输出与旧版逐字段一致；仅 `--llm` 或仅 `--allow-network`（合法目录）→ exit 2 `E_BAD_ARGS`，`details` 对称固定五键 `{param, requires, missing:true, network_sent:false, credentials_read:false}`（只给 `--llm`：`param="--allow-network"`、`requires="--llm"`；只给 `--allow-network`：`param="--llm"`、`requires="--allow-network"`），且在 `connect_readonly()` / 配置读取前拦截；非法目录 + 单 flag → `E_PATH_*`（13）优先；两 flag 同给才进入 LLM 流程。
+- `data` 基础结构与旧版相同：`schema:"cli.advise/1.0"`、`root`、`generated_at`、`filters:{min_severity,limit}`、`has_db`、`summary:{total,returned,by_severity,by_rule}`、`advisory[]`、`unverified[]`、`notes[]`；
+  - **默认关闭**：`policy = {low_score_threshold:60.0, rule_ids[7], llm_enabled:false}`（不加新键），`llm_advisory:null`，`notes` 为三条旧文案（含「llm_advisory 恒为 null（网络 / LLM 默认关闭，不读取也不输出凭据）」）。
+  - **启用后**：`policy` 增补 `llm_network_authorized:true`、`llm_status:"ok"|"fallback_rule_only"|"skipped"`、`llm_budget_limit:<int|null>`（`skipped` 未读配置时为 `null`；`ok` / `fallback_rule_only` 为实际预算 `limit`）、`llm_max_reply_tokens:1200`；`notes` 改为启用文案（末条「llm_advisory 仅建议、不参与判定评分、不改文件」）。
+- `advisory[] = {id:"adv_001", rule_id, severity, subject, title, evidence[], suggested_action, confidence, source:"rule"}`；`id` 在 `--min-severity` 过滤后按排序编号；排序：severity（high>medium>low）→ 规则表顺序 → 评分升序（null 最后）→ 路径；`llm_advisory` 独立隔离，不进入 `advisory[]`、不改变 `summary` / `unverified[]` / 判定 / 评分。
 - 规则表（`cli/commands/advise.py::RULES`）：
 
 | rule_id | 触发 | severity | confidence | 证据来源 |
@@ -231,7 +237,16 @@
 | `RULE_ANALYSIS_FAILED` | `error` 且 `error` 非空 | medium | 0.90 | `error: …` |
 | `RULE_DRM_PROTECTED` | `drm` | low | 1.00 | DRM 原因、扩展名；建议仅合规提示（官方 App，不建议也不提供绕过） |
 
-- 没有证据不出建议 → 干净库 `advisory:[]`；`llm_advisory` 恒 `null`（不读凭据、不联网）；数据不足行（`insufficient=true`）进 `unverified[] = {rel_path, reason}`，不为它生成低分建议；未扫描目录 → 退出码 0、`has_db:false`、`advisory:[]` + warning。
+- **启用后的流程与失败分层**（v3.4.0 BL-006）：
+  - **skip（不读配置 / 凭据、0 网络）**：无库或 `rows` 为空（含 tracks + 磁盘 DRM 行）→ `NO_DATA`；有行但 `--min-severity` 过滤后 `summary.total==0` → `NO_RULE_FINDINGS`。`llm_advisory = {schema:"cli.advise.llm/1.0", status:"skipped", source:"llm", evidence_scope:"aggregate_only", provider_type:null, model:null, reason_code, summary:"", suggestions:[], budget:null, usage:null}`（无 `error` 键），`policy.llm_status="skipped"`、`llm_budget_limit:null`。
+  - **预检**（只读 `core.ai_config.load()`）：未配置 / `enabled=false` → `LLM_DISABLED`；空 / 非法 `base_url` → `INVALID_BASE_URL`；OpenAI 兼容且无可用 key → `PORTABLE_VAULT_LOCKED`（仅当便携保险箱锁定）或 `MISSING_API_KEY`；**Ollama 不因锁定保险箱阻断**。预检失败 → exit **21** `E_LLM_UNAVAILABLE`（`retryable=false`、`ok:false`、`data:null`、0 网络），`error.details` 至少含 `reason_code`、`provider_type`、`model`、`fallback:{mode:"rule_only", exit_code:0, hint:"同时去掉 --llm 与 --allow-network 重新运行即可获取规则建议（不联网、不读凭据）", network_sent:false}`；锁定保险箱提示明确「本批 CLI 不支持便携保险箱凭据；请改用 CLI 可读取的 DPAPI／兼容配置，或改用 Ollama（无需 key）；同时去掉 --llm 与 --allow-network 可获取规则建议」。
+  - **预算**：复用 `core.ai_advise.plan_budget`（`messages` + `cfg.max_tokens` 上限 + 固定回复预留 1200）；超限 → exit **21** `E_LLM_BUDGET_EXCEEDED`（`retryable=false`、0 网络），details 另给 `est_prompt_tokens` / `est_reply_tokens` / `limit` / `within_limit:false`；token 估算与 `max_tokens=1200` 是执行护栏，不承诺硬费用上限。
+  - **出站与单次调用**：仅调用 `core.ai_client.chat(cfg, messages, max_tokens=1200, temperature=0.2, allow_redirects=False)` 一次，不自动重试；出站 user JSON 只含 `{kind:"soniccheck.advise_summary", schema:"1.0", scope:{min_severity,limit}, rule_summary:{total,returned,by_severity,by_rule}, rules:[{rule_id,severity,title,count,suggested_action}]（仅 count>0、按 RULE_ORDER 静态目录）, unverified_count}`（`build_messages` 参数名为 `filters`，载荷 key 为 `scope`）；不序列化 `advisory[]` / rows / 路径 / 文件名 / 标签 / 证据。OpenAI 兼容仅按既有协议在 `Authorization: Bearer` 头发往已配置 `base_url`；Ollama 不发 Authorization；CLI 禁重定向（3xx 不跟随、不二次出站）。
+  - **成功**：exit 0；`llm_advisory = {schema:"cli.advise.llm/1.0", status:"ok", source:"llm", evidence_scope:"aggregate_only", provider_type, model, summary, suggestions:[{id:"llm_001"…, title, detail, priority, related_rule_ids, confidence}], budget:{calls:1, est_prompt_tokens, est_reply_tokens, limit, within_limit:true}, usage:{prompt_tokens?, completion_tokens?, total_tokens?} | null}`；`suggestions` 1~5 条、`id` 连续、`related_rule_ids` 只来自出站 `rules[]`、`priority` ∈ high/medium/low、`confidence` 缺失默认 0.5 / 非数值·bool·NaN·Infinity 拒绝 / 有限越界值 clamp 到 0~1、`summary/title/detail` 上限 200/60/200、`usage` 仅三键白名单（额外字段丢弃，非法整体 null）；`policy.llm_status="ok"`。
+  - **运行期失败**（超时 / 网络 / HTTP 3xx·4xx·5xx / 非法 JSON / schema / >5 条 / 0 条）：规则结果已完整可用 → `ok:true`、exit **0**；`advisory[]` / `summary` / `unverified[]` 原样；`llm_advisory.status="fallback"`、`source:"llm"`、`evidence_scope:"aggregate_only"`、`summary:""`、`suggestions:[]`、`budget` 同成功结构、`usage:null`、`error:{code, reason_code, message, retryable}`（四键固定安全文案，不回显响应体 / key / URL）；`warnings[]` 追加「LLM 调用失败（<code>/<reason_code>，retryable=<true|false>），已回退到规则建议」；`policy.llm_status="fallback_rule_only"`。映射：超时 `E_LLM_TRANSIENT` / `TIMEOUT` / `true`；网络与 408/425/429/5xx `E_LLM_TRANSIENT` / `true`；3xx 与非暂时 4xx（含 401/400）`E_LLM_UNAVAILABLE` / `HTTP_<status>` / `false`；非法 JSON `E_LLM_RESPONSE_INVALID` / `MALFORMED_JSON` / `true`；schema / >5 条 `SCHEMA_INVALID` / `true`；0 条 `EMPTY_SUGGESTIONS` / `true`。**运行期错误码只挂 `data.llm_advisory.error`，绝不触发进程退出 21。**
+  - **只读基线**：LLM 层不新增任何写入（不写配置 / 凭据 / 曲库 / 计划 / 音频）；健康库全部文件（含 `.soniccheck`）与配置目录字节 / mtime 不变（`--out` 除外）；损坏库沿用既有 `_heal_corrupt_db` 自愈，相对默认模式不得新增差异。
+- **日志、脱敏与边界**：`advise` 例行日志不再输出 root 绝对路径；日志只记阶段 / 状态 / `reason_code` / `budget_limit`，不记请求体、响应体、异常全文、cfg；原始 `AIError` 由 CLI 边界捕获，绝不逃逸到 `cli/app.py` 未预期异常日志；`--redact-paths` 覆盖成功 `data` / `warnings` / 失败 `error.details`（`meta.out` 保留实际路径是唯一例外）；出站隐私不依赖 `--redact-paths`（载荷本身白名单聚合）。
+- 没有证据不出建议 → 干净库 `advisory:[]`；数据不足行（`insufficient=true`）进 `unverified[] = {rel_path, reason}`，不为它生成低分建议；未扫描目录 → 退出码 0、`has_db:false`、`advisory:[]` + warning（启用 `--llm` 时 `llm_advisory.status="skipped"` / `reason_code="NO_DATA"`、`policy.llm_status="skipped"`）。
 
 **`verify <dir> --manifest <path>`**（Phase 2B，只读；参数：位置 `dir`（目标介质目录）；`--manifest <path>` 必填；`--limit 1..10000` 默认 200）
 
@@ -335,11 +350,11 @@
 | 13 | 路径 / 权限 / 环境缺失 / 计划损坏 | `E_PATH_NOT_FOUND`、`E_PATH_NOT_DIR`、`E_PATH_FORBIDDEN`、`E_PATH_UNREADABLE`、`E_PATH_NOT_WRITABLE`、`E_FFMPEG_MISSING`、`E_MANIFEST_INVALID`；**Phase 3**：`E_PLAN_INVALID`（计划文件损坏 / schema 不符 / 摘要对不上 / 状态非法）；**v3.2.1**：`plan tag-write` 的 `--edits-json` 清单不存在 → `E_PATH_NOT_FOUND`（`details` 含 `path` / `param`）、清单 / 编辑目标 / 封面路径含 `..` 或越出曲库根 → `E_PATH_FORBIDDEN` |
 | 14 | 曲库 / 状态库被占用（`retryable=true`） | **Phase 3**：`E_LIB_LOCKED`（`apply` / `undo` 取写锁失败，`details` 含 `lock_path` / `holder`） |
 | 20 | 内部错误 | `E_INTERNAL`（未预期异常，traceback 只落 stderr）；**Phase 3**：`begin_batch` 失败等编排异常也归一为 20 |
-| 21 | 可选 LLM 层不可用（`retryable=true`） | `E_LLM_UNAVAILABLE` 已注册，未接 LLM（`llm_advisory` 恒 `null`） |
+| 21 | 可选 LLM 层预检不可用 / 预算超限（`retryable=false`；运行期失败不触发 21，走规则回退 exit 0） | **v3.4.0 BL-006**：`E_LLM_UNAVAILABLE`（预检：未配置 / 禁用 / 缺 key / 非法 URL / OpenAI + 锁定保险箱；运行期非暂时 HTTP 3xx·4xx 只在 `llm_advisory.error`）、`E_LLM_BUDGET_EXCEEDED`（仅预检预算超限）；运行期 `E_LLM_TRANSIENT`（true）/ `E_LLM_RESPONSE_INVALID`（true）也注册在 21 码但**只在 `llm_advisory.error` 子对象出现，不触发进程退出 21** |
 | 130 | 被用户中断（`retryable=true`） | `E_INTERRUPTED`（`scan` / `apply` / `undo`） |
 
 退出码口径（2026-12-27 拍板，PRD EX-12 / EX-15 / EX-16 / EX-20）：`E_FFMPEG_MISSING` = 13、`E_INTERRUPTED` = 130、`E_PARTIAL_FAILED` = 6，三者均已在 Phase 1 落地并实测；Phase 2 新增 `E_BATCH_NOT_FOUND` = 10（退出码 10 含义同步扩为「计划 / 回执批次不存在、已过期或已取消」）；Phase 2B 新增 `E_NOTHING_TO_EXPORT` = 3（退出码 3 含义扩为「目录中没有音频文件 / 没有可导出结果」）、`E_MANIFEST_INVALID` = 13，并首次落地退出码 5（`E_VERIFY_MISMATCH`，EX-04）；**Phase 3 新增 7 个错误码**：`E_PLAN_NOT_FOUND` / `E_PLAN_EXPIRED` / `E_PLAN_CANCELLED`（10）、`E_CONFIRM_REQUIRED` / `E_CONFIRM_MISMATCH`（11）、`E_STATE_CONFLICT`（12）、`E_PLAN_INVALID`（13）、`E_LIB_LOCKED`（14，retryable），退出码 10 / 11 / 12 / 14 首次落地；`E_PARTIAL_FAILED` 扩到 `apply` / `undo`。
-`capabilities.error_codes` 与 `exit_code_table()` 同源（26 个错误码）。
+`capabilities.error_codes` 与 `exit_code_table()` 同源（**29 个错误码**；BL-006 新增 `E_LLM_BUDGET_EXCEEDED` / `E_LLM_TRANSIENT` / `E_LLM_RESPONSE_INVALID` 并把 `E_LLM_UNAVAILABLE` 改为 `retryable=false`）。
 
 ### doctor 检查项
 
@@ -456,7 +471,7 @@ undo <dir> <batch_id> [--dry-run] [--confirm]
 13. **Phase 2 `duplicates` 复用库内查重核心**：`cli/dupdetect.py` 从 `tracks` 行重建 `ResultItem` 调 `core.deduper.find_duplicate_groups`（标签 / 文件名+签名 / 内容签名三路，可选声纹第三路），不复制任何分组口径；声纹 / 哈希只读状态库已缓存且与当前文件 `stat` 一致的值（`fp_version == FINGERPRINT_VERSION`、`fp_size/fp_mtime`、`hash_algo == blake2b`、`hash_size/hash_mtime` 校验），不在 CLI 现场采样、不写缓存。每组的 `evidence[]` 只写实际成立的线索，没证据的组不输出（宁缺勿猜）。
 14. **已决重复组默认隐藏**：按 `core.marks.group_key_of()` 与状态库 `marks(kind='duplicate')` 的 `status` 汇总 `decision_state`（`none/pending/keep/ignored/mixed`），`decided=true` 默认不列，`--include-ignored` 返回并在字段里如实标注；`advise` 的 `RULE_DUPLICATE_GROUP_REVIEW` 同步跳过已决组。
 15. **`receipts` 只读挂接**：`LibraryDB` 的 `open()/close()` 会建表 / `PRAGMA wal_checkpoint`，因此 `cli.library.receipt_db()` 只把 `connect_readonly()` 的连接挂到实例上，仅调用 `get_batch / list_batches / journal_of_batch / list_decisions` 纯读方法，读完直接关连接；`total_batches` 取 `batches` 表总数（含 `scan` 写入的批次）。
-16. **`advise` 纯规则**：7 条规则全部确定性、证据来自状态库行或 `dupdetect`；`llm_advisory` 恒 `null`、`policy.llm_enabled=false`，不读 API Key、不联网；数据不足行进 `unverified[]` 且不生成低分建议；无命中时 `advisory:[]`。规则建议不改变六态判定与评分。
+16. **`advise` 默认纯规则 + 可选 LLM 建议层（v3.4.0 BL-006）**：7 条规则全部确定性、证据来自状态库行或 `dupdetect`；**默认关闭**时 `llm_advisory` 恒 `null`、`policy.llm_enabled=false`，不读配置 / API Key / 凭据、不联网；仅同时给 `--llm` 与 `--allow-network` 才启用可选 LLM 层（单给任一 `E_BAD_ARGS`，合法目录下发生在 `connect_readonly` / 配置读取前）；启用后 `llm_advisory` 独立隔离、仅建议，不进入 `advisory[]`、不参与判定 / 评分 / 规则结果；预检 / 预算 exit 21，运行期失败规则回退 exit 0 + warnings；数据不足行进 `unverified[]` 且不生成低分建议；无命中时 `advisory:[]`。规则建议不改变六态判定与评分。
 17. **`--redact-paths` 范围**：只做字面量根路径替换（`data.root` 收集进 `ctx.redact_roots`，自动生成正 / 反斜杠变体、大小写不敏感、最长优先），覆盖 `envelope.data`、`warnings`、`error.details`、`report` 正文落盘文件（json / md / html）与 `scan --format jsonl` 事件；`meta.out.path` 保留实际路径（操作指针）。不宣称完整匿名化：配置目录 / 临时目录等非根路径不替换。
 18. **`E_BATCH_NOT_FOUND` = 10**：`receipts --batch-id` 指向不存在的批次（含未扫描 / 损坏重建后无批次的库）返回结构化错误，`details = {batch_id, has_db, hint}`；退出码 10 含义同步扩为「计划 / 回执批次不存在、已过期或已取消」。
 19. **`verify` 成功与失败共用同一份结果结构**：`ok=true` 进 `data`（退出码 0），`ok=false` 抛 `E_VERIFY_MISMATCH` 把同一份结构（另加 `hint`）放 `error.details`（退出码 5）；比对直接复用 `core.verifier.verify`，不重写口径（`extra` 仅提示、不算失败）；差异列表按类截断到 `--limit`（默认 200，1..10000），`counts` 始终全量、`truncated` 标出被截断的类。
@@ -488,7 +503,10 @@ undo <dir> <batch_id> [--dry-run] [--confirm]
 | `--format jsonl` + `--out`；`report --format md/html` 缺 `--out`；`query --format jsonl`；`report --format text` | `E_BAD_ARGS`，退出码 2 |
 | `query --min-score` > `--max-score` | `E_BAD_ARGS`，退出码 2 |
 | 未扫描目录上 `query` / `report` | 退出码 0、`has_db:false` / `total:0` + warning，不创建 `.soniccheck` |
-| 未扫描目录上 `duplicates` / `advise` | 退出码 0、`has_db:false`、空结果（`groups:[]` / `advisory:[]`）+ warning，不创建 `.soniccheck` |
+| 未扫描目录上 `duplicates` / `advise` | 退出码 0、`has_db:false`、空结果（`groups:[]` / `advisory:[]`）+ warning，不创建 `.soniccheck`；`advise --llm --allow-network` 同样 exit 0，`llm_advisory.status="skipped"` / `reason_code="NO_DATA"`，不读配置 / 凭据、0 网络 |
+| `advise` 单给 `--llm` 或单给 `--allow-network` | 合法目录 → exit 2 `E_BAD_ARGS`，`details` 对称 `param/requires/missing/network_sent/credentials_read`；非法目录 → `E_PATH_*`（13）优先；均零配置读取 / 零凭据解密 / 零数据库连接 / 0 网络 |
+| `advise` 启用 LLM 预检失败（未配置 / 禁用 / 缺 key / 非法 URL / OpenAI + 锁定保险箱）或预算超限 | exit 21（`E_LLM_UNAVAILABLE` / `E_LLM_BUDGET_EXCEEDED`，`retryable=false`），`ok:false`、`data:null`、`details.reason_code` + `fallback.hint`；0 网络；Ollama + 锁定保险箱不阻断 |
+| `advise` 启用 LLM 运行期失败（超时 / 网络 / HTTP 3xx·4xx·5xx / 非法 JSON / schema / >5 条 / 0 条） | exit 0、`ok:true`；规则 `advisory[]` / `summary` / `unverified[]` 原样；`llm_advisory.status="fallback"`、`llm_advisory.error` 四键安全结构、`warnings[]` 显式回退；只请求 1 次；302 不跟随、不二次出站 |
 | 未扫描目录上 `receipts`（列表）/ 带 `--batch-id` | 列表：退出码 0、空批次 + warning；明细：`E_BATCH_NOT_FOUND`（10，`has_db:false`） |
 | `receipts --batch-id` 批次不存在 | `E_BATCH_NOT_FOUND`，退出码 10，`details={batch_id, has_db, hint}` |
 | 重复组无任何证据（防守分支） | 不输出该组、不出重复建议（不猜） |
@@ -545,7 +563,7 @@ undo <dir> <batch_id> [--dry-run] [--confirm]
 
 - `tests/test_theme_p2d.py` 在解释器退出阶段偶发 access violation（断言全绿后崩溃）→ **BL-027 已在 v3.2.1 Step 1 修复**（修后 0/30；同类 `test_theme_p2b.py` 在 Step 5 按同法修复 10/10 exit 0）。
 - ~~`plan dedupe` / `plan tag-write` 后置（BL-005）~~ → **v3.2.1 BL-005 已闭环**（代码 / 测试 / 文档已落，源码已含；**本批不发版**）；`E_NOT_IMPLEMENTED` 保留注册、当前无命令到达。
-- LLM 建议（`llm_advisory`）不接，`E_LLM_UNAVAILABLE` 仅保留注册。
+- ~~LLM 建议（`llm_advisory`）不接，`E_LLM_UNAVAILABLE` 仅保留注册。~~ → **v3.4.0 BL-006 Step 1–3 已接入可选 LLM 建议层并完成本地总验收**（默认关闭 + 双 flag；预检 / 预算 exit 21，运行期回退 exit 0；4 个 LLM 错误码共 29 码）；**Step 3 冻结包已重打为协议 1.2、全量 `run_all.py` 67 套件全绿、动态审计 60 入口无异常、冻结验收通过**；提交 / 推送 / 发版仍未授权。
 - `sentinel` 只看 `<dir>` 一个根，不读不写 GUI 的 QSettings 监视目录列表。
 - BL-008（二态→六态契约迁移）本期未动；BL-022（`internal` 分支记忆回写）仍挂。
 - ~~Q-02 已知边界：v3.2.1 Step 5 已收编 GUI 去重 / 隔离区处置 / 写回标签；仍不加锁的只剩 `on_restore` / `on_playlist` / 格式解锁产出~~ → **v3.2.2 Step 1 已补齐**（`on_restore` / `on_playlist` / 格式解锁产出接入同一把写锁；GUI 写入口 **11/11 全部持锁**）。
@@ -617,6 +635,58 @@ undo <dir> <batch_id> [--dry-run] [--confirm]
 - 有意变化：协议版本 1.1（`report` md / html 与 `export --format md` 的 `cli_schema_version` 行同步为 1.1）；新 `--verdict-group` / `verdict_group_counts` / `--verdict-csv` / `conventions.verdict_groups`；GUI 导出范围严格真无损排除 DRM / 未完成 / error（M-1）；CSV six 新列与 GUI 导出模式对话框；HTML 六态区与 `data-verdict`。
 - 验证（2027-01-01 本地总验收）：`test_bl008_step1.py` 61/61、`test_bl008_step2.py` 55/55、`test_bl008_step3.py` 35/35、`test_ai_cli_frozen.py` 51/51、`test_ai_cli_protocol.py` 157/157、`phase1` 174/174、`phase2` 87/87、`phase2b` 86/86、`phase3` 374/374；`tests/run_all.py` **64 套件全绿**；`dev/audit_slots_dynamic.py` **60 入口无异常**；冻结包 `dist/SonicCheckCLI` 113 文件 / 51.3 MB（不带 ffmpeg / ffprobe，`version` 报 `app_version 3.2.2` / `cli_schema_version 1.1`）。
 
+## BL-006 可选 LLM 建议层（v3.4.0）契约（Step 2 as-built）
+
+> 状态（2027-01-01）：Step 1（core `ai_client` 兼容改造 + 新增 `core/ai_advise.py` + `tests/test_bl006_step1.py`）已通过顾问席只读复核并由所有者确认放行 Step 2；Step 2（CLI 接线 + PRD / 本文契约先行 + `tests/test_bl006_step2.py`）已完成并经顾问席独立复核通过，所有者确认放行 Step 3；Step 3（冻结包重打 + `tests/test_bl006_step3.py` + 全量门禁 + 文档回填）已完成本地总验收，**停在 Step 3 总验收停点，未提交 / 未推送 / 未发版**。`APP_VERSION` 仍 3.3.0，`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 未变。
+
+### 1. 协议与错误码
+
+- `CLI_SCHEMA_VERSION = "1.2"`（`cli/protocol.py`）；`version` / `capabilities` / 所有 envelope 的 `schema_version` 与 `meta.cli_schema_version` 同步为 `1.2`。`advise` 输出 schema 仍 `cli.advise/1.0`，LLM 子对象 schema 为 `cli.advise.llm/1.0`。
+- 错误码 29 个；LLM 相关 4 个（均退出码 21）：
+  - `E_LLM_UNAVAILABLE` → `(21, false)`：预检（未配置 / 禁用 / 缺 key / 非法 URL / OpenAI + 锁定保险箱）与运行期 3xx + 非暂时 4xx（含 401/400）。
+  - `E_LLM_BUDGET_EXCEEDED` → `(21, false)`：仅预检预算超限。
+  - `E_LLM_TRANSIENT` → `(21, true)`：仅运行期超时 / 网络 / 408 / 425 / 429 / 5xx。
+  - `E_LLM_RESPONSE_INVALID` → `(21, true)`：仅运行期解析 / schema 校验 / 0 条 / >5 条。
+- 退出码 21 含义改为「可选 LLM 层预检不可用 / 预算超限（运行期失败不触发 21，走规则回退）」；`capabilities.commands[advise].exit_codes = [0,2,13,20,21]`。
+
+### 2. CLI 参数与接线
+
+- `cli/args.py`：`advise` 新增两个 command flag：`--llm`（默认 false）与 `--allow-network`（默认 false）；`COMMAND_BRIEFS["advise"]` 更新为默认纯规则 + 双 flag 可选 LLM；`capabilities` 从同一份参数表自动透出。
+- `cli/commands/advise.py` 顺序：`validate_root` → `ctx.add_redact_root(root)` → 双 flag 组合校验 → （默认关闭直接走旧路径）→ 规则计算不变 → 启用时 skip 判定 → 只读配置 + 预检 + 预算 → 单次 `core.ai_advise.run_llm_advisory` → 组装。
+  - 单 flag 错误 details 固定五键：只给 `--llm` → `{param:"--allow-network", requires:"--llm", missing:true, network_sent:false, credentials_read:false}`；只给 `--allow-network` → 对称 `{param:"--llm", requires:"--allow-network", missing:true, network_sent:false, credentials_read:false}`；均发生在 `connect_readonly()` 与 `core.ai_config.load()` 之前；非法目录 `E_PATH_*`（13）优先。
+  - 默认关闭（无 flag）：`policy` 不增新键、`llm_advisory=null`、`notes` 三条旧文案不变、不调用 `core.ai_config.load()` / `key_status()` / `dpapi.decrypt()`、0 网络；规则数据与旧版逐字段一致。
+  - 启用后 skip：`NO_DATA`（无库或 rows 为空）/ `NO_RULE_FINDINGS`（有行但过滤后 `summary.total==0`）；不调用 `core.ai_config.load()` / `key_status()` / `dpapi.decrypt()`、0 网络；`llm_advisory` 为 skipped 对象（无 `error` 键），`policy.llm_status="skipped"`、`llm_budget_limit=null`。
+  - 预检强制 `chat(..., allow_redirects=False)` 单次调用；`vault_locked` 只在 OpenAI 兼容且 `cfg.api_key` 为空时判定（`key_status()` / 活动配置目录旁 `credential_vault.json`），Ollama 不受锁定保险箱影响。
+  - 运行期失败：`ctx.warn` 追加固定安全文案「LLM 调用失败（<code>/<reason_code>，retryable=<true|false>），已回退到规则建议」；`data` / `warnings` 在 `--redact-paths` 下由 `cli.app` 统一脱敏（root 已在 `validate_root` 后登记，失败 `error.details` 同样可脱敏）。
+  - 例行日志：`advise` 成功/启用日志只记状态、计数、`reason_code`、`budget_limit`；**不再输出 root 绝对路径**；不记请求体 / 响应体 / 异常全文 / cfg；`--out` / `meta.out` 保留实际路径为既有唯一例外。
+  - 边界：CLI 在 `run_llm_advisory` 外再设 `except AIError` 安全网，任何原始 `AIError` 不逃逸到 `cli/app.py` 的未预期异常日志。
+
+### 3. 载荷、响应与隔离
+
+- 出站 user JSON 白名单聚合：`kind/schema/scope/rule_summary/rules/unverified_count`（其中 `scope` 为 `{min_severity,limit}` 过滤回显；上层 `build_messages` 参数名为 `filters`）；`rule_summary` 为 CLI 当前 `summary`（`total/returned/by_severity/by_rule`）；`rules[]` 仅当前 `policy.rule_ids` 中 `count>0` 的静态目录项（`rule_id/severity/title/count/suggested_action`，按 `RULE_ORDER`）；不序列化 `advisory[]` / rows / 路径 / 标签 / 证据，不依赖 `--redact-paths`。
+- 响应严格解析复用 `core.ai_advise.parse_reply`：`suggestions` 1~5 条、id 连续 `llm_001…`、`related_rule_ids` 只保留出站 `count>0` 规则、`priority` 三值、`confidence` 缺失默认 0.5 / 非数值·bool·NaN·Infinity 拒绝 / 有限越界值 clamp 到 0~1、`summary/title/detail` 截断上限、`usage` 仅三键白名单或冲突时整体 `null`、`evidence_scope="aggregate_only"`。
+- 隔离：`llm_advisory` 独立字段，不进入 `advisory[]`；规则 `advisory[]` / `summary` / `unverified[]` 在成功 / fallback / skipped 下与原规则模式一致；不改判定 / 评分 / 文件 / 配置 / 凭据。
+
+### 4. capabilities 与安全声明
+
+- `conventions.llm_advise`：写明默认关闭、双 flag、出站白名单、禁重定向、预检 / 预算 exit 21 与运行期 fallback exit 0 的失败分层、`E_LLM_TRANSIENT` / `E_LLM_RESPONSE_INVALID` 只在 `llm_advisory.error`、`E_LLM_UNAVAILABLE` 预检顶层 / 运行期子对象两处可用、HTTP 401 属运行期、凭据不入提示词 / 请求 JSON / 输出 / 日志、不承诺硬费用上限。
+- `safety` 新增：`llm_opt_in_network: true`、`llm_never_writes: true`（`llm_never_writes_note`：「仅 LLM 层不新增写入；既有损坏库自愈不在本批修改」）、`llm_no_verdict_effect: true`。
+- `error_codes` 含 4 个 LLM 码（29 总数）；`exit_codes[21]` 含义更新。
+
+### 5. 只读相对基线与测试面（Step 2）
+
+- 健康库：LLM 前后曲库全部文件（含 `.soniccheck`）与配置目录字节 / mtime 不变（`--out` 除外）；配置只调 `core.ai_config.load()`，不调 save / encrypt / portable；不写凭据 / 曲库 / 计划 / 音频。
+- 损坏库：两个相同副本分别默认模式与 LLM 模式运行，比较运行后差异集合；LLM 模式不得产生默认模式之外的新增差异（既有 `_heal_corrupt_db` 自愈允许，本批不改）。
+- 新增 `tests/test_bl006_step2.py` 覆盖任务书 §7 Step 2 第 1~13 项：默认零读取与 golden 一致、双闸单给 + 非法目录优先、预检失败（含 OpenAI / Ollama 锁定保险箱对照）、预算超限、OpenAI mock 成功与业务载荷递归白名单 + 唯一 canary + headers / raw body、Ollama 成功无 Authorization、运行期分类（超时 / 429 / 503 / 401 / 400 / **真实双 trap 302** / 非法 JSON / schema / >5 / 0 条）、泄漏（key / 原始响应体 / 根路径 / `--redact-paths` / 例行 stderr 无 root / 原始 AIError 不逃逸）、健康库只读、损坏库相对基线、空库 / 干净库 skip、capabilities 验收、五个旧 CLI 套件回归。
+- 旧回归：`tests/test_ai_cli_protocol.py` 158/158、`tests/test_ai_cli_phase1.py` 174/174、`tests/test_ai_cli_phase2.py` 87/87、`tests/test_ai_cli_phase2b.py` 86/86、`tests/test_ai_cli_phase3.py` 374/374、`tests/test_bl008_step1.py` 61/61（仅协议版本期望 1.1→1.2 随 1.2 契约平移，未改逻辑）全绿；Step 1 core 四套件 109/37/57/49 全绿。Step 3 重打冻结包后，`tests/test_ai_cli_frozen.py` 仅将协议期望 1.1→1.2 后 **51/51** 通过，新增 `tests/test_bl006_step3.py` **26/26** 通过。
+
+### 6. Step 3 总验收与冻结包（2027-01-01）
+
+- 冻结包重打：按 `PyInstaller --noconfirm --clean SonicCheckCLI.spec`（Python 3.11.9 / PyInstaller 6.21.0）重打 `dist/SonicCheckCLI` 为 **113 文件 / 53,799,325 bytes（51.31 MB）**，`SonicCheckCLI.exe` **5,736,784 bytes** / SHA256 `AFB6E285C9B306DA12DE31A0102E32C49AF06BF0189A85CB38A7ADA1FA0B5EC0`，不带 ffmpeg / ffprobe；`SonicCheckCLI.exe version`（隔离配置目录）报 `app_version="3.3.0"` / `engine_version=1` / `schema_version=6` / `cli_schema_version="1.2"`。
+- 冻结验收：新增 `tests/test_bl006_step3.py` **26/26**（只测冻结 exe：协议 1.2、版本 3.3.0、capabilities 18 命令 / 29 错误码 / 4 个 LLM 码 exit 21、`advise` 双 flag 默认 false、默认关闭旧契约 0 请求无 key；冻结包单 flag 两次均 exit 2 `E_BAD_ARGS` 0 请求；预检 disabled → exit 21 `E_LLM_UNAVAILABLE` / `LLM_DISABLED` 0 请求；预算超限 → exit 21 `E_LLM_BUDGET_EXCEEDED` / `BUDGET_EXCEEDED` / `within_limit=false` 0 请求；本地回环 mock 成功 + `--log-file` / `--out` / `--redact-paths` → exit 0、`llm_advisory.status="ok"`、2 条 suggestions 采纳、confidence 1.2 clamp 1.0、usage 仅三键、规则 advisory 与基线相等、单次 POST `/v1/chat/completions`、Authorization 带 key、出站原始 body 无 8 类 canary、user JSON 键严格白名单、rules 每项五键、stdout / stderr / `--out` / `--log-file` 无 key / raw / 根路径；HTTP 500 + 响应体含 key / 根路径 / file / tag / evidence / unverified / raw canary → exit 0、规则结果保留、`llm_advisory.status="fallback"`、error 精确 `{code:"E_LLM_TRANSIENT",reason_code:"HTTP_500",message:"LLM 服务暂时不可用（HTTP 500）",retryable:true}`、warnings 含 `retryable=true` 与 `规则`、四通道无 key / raw / 根路径、`llm_advisory.error` 与 warnings 无任何 canary、`--out` 成功 envelope、无 Traceback；无库 skip → exit 0 / `llm_advisory.status="skipped"` / `reason_code="NO_DATA"` / `policy.llm_status="skipped"` / 0 请求）。`tests/test_ai_cli_frozen.py` 仅第 174 行协议期望 1.1→1.2，**51/51** 通过（旧冻结冒烟、写命令 / BL-005 链路全过）。
+- 全量门禁：`tests/run_all.py` **67 个测试套件全部通过** exit 0；`dev/audit_slots_dynamic.py` **60 用户入口全部无异常** exit 0。
+- 一致性与范围：`PRD_v3.2.0_AI接入CLI.md` v1.6 与本文 Step 2 契约正文对照最终实现一致（PRD 本轮零改动，契约正文无需改语义；`AI_CLI.md` 仅回填 Step 3 状态 / 冻结 / 验证数字）。Step 3 改动范围仅新增 `tests/test_bl006_step3.py`、同步 `tests/test_ai_cli_frozen.py` 一行、重打 `dist/SonicCheckCLI` 与文档回填；Step 1 / Step 2 实现文件与关键测试未改。未提交 / 未推送 / 未发版；联网验证仅本地 mock / 回环，不代表真实外部 Provider 可用性。
+
 ## 改动指引
 
 **加一个新命令（Phase 3 起）**
@@ -638,7 +708,7 @@ undo <dir> <batch_id> [--dry-run] [--confirm]
 $env:QT_QPA_PLATFORM='offscreen'; $env:PYTHONIOENCODING='utf-8'
 $py = 'C:\Program Files\Python311\python.exe'
 
-# 协议契约（157 项）：import 审计、envelope、十八命令清单、planned 清空、subcommands（plan 四子命令 / planned_subcommands 空）、错误码/退出码、写命令面、通道隔离、doctor 只读
+# 协议契约（158 项）：import 审计、envelope、十八命令清单、planned 清空、subcommands（plan 四子命令 / planned_subcommands 空）、错误码（29）/退出码、写命令面、通道隔离、doctor 只读、BL-006 协议 1.2 / advise 退出码 21
 & $py tests\test_ai_cli_protocol.py
 
 # Phase 1 验收（174 项）：scan、缓存/--fresh、失败分级 3/4/6、query 过滤排序分页、report json/md/html、
@@ -669,11 +739,17 @@ $py = 'C:\Program Files\Python311\python.exe'
 & $py tests\test_bl008_step2.py
 & $py tests\test_bl008_step3.py
 
-# 冻结包（51 项，含六写命令冻结冒烟、冻结 dedupe / tag-write 链路、receipts dedupe 批次 kind=dedupe 断言、协议 1.1 + `--verdict-group` / `--verdict-csv` capabilities 断言、冻结 export six 冒烟与「CLI 包不带 ffmpeg / ffprobe」）：exe 不存在时 SKIP、退出码 0
-& $py -m PyInstaller --noconfirm SonicCheckCLI.spec
-& $py tests\test_ai_cli_frozen.py
+# BL-006 v3.4.0 Step 1 core + Step 2 CLI + Step 3 冻结验收（Step 2 含 mock HTTP / 双 trap / 脱敏 / 只读相对基线；Step 3 只测冻结 exe）
+& $py tests\test_bl006_step1.py
+& $py tests\test_bl006_step2.py
+& $py tests\test_bl006_step3.py
 
-# 全量门禁（64 套件）
+# 冻结包（Step 3 已重打为协议 1.2 + `--verdict-group` / `--verdict-csv` + `--llm` / `--allow-network`）：exe 不存在时 SKIP、退出码 0
+& $py -m PyInstaller --noconfirm --clean SonicCheckCLI.spec
+& $py tests\test_ai_cli_frozen.py
+& $py tests\test_bl006_step3.py
+
+# 全量门禁（67 套件）
 & $py tests\run_all.py
 
 # 手动
@@ -689,6 +765,7 @@ $py = 'C:\Program Files\Python311\python.exe'
 & $py -m cli receipts D:\Music --limit 20
 & $py -m cli receipts D:\Music --batch-id 3
 & $py -m cli advise D:\Music --min-severity medium --redact-paths
+& $py -m cli advise D:\Music --llm --allow-network   # 可选 LLM 建议层（仅显式双 flag；需已配置 Provider）
 & $py -m cli verify E:\Transfer --manifest manifest.json
 & $py -m cli sentinel D:\Music                    # dry-run 只读
 & $py -m cli sentinel D:\Music --write            # 写新歌标记 + 哨兵快照
@@ -712,5 +789,7 @@ $py = 'C:\Program Files\Python311\python.exe'
 ```
 
 已验证（2027-01-01，v3.3.0 BL-008 Step 3 本地总验收；历史 v3.2.2 数字见上一段保留不变）：`tests/test_bl008_step1.py` 61/61；`tests/test_bl008_step2.py` 55/55；`tests/test_bl008_step3.py` 35/35；`tests/test_ai_cli_frozen.py` **51/51**（`dist/SonicCheckCLI/` 已按所有者安排在 Step 3 总验收重打，**113 文件 / 51.3 MB**、不带 ffmpeg，`version` 报 `app_version 3.2.2` / `cli_schema_version 1.1`）；`test_ai_cli_protocol.py` 157/157；`test_ai_cli_phase1.py` 174/174；`test_ai_cli_phase2.py` 87/87；`test_ai_cli_phase2b.py` 86/86；`test_ai_cli_phase3.py` 374/374；`tests/run_all.py` **64 套件全绿** exit 0；`dev/audit_slots_dynamic.py` 60 入口无异常；`APP_VERSION` 仍 `3.2.2`（未发版），`ENGINE_VERSION=1`、`SCHEMA_VERSION=6`、`core/analyzer.py` 零改动。
+
+已验证（2027-01-01，v3.4.0 BL-006 Step 3 本地总验收；未提交 / 未推送 / 未发版）：`tests/test_bl006_step1.py` **109/109**、`tests/test_bl006_step2.py` **118/118**、`tests/test_bl006_step3.py` **26/26**（冻结 exe 实测）、`tests/test_ai_cli_frozen.py` **51/51**（协议期望 1.2）；`dist/SonicCheckCLI/` 已重打为 **113 文件 / 53,799,325 bytes（51.31 MB）**、`SonicCheckCLI.exe` 5,736,784 bytes（SHA256 `AFB6E285C9B306DA12DE31A0102E32C49AF06BF0189A85CB38A7ADA1FA0B5EC0`）、不带 ffmpeg / ffprobe，`version` 报 `app_version 3.3.0` / `engine_version 1` / `schema_version 6` / `cli_schema_version 1.2`；`tests/run_all.py` **67 套件全绿** exit 0；`dev/audit_slots_dynamic.py` **60 入口无异常** exit 0；PRD v1.6 与本文契约对照实现一致（PRD 零改动）；`APP_VERSION` 仍 `3.3.0`（未发版），`ENGINE_VERSION=1`、`SCHEMA_VERSION=6`、`core/analyzer.py` 零改动。
 
 （历史）已验证（2026-12-29，v3.2.2 Step 3 实测）：协议套件 157/157；Phase 1 套件 174/174；Phase 2 套件 87/87；Phase 2B 套件 87/87；Phase 3 套件 374/374；冻结套件 49/49（`dist/SonicCheckCLI/` 仍是 v3.2.1 Step 5 重打的 **51.3MB / 113 文件**，不带 ffmpeg，`version` 报 `app_version 3.2.0`；v3.2.2 未重打包）；`tests/test_write_ops_core.py` 136/136；`tests/test_settings_reader.py` 46/46；`tests/test_wlock.py` 32/32；`tests/test_plan_store.py` 82/82；`tests/test_gui_write_ops.py` 90/90；`tests/run_all.py` **61 套件全绿** exit 0；`dev/audit_slots_dynamic.py` 60 入口无异常；`APP_VERSION=3.2.0`、`ENGINE_VERSION=1`、`SCHEMA_VERSION=6`、`core/analyzer.py` 零改动。
