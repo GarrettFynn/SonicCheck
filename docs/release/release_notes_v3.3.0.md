@@ -1,6 +1,6 @@
 # SonicCheck v3.3.0 发布说明（六态契约迁移 / BL-008）
 
-> 状态：**已发布（2027-01-01，v3.3.0）**——版本号已升至 `3.3.0`，GUI / CLI 双包已重打并完成全量门禁、动态审计、冻结测试与解压冒烟。
+> 状态：**已发布（2027-01-01，v3.3.0）**——GitHub Release id `506494810`（`published_at 2027-01-01T13:25:07Z`，Latest / Immutable）；AtomGit 国内镜像 Release 已上架（`release_status=latest`，attach id `524975`）；tag `v3.3.0`（附注对象 `8e72a44` → `36113a0`）origin / github / AtomGit 均可见。版本号已升至 `3.3.0`，GUI / CLI 双包已重打并完成全量门禁、动态审计、冻结测试与解压冒烟。
 > 本版主题：**六态契约迁移（BL-008）——保留旧聚合 / 旧导出兼容面，同时新增六态精确口径**。
 > 不变量：`core/analyzer.py` 零改动、判定口径未变（`ENGINE_VERSION=1`）；状态库 schema 未变（`SCHEMA_VERSION=6`）；CLI 命令面 18 命令 / 26 错误码 / 退出码表不变；**`CLI_SCHEMA_VERSION` 由 `1.0` 升为 `1.1`**；`APP_VERSION` 由 `3.2.2` 升为 `3.3.0`（窗口标题、顶栏版本号、`cli/runtime.py::_FALLBACK_APP_VERSION` 同步）。
 
@@ -13,10 +13,10 @@
 | GitHub Release | `SonicCheck_v3.3.0_win64.zip` | 204,859,259 bytes | `DAE78E7411515A5805731DC8F2833C098E09E1910FEEFC3845480CB2F7E3D78F` |
 | AtomGit 国内镜像 | `SonicCheck_v3.3.0_win64.zip` | 204,859,259 bytes | `DAE78E7411515A5805731DC8F2833C098E09E1910FEEFC3845480CB2F7E3D78F` |
 
-- GitHub Release：https://github.com/GarrettFynn/SonicCheck/releases/tag/v3.3.0
-- GitHub 直链：https://github.com/GarrettFynn/SonicCheck/releases/download/v3.3.0/SonicCheck_v3.3.0_win64.zip
-- AtomGit 国内镜像：https://atomgit.com/probe427/SonicCheck/releases （`main` 与 tag `v3.3.0` 同步；同名附件同 SHA256）
-- AtomGit 直链：https://atomgit.com/probe427/SonicCheck/releases/download/v3.3.0/SonicCheck_v3.3.0_win64.zip
+- GitHub Release：https://github.com/GarrettFynn/SonicCheck/releases/tag/v3.3.0 （release id `506494810`，asset id `983853990`，Latest / Immutable）
+- GitHub 直链：https://github.com/GarrettFynn/SonicCheck/releases/download/v3.3.0/SonicCheck_v3.3.0_win64.zip （HEAD 跟随重定向后 HTTP 200，Content-Length 204,859,259，`application/octet-stream`）
+- AtomGit 国内镜像：https://atomgit.com/probe427/SonicCheck/releases （`main` = `36113a0`、tag `v3.3.0` 已同步；同名附件同 SHA256，attach id `524975`，`release_status=latest`）
+- AtomGit 直链：https://atomgit.com/probe427/SonicCheck/releases/download/v3.3.0/SonicCheck_v3.3.0_win64.zip （HEAD HTTP 200，Content-Length 204,859,259，`application/zip`）
 - 压缩包结构：403 个文件 / 0 个目录条目，顶层三项 `SonicCheck.exe` + `_internal/` + `SonicCheckCLI/`；`使用说明.txt` 不打进包。解压即用，ffmpeg 已内置；CLI 不带 ffmpeg，自动找同包 GUI 的 `_internal/resources/ffmpeg/`。
 - Gitee 继续弃用（DEC-020），不推送也不发布。
 
@@ -97,13 +97,16 @@
   - `SonicCheckCLI.exe version` 报 `app_version 3.3.0`、`engine_version 1`、`schema_version 6`、`cli_schema_version 1.1`。
 - **发布包**：`dist/SonicCheck_v3.3.0_win64.zip`，**204,859,259 bytes**，SHA256 `DAE78E7411515A5805731DC8F2833C098E09E1910FEEFC3845480CB2F7E3D78F`；403 个文件条目 / 0 个目录条目 / 顶层三项；`zipfile.testzip()` 无坏条目。
 - **解压冒烟（中文 + 空格路径，cwd=`C:\`）**：`version` 报 3.3.0 / 1.1；`doctor --dir` 9/9 检查通过（ffmpeg 9.0.2 / ffprobe 8.1 兄弟目录识别 ok、状态库 schema 6、写锁 absent）；`query --verdict-group true_side` matched=2 / returned=2；`report --format html --out` 写文件成功（3926 bytes）；`export --format csv --verdict-csv six --out` 写文件成功（7 行 = 表头 + 6 数据行，20 列，追加三列 `verdict_key,verdict_label,verdict_group`）；`SonicCheck.exe` offscreen 启动 8 秒存活。
+- **发版提交与 CI**：发版准备提交 `36113a0`（版本号 3.3.0 + README / 使用说明 + 发布说明定稿 + 测试断言同步）推 origin + GitHub；GitHub Actions `tests` run `53144045381` completed / success；`build` run `53144066512` completed / success（自动生成 `v3.3.0-ci` 草稿，未发布不删除）。
+- **发版与镜像同步**：附注 tag `v3.3.0`（对象 `8e72a441a65c84fea26b0f0ae802db4b5b3b0574` → commit `36113a0af903d28c0035b143ce5b0f57d5a69555`）推 origin + GitHub；AtomGit 镜像页 Pull →「立即同步」一次通过，`git ls-remote` 核验 origin / GitHub / AtomGit / gitcode 四端 main 一致 `36113a0` 且 tag `v3.3.0` 可见。
+- **Release 上架**：GitHub Release id `506494810` 已 Publish（`2027-01-01T13:25:07Z`，Latest / Immutable；asset id `983853990`，state=uploaded，size 204,859,259，digest 一致）；AtomGit Release 已上架（`release_status=latest`，target `36113a0`，attach id `524975`，type=attach，size / digest 一致）；GitHub 与 AtomGit 直链均实测 HTTP 200 / Content-Length 204,859,259。AtomGit 临时经典令牌 `soniccheck-v330-release-temp`（用户只读 / 项目读写 / Repository 读写，其余禁止）用后已在网页删除，旧令牌复测 401；本机临时令牌 / 响应文件已清理。
 
 ## ⚠️ 已知问题与边界
 
 - **BL-006**：建议层不接 LLM（`advise` 纯规则，`llm_advisory` 恒 `null`），本版未做。
 - **BL-007**：MCP 适配层未做；`connect_readonly` 遇坏库自愈（写 `.soniccheck`）的非严格只读边界仍在（BL-007 前须修）。
 - **跨库查重**仍未迁移六态（`core/cross_dupes.py` 使用 `is_fake` 布尔）。
-- **AtomGit 国内镜像**：`main` 与 tag `v3.3.0` 需经网页 Pull 镜像同步；若平台限流，以实际同步完成时间与 `git ls-remote` 核验为准；不绕过限流。
+- **AtomGit 国内镜像**：已同步完成（`main` = `36113a0`、tag `v3.3.0` 可见；gitcode 同）；v3.3.0 Release（`release_status=latest`）与同名附件（attach id `524975`）已上架，直链 HTTP 200；临时发布令牌已删除并复测 401。CI `build` 自动创建的 `v3.3.0-ci` 草稿（id `506498613`）按惯例保留，不发布不删除。
 - `dev/m46_gui_test.py` 已同步新筛选文案 / 索引与 CSV 模式弹窗桩，但仍是非套件脚本（依赖本地 `samples/`，未纳入门禁）。
 - `docs/skill/`、`ui-design-runs/` 未入库；Gitee 继续弃用，不推送也不发布。
 
