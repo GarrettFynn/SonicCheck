@@ -2,7 +2,10 @@
 # -*- coding: utf-8 -*-
 """report 命令（Phase 1）：从状态库生成确定性报告（只读）。
 
-- 报告内容：范围、参数、六态分布、失败 / DRM、重点条目、标记统计、版本与证据来源；
+- 报告内容：范围、参数、六态分布（``verdict_counts``）与两侧聚合分布
+  （``verdict_group_counts``：true_side / fake_side，与前者同一行集派生，只挂在
+  ``build_report_doc()`` 文档字典上，不进 md / html 正文）、失败 / DRM、重点条目、
+  标记统计、版本与证据来源；
   ``--include-rows`` 附全部明细行；``--top N`` 控制各列表条数（0 = 不列）；
 - 输出形态：
   - ``--format json``（默认）：报告文档直接进 ``envelope.data``；``--out`` 可另存 JSON；
@@ -66,8 +69,10 @@ def build_report_doc(rt, root: Path, rows: list, *, has_db: bool,
     """纯函数：行 + 元信息 → 报告文档（json / md / html 共用同一份）。"""
     from cli.protocol import now_iso
     from cli.rows import count_rows_by_verdict
+    from core.verdicts import verdict_group_counts
 
     counts = count_rows_by_verdict(rows)
+    group_counts = verdict_group_counts(counts)
     ordered = [row for row in rows if (row.get("verdict") in _HIGHLIGHT_PRIORITY)]
     highlights = sorted(ordered, key=_highlight_key)[:top] if top > 0 else []
     failed_rows = [r for r in rows if r.get("verdict") == "error"][:top] \
@@ -101,6 +106,7 @@ def build_report_doc(rt, root: Path, rows: list, *, has_db: bool,
             "last_checked": last_checked or "",
         },
         "verdict_counts": counts,
+        "verdict_group_counts": group_counts,
         "summary": {"total": len(rows), "by_verdict": counts,
                     "bad_like": counts.get("fake_lossless", 0)
                     + counts.get("lossy_transcode", 0)

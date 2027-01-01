@@ -132,7 +132,7 @@ def t_envelope_contract(env, tmp):
         check(f"{command} envelope 顶层字段齐全",
               set(envelope) == ENVELOPE_KEYS, str(sorted(envelope)))
         check(f"{command} schema_version/ok/command 正确",
-              envelope["schema_version"] == "1.0" and envelope["ok"] is True
+              envelope["schema_version"] == "1.1" and envelope["ok"] is True
               and envelope["command"] == command)
         check(f"{command} error 为 null 且 warnings 是数组",
               envelope["error"] is None
@@ -173,7 +173,7 @@ def t_version_single_source(env):
     check("schema_version 恒为 6",
           data["schema_version"] == int(SCHEMA_VERSION) == 6)
     check("cli_schema_version 独立于 app_version",
-          data["cli_schema_version"] == "1.0"
+          data["cli_schema_version"] == "1.1"
           and data["cli_schema_version"] != data["app_version"])
 
 
@@ -354,7 +354,7 @@ def t_capabilities_content(env):
           str(sorted(global_params)))
     check("E_BATCH_NOT_FOUND=10", errors["E_BATCH_NOT_FOUND"]["exit_code"] == 10)
     check("capabilities 自带 cli_schema_version",
-          data["cli_schema_version"] == "1.0")
+          data["cli_schema_version"] == "1.1")
     check("通道约定写明 stdout / stderr 与判读方式",
           {"stdout", "stderr", "judge_by"} <= set(data["conventions"]))
 

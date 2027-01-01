@@ -346,8 +346,9 @@ def t_plan_rename(cfg):
           data["stats"]["has_db"] is True and data["stats"]["scanned"] == 2
           and data["stats"]["matched"] == 2
           and data["stats"]["missing_on_disk"] == 0, str(data["stats"]))
-    check("AC-P3-1 filters 为空",
-          data["filters"] == {"verdict": [], "rel_path": [], "search": ""},
+    check("AC-P3-1 filters 为空（含 BL-008 回显 verdict_group）",
+          data["filters"] == {"verdict": [], "verdict_group": "",
+                              "rel_path": [], "search": ""},
           str(data["filters"]))
     check("AC-P3-1 notes 提示 apply 复核",
           any("apply" in str(n) for n in data["notes"]), str(data["notes"]))

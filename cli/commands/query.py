@@ -3,7 +3,8 @@
 """query 命令（Phase 1）：查询已扫描结果（只读）。
 
 - 数据源：``<dir>/.soniccheck/library.db``（只读打开，不建任何文件）；
-- 过滤：``--verdict``（六态机器键，可重复 / 逗号分隔）、``--min-score`` /
+- 过滤：``--verdict``（六态机器键，可重复 / 逗号分隔）、``--verdict-group``
+  （两侧聚合：true_side / fake_side，与 --verdict 互斥）、``--min-score`` /
   ``--max-score``、``--mark``（标记 kind）、``--search``（相对路径 / 文件名子串）；
 - 排序：``path``（默认）/ ``name`` / ``score_desc`` / ``score_asc``；
 - 分页：``--limit``（默认 100）/ ``--offset``，返回 ``next_offset``；
@@ -11,12 +12,13 @@
 - 状态库损坏（EX-13）：触发既有自愈（隔离重建）并给 warning，返回空结果，退出码 0。
 """
 
-from core.verdicts import VERDICT_KEYS
+from core.verdicts import VERDICT_KEYS, verdict_group_of
 
 
 def _empty_filters(ns) -> dict:
     return {
         "verdict": list(getattr(ns, "verdict", None) or []),
+        "verdict_group": getattr(ns, "verdict_group", "") or "",
         "min_score": getattr(ns, "min_score", None),
         "max_score": getattr(ns, "max_score", None),
         "mark": getattr(ns, "mark", "") or "",
@@ -27,6 +29,9 @@ def _empty_filters(ns) -> dict:
 def _matches(row: dict, filters: dict) -> bool:
     verdicts = filters["verdict"]
     if verdicts and row.get("verdict") not in verdicts:
+        return False
+    group = filters.get("verdict_group") or ""
+    if group and verdict_group_of(str(row.get("verdict") or "")) != group:
         return False
     lo, hi = filters["min_score"], filters["max_score"]
     if lo is not None or hi is not None:
@@ -80,6 +85,11 @@ def run_query(ctx, ns) -> dict:
                        f"--min-score（{lo:g}）不能大于 --max-score（{hi:g}）",
                        {"param": "--min-score", "min_score": lo,
                         "max_score": hi})
+    if filters["verdict"] and filters["verdict_group"]:
+        raise CliError(
+            "E_BAD_ARGS",
+            "--verdict 与 --verdict-group 不能同时使用（防止冗余或矛盾过滤）",
+            {"param": "--verdict-group", "conflict_with": "--verdict"})
     sort = getattr(ns, "sort", "path") or "path"
     limit = int(getattr(ns, "limit", 100))
     offset = int(getattr(ns, "offset", 0))

@@ -97,13 +97,16 @@ def _rel_match(rel_path: str, prefixes) -> bool:
 
 
 def item_matches_filters(item, rel_path: str, *, verdicts=None,
-                         rel_paths=None, search: str = "") -> bool:
-    """范围三件套（``--verdict`` / ``--rel-path`` / ``--search``）的统一谓词。
+                         verdict_group: str = "", rel_paths=None,
+                         search: str = "") -> bool:
+    """范围过滤的统一谓词（``--verdict`` / ``--verdict-group`` / ``--rel-path`` / ``--search``）。
 
     ``load_items`` 与 ``plan dedupe`` 共用同一份口径：六态用 ``verdict_key``，
-    相对路径支持精确匹配或目录前缀，子串不区分大小写（相对路径 + 文件名）。
+    两侧聚合用 ``verdict_group_of``（只认 done 四态键，error / drm / 过渡态 /
+    unknown 不属任一组）；相对路径支持精确匹配或目录前缀，子串不区分大小写
+    （相对路径 + 文件名）。
     """
-    from core.verdicts import verdict_key
+    from core.verdicts import verdict_group_of, verdict_key
 
     prefixes = [p for p in (rel_paths or []) if str(p).strip()]
     if prefixes and not _rel_match(rel_path, prefixes):
@@ -112,17 +115,24 @@ def item_matches_filters(item, rel_path: str, *, verdicts=None,
     if needle and needle not in f"{rel_path}\n{os.path.basename(rel_path)}".lower():
         return False
     wanted = {str(v) for v in (verdicts or [])}
-    if wanted and verdict_key(item) not in wanted:
-        return False
+    group = str(verdict_group or "")
+    if wanted or group:
+        key = verdict_key(item)
+        if wanted and key not in wanted:
+            return False
+        if group and verdict_group_of(key) != group:
+            return False
     return True
 
 
-def load_items(ctx, root, *, verdicts=None, rel_paths=None, search=""):
+def load_items(ctx, root, *, verdicts=None, verdict_group: str = "",
+               rel_paths=None, search=""):
     """状态库 ``tracks`` → 计划构建用的 ``ResultItem`` 列表。
 
     返回 ``(items, stats)``：``stats`` 记 ``has_db`` / ``scanned`` / ``matched`` /
     ``missing_on_disk``。范围过滤口径与 ``query`` 一致（``--verdict`` 机器键、
-    ``--search`` 相对路径 / 文件名子串）；``--rel-path`` 支持精确路径或目录前缀。
+    ``--verdict-group`` 两侧聚合、``--search`` 相对路径 / 文件名子串）；
+    ``--rel-path`` 支持精确路径或目录前缀。
 
     状态库不存在（未扫描）时返回空列表 + ``has_db=False``，由调用方按
     「空计划 + warning + exit 0」处理（EX-14 口径）。
@@ -156,6 +166,7 @@ def load_items(ctx, root, *, verdicts=None, rel_paths=None, search=""):
             continue
         item = item_from_cache(abs_path, row)
         if not item_matches_filters(item, rel, verdicts=verdicts,
+                                    verdict_group=verdict_group,
                                     rel_paths=rel_paths, search=search):
             continue
         items.append(item)

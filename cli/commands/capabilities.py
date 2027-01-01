@@ -120,6 +120,17 @@ def run_capabilities(ctx, ns=None) -> dict:
             "time": "ISO 8601 带时区",
             "paths": "一律绝对路径",
             "judge_by": "AI 只依据 error.code 与 details 判断，不解析 message",
+            "verdict_groups": "两侧聚合只对已判定（STATUS_DONE）的四态键成立："
+                              "true_side = true_lossless + suspected_upscale；"
+                              "fake_side = fake_lossless + lossy_transcode；"
+                              "error / drm / 过渡态 / unknown 不进任一组；"
+                              "verdict_group_counts 只挂在 report 文档字典上"
+                              "（report 任意格式的 envelope.data、report --out JSON、"
+                              "export --format json 文件），不出现于 md / html 正文、"
+                              "export stdout data 与 csv / html 文件；"
+                              "--verdict 与 --verdict-group 互斥（query / plan，"
+                              "同给报 E_BAD_ARGS，details.param=--verdict-group、"
+                              "details.conflict_with=--verdict）",
             "jsonl": "scan 支持 --format jsonl 事件流（started / progress… → "
                      "末行 result 或 error）；其他命令仅 json / text；"
                      "report 另支持 md / html（必须配合 --out）；"

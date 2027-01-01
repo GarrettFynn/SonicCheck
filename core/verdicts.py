@@ -26,6 +26,8 @@ __all__ = [
     "verdict_summary", "verdict_note",
     "VERDICT_KEY_BY_LABEL", "VERDICT_LABEL_BY_KEY", "VERDICT_KEYS",
     "TRANSITIONAL_KEYS", "ALL_VERDICT_KEYS", "verdict_key", "verdict_counts",
+    "VERDICT_GROUPS", "VERDICT_GROUP_KEYS", "verdict_group_of",
+    "verdict_group_counts",
 ]
 
 
@@ -232,3 +234,43 @@ def verdict_counts(items, *, include_transitional: bool = False) -> dict:
     if unknown:
         counts["unknown"] = unknown
     return counts
+
+
+# --------------------------------------------------------------------------
+# 两侧聚合组（BL-008 Step 1；只对 STATUS_DONE 的四态键成立）
+# --------------------------------------------------------------------------
+
+#: 两侧聚合组名，顺序固定：true_side → fake_side。
+VERDICT_GROUPS = ("true_side", "fake_side")
+
+#: 聚合组 → 所属六态键（仅 done 四态：error / drm / 过渡态 / unknown 不在任一组）。
+VERDICT_GROUP_KEYS = {
+    "true_side": ("true_lossless", "suspected_upscale"),
+    "fake_side": ("fake_lossless", "lossy_transcode"),
+}
+
+
+def verdict_group_of(key: str) -> str:
+    """六态机器键 → 聚合组名 ``true_side`` / ``fake_side``；其余返回 ``""``。
+
+    只认 done 四态键：``error`` / ``drm`` / 过渡态 / ``unknown`` 都不属于任一组
+    （**不是** ``not is_fake``：DRM / 未完成行不能落进 true_side）。
+    """
+    for group, keys in VERDICT_GROUP_KEYS.items():
+        if key in keys:
+            return group
+    return ""
+
+
+def verdict_group_counts(counts: dict) -> dict:
+    """六态计数字典 → 两侧聚合计数（键序固定 true_side → fake_side）。
+
+    与 ``verdict_counts`` 同源：``true_side`` = true_lossless + suspected_upscale；
+    ``fake_side`` = fake_lossless + lossy_transcode；error / drm / unknown /
+    过渡态不进两组；缺失键按 0 计。
+    """
+    counts = counts or {}
+    return {
+        group: sum(int(counts.get(k, 0) or 0) for k in keys)
+        for group, keys in VERDICT_GROUP_KEYS.items()
+    }

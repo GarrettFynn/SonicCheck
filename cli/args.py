@@ -27,7 +27,7 @@ from typing import Dict, List, Tuple
 from cli.errors import CliError
 from core import marks as _marks
 from core.organizer import DEFAULT_TEMPLATE
-from core.verdicts import ALL_VERDICT_KEYS
+from core.verdicts import ALL_VERDICT_KEYS, VERDICT_GROUPS
 
 # query --mark 的合法取值：与核心标记模块同一份常量（单一来源）
 MARK_KINDS: Tuple[str, ...] = (
@@ -187,6 +187,12 @@ COMMAND_PARAMS: Dict[str, List[dict]] = {
                         "suspected_upscale / fake_lossless / lossy_transcode / "
                         "error / drm（另含过渡态 analyzing / pending / cancelled "
                         "与 unknown）"},
+        {"name": "--verdict-group", "type": "choice",
+         "choices": list(VERDICT_GROUPS), "default": "",
+         "description": "按两侧聚合过滤（与 --verdict 互斥，不得同给）："
+                        "true_side = true_lossless + suspected_upscale；"
+                        "fake_side = fake_lossless + lossy_transcode；"
+                        "error / drm / 过渡态 / unknown 不属于任一组"},
         {"name": "--min-score", "type": "float", "min": 0, "max": 100,
          "default": None,
          "description": "最低评分（0~100，含端点）；未完成 / 数据不足（无评分）的行被排除"},
@@ -299,6 +305,12 @@ _PLAN_RANGE_PARAMS: List[dict] = [
      "default": [],
      "description": "只把六态为这些机器键的行纳入计划（可重复或逗号分隔，"
                     "与 query 同口径）；默认全部"},
+    {"name": "--verdict-group", "type": "choice",
+     "choices": list(VERDICT_GROUPS), "default": "",
+     "description": "只把 verdict 属于该聚合组的行纳入计划（与 --verdict 互斥，"
+                    "不得同给）：true_side = true_lossless + suspected_upscale；"
+                    "fake_side = fake_lossless + lossy_transcode；"
+                    "error / drm / 过渡态 / unknown 不属于任一组"},
     {"name": "--rel-path", "type": "string_list", "default": [],
      "description": "只纳入指定相对路径（可重复）：精确匹配或目录前缀"
                     "（如 Album A 或 Album A/01.flac）；默认全部"},

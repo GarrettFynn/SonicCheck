@@ -8,7 +8,8 @@
   ``plan_dedupe`` / ``plan_tag_write`` / ``create_plan``），本模块只做参数适配、
   范围过滤与 envelope 组装；
 - rename / organize 的范围默认「状态库 ``tracks`` 全部行」；``--verdict`` /
-  ``--rel-path`` / ``--search`` 与 ``query`` 同口径；磁盘上已不存在的文件被排除；
+  ``--verdict-group`` / ``--rel-path`` / ``--search`` 与 ``query`` 同口径
+  （``--verdict`` 与 ``--verdict-group`` 互斥，同给报 E_BAD_ARGS）；磁盘上已不存在的文件被排除；
 - dedupe：重复组与只读 ``duplicates`` 命令**同源**（``cli.dupdetect.discover_dup_groups``），
   已人工决定 keep / ignored 的组不纳入；范围三件套只筛**被清除的候选文件**
   （保留项永远不动）；保留项文件缺失的组整组跳过（不猜）；
@@ -73,6 +74,8 @@ def _dedupe_draft(ctx, root, filters):
                 continue
             rel = to_rel(root_str, it.filepath)
             if item_matches_filters(it, rel, verdicts=filters["verdict"],
+                                    verdict_group=filters.get(
+                                        "verdict_group", ""),
                                     rel_paths=filters["rel_path"],
                                     search=filters["search"]):
                 members.append(it)
@@ -124,10 +127,16 @@ def run_plan(ctx, ns) -> dict:
 
     filters = {
         "verdict": list(getattr(ns, "verdict", None) or []),
+        "verdict_group": str(getattr(ns, "verdict_group", "") or ""),
         "rel_path": list(getattr(ns, "rel_path", None) or []),
         "search": str(getattr(ns, "search", "") or ""),
     }
     ttl_minutes = int(getattr(ns, "ttl_minutes", 1440) or 1440)
+    if filters["verdict"] and filters["verdict_group"]:
+        raise CliError(
+            "E_BAD_ARGS",
+            "--verdict 与 --verdict-group 不能同时使用（防止冗余或矛盾过滤）",
+            {"param": "--verdict-group", "conflict_with": "--verdict"})
 
     try:
         if subcommand == "dedupe":
@@ -148,6 +157,7 @@ def run_plan(ctx, ns) -> dict:
         else:
             items, scan_stats = load_items(
                 ctx, root, verdicts=filters["verdict"],
+                verdict_group=filters["verdict_group"],
                 rel_paths=filters["rel_path"], search=filters["search"])
             stats_extra = {}
             if not scan_stats.get("has_db"):
