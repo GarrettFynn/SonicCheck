@@ -1,4 +1,4 @@
-# SonicCheck AI CLI（v3.2.0 Phase 0 + Phase 1 + Phase 2 + Phase 2B + Phase 3 as-built；v3.2.1 补丁批次 BL-005 / Q7、v3.2.2 收尾小批已回写）
+# SonicCheck AI CLI（v3.2.0 Phase 0 + Phase 1 + Phase 2 + Phase 2B + Phase 3 as-built；v3.2.1 补丁批次 BL-005 / Q7、v3.2.2 收尾小批、v3.3.0 BL-008 六态契约迁移已回写）
 
 > 一句话：给 AI 助手用的机器优先命令行入口——**stdout 只有 JSON（`scan` 可切 JSONL 事件流）、
 > 失败必结构化、默认只读、写操作走 `plan → show-plan → apply --confirm → undo`**。
@@ -12,6 +12,7 @@
 > （`write_ops.py` / `plan_store.py` / `wlock.py` / `settings_reader.py`）；**GUI 写入口已切到同一服务层并共用同一把曲库写锁**（Phase 3 五处 + v3.2.1 三处 + v3.2.2 三处，**共十一处且全部持锁**）。
 > **v3.2.1 部分（BL-005 + Q7，已并入 v3.2.2 合并补丁版）**：`plan dedupe` / `plan tag-write` 上线（`plan` 四子命令全部实现，`planned_subcommands` 清空）；GUI 写回标签 / 去重清除 / 隔离区处置三入口也切到服务层并加锁（GUI 写入口共八处）。
 > **v3.2.2 部分（已并入 v3.2.2 合并补丁版）**：Q-02 余量清零——`on_restore`（还原清除）/ `on_playlist`（歌单复制）/ 格式解锁产出三入口接入曲库写锁（GUI 写入口共 **11 处**，无未加锁入口）；undo dedupe / 隔离区（`quarantine`）批次同步清理 `_待清除/.restore_map.json`（含撤销 restore 回补方向修正）；PRD 偏差 #7 正文已回写 PRD v1.4。
+> **v3.3.0 BL-008 部分（2027-01-01 Step 1–3 已完成本地总验收，待提交 / 推送 / 发版；`APP_VERSION` 仍 3.2.2）**：`CLI_SCHEMA_VERSION` 1.0→**1.1**；`query` / `plan rename|organize|dedupe` 新增 `--verdict-group true_side|fake_side` 聚合筛选（与 `--verdict` 互斥 → `E_BAD_ARGS`，details 固定 `param="--verdict-group"`、`conflict_with="--verdict"`）；`report` 文档（及 `export --format json` 复用）新增 `verdict_group_counts`；`capabilities.conventions` 新增 `verdict_groups`；`export --format csv` 新增 `--verdict-csv legacy|six`（默认 legacy；six 追加 `verdict_key` / `verdict_label` / `verdict_group` 3 列；非 CSV 显式传值报 `E_BAD_ARGS`）；`export --format html` / GUI HTML 保留旧 6 卡 / `fake-row` / 证据卡标题，新增六态汇总区与每行 `data-verdict`；GUI 筛选 / 导出范围 / 双卡消歧 / NL `verdict_keys` 同步。详见下文「BL-008 六态契约迁移（v3.3.0）as-built」。
 
 状态（2026-12-30）：Phase 0 + Phase 1 + Phase 2 + Phase 2B + Phase 3（Step 0 ~ Step 6）**已随 v3.2.0 发布**（2026-12-27 推送 origin / GitHub 并发布；GitHub Release id `499497430`、AtomGit attach id `499677`）；**v3.2.1 补丁批次（Step 0 ~ Step 6）与 v3.2.2 收尾小批（Step 0 ~ Step 3）合并为 v3.2.2 正式补丁版发布**（`APP_VERSION` 升 `3.2.2` 并重打包；见 `docs/release/release_notes_v3.2.2.md` 与 `docs/tasks/TASK_v3.2.2_合并发版.md`）。
 验收（v3.2.2 Step 3 实测）：`tests/test_ai_cli_protocol.py` 157 项、`tests/test_ai_cli_phase1.py` 174 项、
@@ -20,6 +21,7 @@
 `tests/test_settings_reader.py` 46 项、`tests/test_wlock.py` 32 项、`tests/test_plan_store.py` 82 项、
 `tests/test_gui_write_ops.py` 90 项；全量门禁 **61 套件全绿**、`dev/audit_slots_dynamic.py` 60 入口无异常。
 `APP_VERSION` = `3.2.2`（v3.2.2 合并补丁版），`ENGINE_VERSION=1`、`SCHEMA_VERSION=6` 未变，`core/analyzer.py` 零改动。
+**BL-008 v3.3.0 本地总验收（2027-01-01，未发版）**：`tests/test_bl008_step1.py` 61/61、`tests/test_bl008_step2.py` 55/55、`tests/test_bl008_step3.py` 35/35、`tests/test_ai_cli_frozen.py` **51/51**、`tests/test_ai_cli_protocol.py` 157/157、`phase1` 174/174、`phase2` 87/87、`phase2b` 86/86、`phase3` 374/374；全量门禁 **64 套件全绿**、`dev/audit_slots_dynamic.py` 60 入口无异常；`dist/SonicCheckCLI` 已重打为 **113 文件 / 51.3 MB**（不带 ffmpeg，`version` 报 `app_version 3.2.2` / `cli_schema_version 1.1`）。`CLI_SCHEMA_VERSION = "1.1"`，`APP_VERSION` 仍 `3.2.2` 待发版另批。
 
 配套设计书：[WRITE_SERVICE.md](WRITE_SERVICE.md)（写操作服务层 DEP-02 / DEP-03 / DEP-04，v1.7，v3.2.1 实施记录见 §14、v3.2.2 见 §15）；
 实施任务书：[TASK_AI_CLI_Phase3.md](../tasks/TASK_AI_CLI_Phase3.md)（Step 0~6）、[TASK_v3.2.1_BL-027与BL-005.md](../tasks/TASK_v3.2.1_BL-027与BL-005.md)（v3.2.1，Step 0~6）、[TASK_v3.2.2_收尾小批.md](../tasks/TASK_v3.2.2_收尾小批.md)（v3.2.2，Step 0~3）。
@@ -59,13 +61,13 @@
 | `cli/__main__.py` | `python -m cli` 入口（等价 `cli_main.py`） |
 | `cli/app.py` | 命令注册表 `COMMANDS`（18 个）、`Context`（含 `event_sink` / `handled_out` / `out_info` / `redact_roots` / `add_redact_root()` / `redact_enabled` / `redact()`）、`main()`、`_run()`、`_emit()`、`_fail()`；help envelope 增 `planned_subcommands` |
 | `cli/args.py` | `PROG="soniccheck-cli"`、全局参数（含 `--redact-paths`）、`COMMAND_BRIEFS` / `COMMAND_PARAMS` / `IMPLEMENTED`（18 个）/ `COMMAND_PHASES` / `COMMAND_OUTPUT_SCHEMAS` / `PLANNED={}` / `COMMAND_SUBCOMMANDS={"plan":("rename","organize","dedupe","tag-write")}` / `PLANNED_SUBCOMMANDS={}` / `SUBCOMMAND_BRIEFS` / `subcommand_specs()` / `FORMAT_CHOICES`（含六写命令 `json\|text`）/ `MARK_KINDS`、`split_argv()`（只扫子命令之前的 token）、`parse_command()`（命令解析器同时接受共享全局选项，后写覆盖先写）、`help_text()`；位置参数支持 `type=int` 与 `metavar`；参数类型新增 `string_list`（`action="append"`，用于 `--rel-path` / `--entry`） |
-| `cli/protocol.py` | `CLI_SCHEMA_VERSION="1.0"`、`build_envelope()`、`dumps()`、`jsonl_line()`、`write_stdout()`、`write_text_atomic()`（同目录临时文件 + `os.replace` + fsync，失败转 `E_PATH_NOT_WRITABLE`）、`write_out_file()`、`render_text()`（dict 列表显示「N 条」）、**`redact_paths(obj, roots)`（Phase 2：根路径替换为 `<ROOT>`，大小写不敏感 + 正/反斜杠变体 + 最长优先）** |
+| `cli/protocol.py` | `CLI_SCHEMA_VERSION="1.1"`（v3.3.0 BL-008 Step 1 由 1.0 升版）、`build_envelope()`、`dumps()`、`jsonl_line()`、`write_stdout()`、`write_text_atomic()`（同目录临时文件 + `os.replace` + fsync，失败转 `E_PATH_NOT_WRITABLE`）、`write_out_file()`、`render_text()`（dict 列表显示「N 条」）、**`redact_paths(obj, roots)`（Phase 2：根路径替换为 `<ROOT>`，大小写不敏感 + 正/反斜杠变体 + 最长优先）** |
 | `cli/errors.py` | `ERROR_SPECS`（**26 个**错误码 → 退出码 / retryable / 说明，含 `E_PARTIAL_FAILED`=6、`E_BATCH_NOT_FOUND`=10、`E_NOTHING_TO_EXPORT`=3、`E_MANIFEST_INVALID`=13，**Phase 3 新增** `E_PLAN_NOT_FOUND` / `E_PLAN_EXPIRED` / `E_PLAN_CANCELLED`（10）、`E_CONFIRM_REQUIRED` / `E_CONFIRM_MISMATCH`（11）、`E_STATE_CONFLICT`（12）、`E_PLAN_INVALID`（13）、`E_LIB_LOCKED`（14，retryable））、`EXIT_CODE_MEANINGS`、`CliError`、`error_catalog()`、`exit_code_table()` |
 | `cli/runtime.py` | `Runtime`（`meta()` 六项）、`resolve_app_version()`、`configure_logging()` |
 | `cli/library.py` | `validate_root()`（与 doctor 同口径的 13 类路径错误）、`connect_readonly()`（只读打开状态库：无库 → warn；`-wal` 有字节 → `mode=ro`；否则 `immutable=1`；坏库 → 调 `LibraryDB.open()` 自愈隔离重建并 warn）、`fetch_track_rows()`、`fetch_marks()`、`db_last_checked()`、`drm_rows_on_disk()`（从磁盘补齐 DRM 行并挂状态库标记）；**Phase 2 追加**：`fetch_dup_rows()`（tracks 全列含声纹 / 哈希缓存，不取 spectrum）、`fetch_duplicate_decisions()` / `is_decided_state()`（duplicate 标记决定状态）、`count_batches()`、`receipt_db()`（只读连接挂接到 `LibraryDB`，不 open / close / checkpoint）；**Phase 2B 追加**：`fetch_export_rows()`（tracks 全列含 `spectrum`，`bytes` 化，供 `export` 的 CSV / HTML 重建用，仍只读） |
 | `cli/rows.py` | 行口径转换 `item_from_analysis()` / `item_from_drm()` / `row_from_item()` / `row_from_db_row()`、`count_rows_by_verdict()` |
 | `cli/dupdetect.py` | **Phase 2 新增**：库内重复组只读发现 `discover_duplicates(root, conn)`——复用 `core.deduper.find_duplicate_groups`；声纹 / 全文件哈希只读状态库已缓存且当前文件 stat 仍匹配的值（不现场采集、不写库）；每组证据 `evidence[]`（`tag` / `filename_signature` / `content_signature` / `fingerprint` / `content_hash`），无证据的组不输出；`decision_state` / `decided` 来自 duplicate 标记；成员行为标准 23 字段 + `role`（keep / candidate）。**v3.2.1 追加**：Qt-free 入口 `discover_dup_groups(root, conn, *, marks_map=None)` 返回 `{groups:[DupGroup], evidence, rows_by_abs, total_tracks, stats}`（`discover_duplicates` 改消费它、输出逐字节不变），`plan dedupe` 与 `duplicates` 同源分组 |
-| `cli/commands/capabilities.py` | `run_capabilities()`（含 `writes` / `writes_files` / `writes_state_db` / `writes_plan_file`、`subcommands`、`phase`、`output_schema`、`exit_codes`、`conventions.write_ops / lock / safe_mode / redact_paths`、`safety.write_requires_confirm / lock_before_write`、`write_operations.available=["rename","organize","dedupe","tag-write"]` / `not_implemented=[]` / `planned_subcommands={}`）、`run_version()`、`COMMAND_EXIT_CODES`（18 命令）、`writes_state_db` = `scan` / `sentinel`（只 `--write`）/ `apply` / `undo` |
+| `cli/commands/capabilities.py` | `run_capabilities()`（含 `writes` / `writes_files` / `writes_state_db` / `writes_plan_file`、`subcommands`、`phase`、`output_schema`、`exit_codes`、`conventions.write_ops / lock / safe_mode / redact_paths / verdict_groups`、`safety.write_requires_confirm / lock_before_write`、`write_operations.available=["rename","organize","dedupe","tag-write"]` / `not_implemented=[]` / `planned_subcommands={}`）、`run_version()`、`COMMAND_EXIT_CODES`（18 命令）、`writes_state_db` = `scan` / `sentinel`（只 `--write`）/ `apply` / `undo` |
 | `cli/commands/doctor.py` | `run_doctor()` 与九类检查项（路径校验委托 `cli.library.validate_root`）；**Phase 3 起 `lock` 检查改用非破坏性 `core.wlock.probe_write_lock`**（`absent` / `free` / `held` / `unavailable`） |
 | `cli/commands/scan.py` | `run_scan()`：前置 ffmpeg 检查、并发分析、缓存复用、批次记录、进度事件、失败分级、Ctrl+C 收尾 |
 | `cli/commands/query.py` | `run_query()`：读状态库 + 磁盘 DRM 补齐 → 过滤 / 排序 / 分页 |
@@ -75,7 +77,7 @@
 | `cli/commands/advise.py` | **Phase 2 新增**：`run_advise()`——纯规则建议（`RULES` 7 条，`--min-severity` / `--limit`，`unverified[]`，`llm_advisory` 恒 `null`） |
 | `cli/commands/verify.py` | **Phase 2B 新增**：`run_verify()`——`read_manifest` + `verifier.verify` 只读比对目标介质；不一致抛 `E_VERIFY_MISMATCH`（5），详情（与成功同结构）放 `error.details`；`--limit` 按类截断 |
 | `cli/commands/sentinel.py` | **Phase 2B 新增**：`run_sentinel_cli()`——默认 dry-run（`connect_readonly` + `receipt_db` 只读挂接传给 `core.sentinel.run_sentinel(db=…, dry_run=True)`）；`--write` 才写「新歌」marks 与哨兵快照 |
-| `cli/commands/export.py` | **Phase 2B 新增**：`run_export()`——csv（`CSV_COLUMNS` + `item_to_row`）/ html（`core.html_report.export_html_report` + 同目录临时文件 + `write_text_atomic`）/ md / json（`build_report_doc(..., include_rows=True)`）；`--out` 必填、原子写、`meta.out` 三元组 |
+| `cli/commands/export.py` | **Phase 2B 新增 / v3.3.0 BL-008 扩**：`run_export()`——csv（`build_csv_rows(items, verdict_csv)` → `CSV_COLUMNS` 或 `CSV_SIX_COLUMNS`）/ html（`core.html_report.export_html_report`，含 BL-008 六态汇总区与 `data-verdict` + 同目录临时文件 + `write_text_atomic`）/ md / json（`build_report_doc(..., include_rows=True)`）；`--out` 必填、原子写、`meta.out` 三元组；`--verdict-csv legacy|six` 仅 CSV 可用（默认 legacy，非 CSV 显式传值 → `E_BAD_ARGS`） |
 | `cli/commands/_write.py` | **Phase 3 新增**：CLI 侧共用适配——`to_cli_error()`（`WriteOpError` / `PlanError` → `CliError`）、`rel_or_abs()`、`item_dict()`（`src_rel` / `dst_rel`）、`skip_dict()`、`conflict_dict()`（`path_rel` / `dst_rel`）、`load_items()`（读状态库 + 范围过滤 + 剔除磁盘上已不存在的行）；**v3.2.1 追加** `item_matches_filters()`（范围三件套统一谓词，`load_items` 改消费它） |
 | `cli/commands/plan.py` | **Phase 3 新增 / v3.2.1 扩**：`run_plan()`——`plan rename` / `plan organize`：范围过滤 → `write_ops.plan_rename` / `plan_organize` → `write_ops.create_plan`（只写 `.soniccheck/ai/plans/`）；空计划不落盘；未扫描库额外 warning「先运行 scan」。**v3.2.1 追加** `_dedupe_draft()` / `_tag_write_draft()` 与 `dedupe` / `tag-write` 分支（详见下文命令面） |
 | `cli/tag_edits.py` | **v3.2.1 新增**：`--edits-json` 编辑清单解析校验（`load_tag_edits` / `resolve_in_root` / `ALLOWED_FIELDS`）——逐文件字段映射、省略字段保持原值、显式 `""` 清空、`cover` 省略/空不改；未知字段 / 非对象 / 空对象 / 值非字符串或布尔 / 同文件重复 → `E_BAD_ARGS`(2)，`..` 逃逸 / 库外 → `E_PATH_FORBIDDEN`(13)，清单不存在 → `E_PATH_NOT_FOUND`(13) |
@@ -91,9 +93,9 @@
 | `core/plan_store.py` | **Phase 3 Step 1 新增**：计划存储 `<root>/.soniccheck/ai/plans/<plan_id>.json`；临时文件 + `os.replace` 原子写；`cli.plan/1.0`；`plan_digest` 不含指纹 / 时间；TTL `5..10080` 默认 1440 分钟懒过期；状态机 `created→applied/cancelled/conflict`（终态保留）；plan_id 正则 `pln_<14 位时间>_<8 位 hex>` 防穿越；损坏文件以 `state="invalid"` 列出；类型化异常 `PlanError` 带 `.code` / `.details` |
 | `core/wlock.py` | **Phase 3 Step 1 新增**：曲库写锁 `<root>/.soniccheck/write.lock` + `msvcrt.locking(LK_NBLCK)` 非阻塞；被占用 → `LockBusy`（`code="E_LIB_LOCKED"`，带 `.holder` / `.lock_path`）；不可用 → `LockUnavailable`；**锁区 `LOCK_OFFSET=65536` 落在 EOF 之外**（Windows 字节范围锁是强制锁，锁第 0 字节会让别的句柄读文件直接 `PermissionError`）；holder 诊断 JSON 写文件前部、放锁后清空、锁文件保留；`probe_write_lock` 非破坏性（不取锁、不建文件）；**同进程第二个句柄也会 `EACCES` → 禁止嵌套取锁** |
 | `core/settings_reader.py` | **Phase 3 Step 1 新增**：无 Qt 读用户设置（只读不写设置）；四来源 `portable-ini` / `registry` / `default` / `error`；`resolve_safe_mode` / `describe` / `apply_marks_config`；读不到 ≠ 未设置 → 写命令拒绝执行（`E_STATE_CONFLICT` + `reason="settings_unreadable"`） |
-| `app_controllers.py` | **Phase 3 Step 5 改 / v3.2.1 Step 5 扩 / v3.2.2 Step 1 扩**：新增模块级 `_GuiWriteLock` 与控制器 `_write_root()` / `_write_lock()` / `_write_settings()`（`source="gui"` 设置快照，不读注册表）；写入口共十一处切服务层 / 加锁：Phase 3 五处 + v3.2.1 三处（`_organize_tag_write` 由「仅加锁」改为调 `plan_tag_write → apply_plan`；`_run_dedupe` 调 `plan_dedupe → apply_plan(batch_kind="dedupe")`；`_run_quarantine` 调 `move_ops_to_items → apply_plan(batch_kind="quarantine")`）+ v3.2.2 三处（`on_restore`（`build_restore_plan(prune=False)` 只读预览 → 确认后持锁重建 + `prune_restore_map`）/ `on_playlist`（持锁 `copy_matched` + 记账）/ `on_unlock` 向 `widgets/unlock_dialog.py::UnlockDialog` 注入 `lock_factory`），见下文「GUI 十一处写入口」 |
+| `app_controllers.py` | **Phase 3 Step 5 改 / v3.2.1 Step 5 扩 / v3.2.2 Step 1 扩 / v3.3.0 BL-008 Step 2–3 扩**：新增模块级 `_GuiWriteLock` 与控制器 `_write_root()` / `_write_lock()` / `_write_settings()`（`source="gui"` 设置快照，不读注册表）；写入口共十一处切服务层 / 加锁：Phase 3 五处 + v3.2.1 三处（`_organize_tag_write` 由「仅加锁」改为调 `plan_tag_write → apply_plan`；`_run_dedupe` 调 `plan_dedupe → apply_plan(batch_kind="dedupe")`；`_run_quarantine` 调 `move_ops_to_items → apply_plan(batch_kind="quarantine")`）+ v3.2.2 三处（`on_restore`（`build_restore_plan(prune=False)` 只读预览 → 确认后持锁重建 + `prune_restore_map`）/ `on_playlist`（持锁 `copy_matched` + 记账）/ `on_unlock` 向 `widgets/unlock_dialog.py::UnlockDialog` 注入 `lock_factory`），见下文「GUI 十一处写入口」；**v3.3.0 BL-008**：`_pick_scope` 改按 `verdict_matches_filter`（M-1 严格真无损 / 假无损侧 / 4 精确项，旧 `not is_fake` 废弃），`on_export_csv` 在 `QFileDialog` 前用 `QInputDialog.getItem` 选 CSV 导出模式（默认「旧版兼容（旧列＋旧行集合）」），NL 明细展示与 `verdict_keys` 过滤同步 |
 
-### envelope（`schema_version = "1.0"`）
+### envelope（`schema_version = "1.1"`）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -157,7 +159,7 @@
 
 `plan` 的四个二级子命令 `rename` / `organize` / `dedupe` / `tag-write` **全部已接线**（`implemented=true`）；`PLANNED_SUBCOMMANDS = {}`（v3.2.1 BL-005 起 `E_NOT_IMPLEMENTED` 无命令到达，仅保留注册）。
 
-`capabilities.data` 关键键：`commands`（**18 项**；每项含 `name` / `phase` / `params`（含 `min`/`max`/`choices`/`default`/`positional`）/ `output_schema` / `read_only` / `writes` / `writes_files` / `writes_state_db` / `writes_plan_file` / `subcommands` / `exit_codes`）、`planned`（**空**）、`planned_subcommands`（**`{}`**，v3.2.1 起清空）、`global_params`、`exit_codes`、`error_codes`、`write_operations`（`available:["rename","organize","dedupe","tag-write"]`、`not_implemented:[]`、`policy:"plan → show-plan → apply --confirm；全程可撤销（安全模式副本除外）；不提供删除命令（dedupe 只把非保留项移入 <曲库根>/_待清除/，不删除）"`、每命令调用形态）、`safety`（`write_requires_confirm` / `lock_before_write` / `undoable`）、`conventions`（含 `state_db` / `exit_codes` / `redact_paths` / `write_ops` / `lock` / `safe_mode` 说明；`safe_mode`：rename 复制到安全输出，organize / dedupe / tag-write 与 undo 执行直接拒绝（12））、`platform`。
+`capabilities.data` 关键键：`commands`（**18 项**；每项含 `name` / `phase` / `params`（含 `min`/`max`/`choices`/`default`/`positional`）/ `output_schema` / `read_only` / `writes` / `writes_files` / `writes_state_db` / `writes_plan_file` / `subcommands` / `exit_codes`）、`planned`（**空**）、`planned_subcommands`（**`{}`**，v3.2.1 起清空）、`global_params`、`exit_codes`、`error_codes`、`write_operations`（`available:["rename","organize","dedupe","tag-write"]`、`not_implemented:[]`、`policy:"plan → show-plan → apply --confirm；全程可撤销（安全模式副本除外）；不提供删除命令（dedupe 只把非保留项移入 <曲库根>/_待清除/，不删除）"`、每命令调用形态）、`safety`（`write_requires_confirm` / `lock_before_write` / `undoable`）、`conventions`（含 `state_db` / `exit_codes` / `redact_paths` / `write_ops` / `lock` / `safe_mode` / **`verdict_groups`（v3.3.0 BL-008：声明 `true_side` / `fake_side` 两组及其包含的六态键）** 说明；`safe_mode`：rename 复制到安全输出，organize / dedupe / tag-write 与 undo 执行直接拒绝（12））、`platform`。
 各命令 `exit_codes`：`duplicates` `[0,2,13,20]`；`receipts` `[0,2,10,13,20]`；`advise` `[0,2,13,20]`；`verify` `[0,2,5,13,20]`；`sentinel` `[0,2,13,20]`；`export` `[0,2,3,13,20]`；`plan` `[0,2,12,13,20]`；`plans` `[0,2,13,20]`；`show-plan` `[0,2,10,13,20]`；`apply` `[0,2,6,10,11,12,13,14,20,130]`；`undo` `[0,2,6,10,11,12,13,14,20,130]`（含 12：安全模式拒绝执行撤销，Q-07）；`cancel-plan` `[0,2,10,12,13,20]`（含 12：计划已执行 / 已作废时拒绝取消）。
 写面字段：`writes_state_db` = `scan` / `sentinel`（只 `--write`）/ `apply` / `undo`；`writes_files` = `apply` / `undo`；`writes_plan_file` = `plan` / `apply` / `cancel-plan`（`apply` 写计划状态为 `applied` / `conflict`）。
 
@@ -176,16 +178,19 @@
 
 `name` `rel_path` `path` `format` `sample_rate` `bit_depth` `duration_sec` `size` `mtime` `score` `verdict`（六态机器键）`verdict_label` `tone` `is_fake` `insufficient` `fake_reasons` `cutoff_60db` `dr` `upscale_hint` `summary` `error` `marks`（`[{kind, severity, status}]`，按 id 排序）`cached`。
 
-**`query <dir>`**（参数：位置 `dir`；`--verdict` 可重复 / 逗号分隔（六态机器键）；`--min-score` / `--max-score`（0..100，无评分行被排除，min>max → `E_BAD_ARGS`）；`--mark <kind>`（`fake_lossless/upscale/low_score/duplicate/new_song/drm_protected`）；`--search <子串>`（rel_path + name，大小写不敏感）；`--sort path|name|score_desc|score_asc`（无评分排最后）；`--limit 1..10000` 默认 100；`--offset 0..1e9`）
+**`query <dir>`**（参数：位置 `dir`；`--verdict` 可重复 / 逗号分隔（六态机器键）；**`--verdict-group true_side|fake_side`（聚合组；与 `--verdict` 互斥，同给 → `E_BAD_ARGS` 退出码 2，details 固定 `param="--verdict-group"`、`conflict_with="--verdict"`）**；`--min-score` / `--max-score`（0..100，无评分行被排除，min>max → `E_BAD_ARGS`）；`--mark <kind>`（`fake_lossless/upscale/low_score/duplicate/new_song/drm_protected`）；`--search <子串>`（rel_path + name，大小写不敏感）；`--sort path|name|score_desc|score_asc`（无评分排最后）；`--limit 1..10000` 默认 100；`--offset 0..1e9`）
 
-- `data = {root, filters:{verdict, min_score, max_score, mark, search}, sort, limit, offset, has_db, total_tracks, matched, returned, next_offset, verdict_counts（过滤后、翻页前的六态计数）, rows}`；
+- `data = {root, filters:{verdict, verdict_group, min_score, max_score, mark, search}, sort, limit, offset, has_db, total_tracks, matched, returned, next_offset, verdict_counts（过滤后、翻页前的六态计数）, rows}`；
+- `--verdict-group`（v3.3.0 BL-008 Step 1）：`true_side` 命中 done 四态中的 `true_lossless` + `suspected_upscale`，`fake_side` 命中 `fake_lossless` + `lossy_transcode`；与 `--verdict` 同给报 `E_BAD_ARGS`；`verdict_counts` 仍按旧键形输出；
 - 未扫描目录（无状态库）→ 退出码 0、`has_db:false`、计数全 0、`rows:[]` + warning（提示先 `scan`）；不创建任何文件；
 - 状态库存在但 0 条 tracks → warning；损坏库 → 只读自愈（隔离为 `library.db.corrupt-<ts>` + 重建空库 + warning）、退出码 0；
 - DRM 文件不入状态库，`query` / `report` 每次从磁盘只读补齐（只查扩展名 / 容器盒子，不解码），并挂上状态库中的标记，保证 `verdict_counts.drm` / `--mark drm_protected` 与 GUI 同口径。
 
 **`report <dir>`**（参数：位置 `dir`；`--format json|md|html` 默认 json；`--out <path>`（md/html 必填）；`--include-rows`；`--top 0..1000` 默认 10）
 
-报告文档 `doc` 字段：`report:"soniccheck.report/1.0"`、`generated_at`（带时区）、`scope:{root, total, include_rows, top}`、`params:{format, include_rows, top, highlight_order}`、`versions:{app_version, engine_version, schema_version, cli_schema_version}`、`evidence:{source, db_path, has_db, db_schema_version, engine_version, verdict_source, coverage, last_checked}`、`verdict_counts`、`summary:{total, by_verdict, bad_like, tracks_with_marks, marks_pending}`、`highlights`（优先级 `fake_lossless > lossy_transcode > suspected_upscale > error > drm`，同级评分升序、路径升序，前 `top` 条；`top=0` 为空）、`failed`、`drm`、`marks:{by_kind, by_status}`、`rows`（仅 `--include-rows`）、`warnings`、`notes`。
+报告文档 `doc` 字段：`report:"soniccheck.report/1.0"`、`generated_at`（带时区）、`scope:{root, total, include_rows, top}`、`params:{format, include_rows, top, highlight_order}`、`versions:{app_version, engine_version, schema_version, cli_schema_version}`、`evidence:{source, db_path, has_db, db_schema_version, engine_version, verdict_source, coverage, last_checked}`、`verdict_counts`、**`verdict_group_counts`（v3.3.0 BL-008 Step 1 新增）**、`summary:{total, by_verdict, bad_like, tracks_with_marks, marks_pending}`、`highlights`（优先级 `fake_lossless > lossy_transcode > suspected_upscale > error > drm`，同级评分升序、路径升序，前 `top` 条；`top=0` 为空）、`failed`、`drm`、`marks:{by_kind, by_status}`、`rows`（仅 `--include-rows`）、`warnings`、`notes`。
+
+- `verdict_group_counts`：固定两键 `{"true_side": true_lossless + suspected_upscale, "fake_side": fake_lossless + lossy_transcode}`，与 `verdict_counts` 同一行集派生；`error` / `drm` / `unknown` / 过渡态不进两组；旧 `verdict_counts` 键形与 extra / unknown 行为未改。可观察输出：`report` 任意格式的 `envelope.data`、`report --out` JSON、`export --format json --out` 文件；`report --format md` / `html` 正文与 `export` stdout data / csv / html 文件不含；`report` 没有 `--verdict` / `--verdict-group` 参数。
 
 - `--format json`（默认）：`doc` 进 `envelope.data`；配 `--out` 时另把同一份 `doc` JSON 原子写入文件；
 - `--format md`：完整报告 Markdown（生成时间 / 范围 / 参数 / 版本与证据来源 / 六态分布表 / 失败·DRM / 重点条目 / 标记统计 / 明细（仅 include-rows）/ 警告 / 说明），**必须 `--out`**；
@@ -244,22 +249,22 @@
 - `data = {schema:"cli.sentinel/1.0", root, mode:"dry_run"|"write", dry_run, has_db, scanned, skipped_outside, skipped_dirs, new_count, changed_count, cache_hits, enqueued, snapshot_path, new_songs[], notes[]}`；`new_songs[] = {rel_path, name, size, mtime, cached, change}`；`snapshot_path` 在 dry-run 下是「将会写入」的快照路径；`new_songs` 不裁剪；
 - OSError（快照 / marks 写不进去）→ `E_PATH_NOT_WRITABLE`（13）。
 
-**`export <dir> --out <path>`**（Phase 2B，只读；参数：位置 `dir`；`--format csv|html|md|json` 默认 `json`（全局 `--format`，白名单 `FORMAT_CHOICES["export"]`）；`--out <path>` 必填）
+**`export <dir> --out <path>`**（Phase 2B，只读；参数：位置 `dir`；`--format csv|html|md|json` 默认 `json`（全局 `--format`，白名单 `FORMAT_CHOICES["export"]`）；`--out <path>` 必填；**`--verdict-csv legacy|six` 默认 `legacy`（v3.3.0 BL-008 Step 3，仅 `--format csv` 可用；非 CSV 显式传 `legacy` 或 `six` 都报 `E_BAD_ARGS`，details 含 `param="--verdict-csv"`）**）
 
 - 数据源与 `report` 同一行口径：状态库 `tracks` 只读（`fetch_export_rows` 全列含 `spectrum`）+ 磁盘 DRM 行（`drm_rows_on_disk`）；行集合 = 6 条 tracks + 1 DRM 等全部已扫描结果；空库 / 未扫描且无 DRM → `E_NOTHING_TO_EXPORT`（退出码 3，`details={root, has_db, format, hint}`），不写 / 不覆盖 `--out`；
 - `--out` 必填（缺失→`E_BAD_ARGS` 2，`param="--out"`）；四格式都**原子写**（`write_text_atomic`；HTML 先写 `--out` 同目录临时文件再重写目标、`finally` 清理临时文件）；父目录不存在 / 不可写 → `E_PATH_NOT_WRITABLE`（13）；成功时 `meta.out={path, size, sha256}` 与文件一致，`data` 不含产物路径；stdout 仍是 envelope JSON（`--format text` 不支持，→ `E_BAD_ARGS`）；
 - 四种格式：
-  - `csv`：`CSV_COLUMNS` 17 列 + `item_to_row`（与旧 `export_csv` 同列口径、公式注入防护、UTF-8 BOM）；行 = 状态库行（`item_from_cache` 重建）+ DRM 行（`item_from_drm`）；`rows_exported` = 写入行数（含 DRM）；
-  - `html`：`core.html_report.export_html_report(items, str(root), tmp)`（六态汇总卡 + 明细表 + 假无损证据卡 + 内联 SVG 频谱 + DRM 提示，无脚本无外链）；`rows_exported` = 其返回的明细行数；HTML 内「扫描目录」默认为实际根路径（`--redact-paths` 时替换为 `<ROOT>`）；
+  - `csv`：默认 `--verdict-csv legacy` = 旧 17 列 `CSV_COLUMNS` + `item_to_row`（与旧 `export_csv` 逐字节一致、公式注入防护、UTF-8 BOM）；行 = 状态库行（`item_from_cache` 重建）+ DRM 行（`item_from_drm`，即 done + DRM）；`rows_exported` = 写入行数（含 DRM）。`six` = `CSV_SIX_COLUMNS` 20 列 = 旧 17 列 + 依次追加 `verdict_key` / `verdict_label` / `verdict_group`：`verdict_key` 为机器键（`verdict_key(item)`，未知 → `unknown`），`verdict_label` 为中文展示标签（未知兜底「未知」），`verdict_group` 仅 `STATUS_DONE` 行取 `verdict_group_of(key)`（`true_side` / `fake_side`），非 done（DRM / error 等）为空串；CLI six 行集 = done + DRM（状态库无历史 error 行）；GUI six = done + DRM + 当前内存 error（见下「参数 / 行为」）；
+  - `html`：`core.html_report.export_html_report(items, str(root), tmp)`（旧 6 卡 + 明细表 + 假无损证据卡 + 内联 SVG 频谱 + DRM 提示，无脚本无外链；**v3.3.0 BL-008 Step 3 起**在旧卡之后、`<h2>明细</h2>` 之前新增 `<section id="verdict-six-summary" data-section="verdict-six">` 六态汇总区，明细每行加 `data-verdict`；旧 6 卡 DOM / 文案 / 计数、`fake-row` / `err-row` 类、证据卡标题不变）；`rows_exported` = 其返回的明细行数；HTML 内「扫描目录」默认为实际根路径（`--redact-paths` 时替换为 `<ROOT>`）；
   - `md`：`build_report_doc(..., fmt="md", include_rows=True)` + `render_markdown()`（全量明细）；
   - `json`（默认）：`build_report_doc(..., fmt="json", include_rows=True)` 的缩进 JSON（`report:"soniccheck.report/1.0"`，`rows` 全量，与 `report --format json --include-rows --out` 同构）；
-- `data = {schema:"cli.export/1.0", root, format, rows_exported, has_db, verdict_counts, scope:{include_rows:true, top:10}, notes[]}`；
+- `data = {schema:"cli.export/1.0", root, format, rows_exported, has_db, verdict_counts, scope:{include_rows:true, top:10}, notes[]}`（v3.3.0 未新增 data 字段，旧快照不变；`--verdict-csv` 仅影响 CSV 文件内容；非 CSV 格式省略该参数时照常忽略，显式传值报 `E_BAD_ARGS`）；
 - `--redact-paths`：落盘正文（CSV 完整路径列 / HTML 扫描目录与正文里的根路径 / MD·JSON 的 root·path）同样脱敏为 `<ROOT>`，`meta.out.path` 保留实际路径；失败时 `details.root` 与 warning 同样脱敏（`run_export` 在 `validate_root` 后立即 `ctx.add_redact_root(root)`）。
 
-**`plan rename <dir>` / `plan organize <dir>`**（Phase 3，只写计划文件；参数：位置 `dir`；`rename` 另有 `--policy quality|title-artist|artist-title` 默认 `quality`；`organize` 另有 `--template <t>`（默认 `DEFAULT_TEMPLATE`）；范围参数两者共用：`--verdict <key>`（可重复 / 逗号）、`--rel-path <p>`（可重复；精确路径或目录前缀）、`--search <substr>`、`--ttl-minutes 5..10080`（默认 1440））
+**`plan rename <dir>` / `plan organize <dir>`**（Phase 3，只写计划文件；参数：位置 `dir`；`rename` 另有 `--policy quality|title-artist|artist-title` 默认 `quality`；`organize` 另有 `--template <t>`（默认 `DEFAULT_TEMPLATE`）；范围参数两者共用：`--verdict <key>`（可重复 / 逗号）、**`--verdict-group true_side|fake_side`（v3.3.0 BL-008 Step 1；与 `--verdict` 互斥，同给 → `E_BAD_ARGS`，details 固定 `param="--verdict-group"`、`conflict_with="--verdict"`）**、`--rel-path <p>`（可重复；精确路径或目录前缀）、`--search <substr>`、`--ttl-minutes 5..10080`（默认 1440）；`plan dedupe` 范围参数同样支持 `--verdict` / `--verdict-group`；`plan tag-write` 不读状态库、无范围过滤参数）
 
-- 范围默认「状态库 `tracks` 全部行」；与 `query` 同口径过滤；**磁盘上已不存在的状态库行被剔除** 并给 warning；伴随 `.lrc` 会进同一份计划（`--search` 命中 1 行可能出 2 条 item）；
-- `data = {schema:"cli.plan/1.0", root, subcommand, plan_id, saved, plan_path_rel, plan_digest, kind, params:{policy|template}, state, created_at, expires_at, ttl_minutes, safe_mode, safe_mode_source, marks_config, settings_source, settings_path, settings_error, filters:{verdict, rel_path, search}, total, items[], skipped[], stats:{…, has_db, scanned, matched, missing_on_disk}, notes[]}`；条目给相对路径（`src_rel` / `dst_rel`）；
+- 范围默认「状态库 `tracks` 全部行」；与 `query` 同口径过滤（`--verdict-group` 走同一 `verdict_group_of` 谓词，仅 done 四态进两组，DRM / error / unknown / 过渡态不命中）；**磁盘上已不存在的状态库行被剔除** 并给 warning；伴随 `.lrc` 会进同一份计划（`--search` 命中 1 行可能出 2 条 item）；
+- `data = {schema:"cli.plan/1.0", root, subcommand, plan_id, saved, plan_path_rel, plan_digest, kind, params:{policy|template}, state, created_at, expires_at, ttl_minutes, safe_mode, safe_mode_source, marks_config, settings_source, settings_path, settings_error, filters:{verdict, verdict_group, rel_path, search}, total, items[], skipped[], stats:{…, has_db, scanned, matched, missing_on_disk}, notes[]}`；条目给相对路径（`src_rel` / `dst_rel`）；
 - 空计划（无可执行条目 / 未扫描库 / 过滤后为空）：**`plan_id: null`、`saved: false`、不落计划文件**，warning + 退出码 0（EX-14 口径）；未扫描库额外 warning「先运行 scan <dir> 再生成计划」；
 - 安全模式：`safe_mode:true` 且 `kind=rename` 时给 note「apply 会复制到 `<曲库父>/<曲库名>_安全输出`、源文件零改动、副本不可自动撤销」；`plan organize` 在安全模式下直接拒绝（12 + `details.reason="safe_mode_blocks_organize"`，不生成计划）；设置读不到 → 12 + `reason="settings_unreadable"`（hint 提示 `--safe-mode on|off` 覆盖）；
 - 计划文件落 `<root>/.soniccheck/ai/plans/<plan_id>.json`（`params` 只存 `policy` / `template`；`filters` 只进 envelope）；`plan_digest` 不含指纹 / 时间。
@@ -561,6 +566,57 @@ undo <dir> <batch_id> [--dry-run] [--confirm]
 | 6 | 计划书 §5.4 | `plan` 范围用 `--verdict` / `--rel-path` / `--search`；不提供 `--select` / `--out` |
 | 7 | 计划书 §5.4 | ~~`plan dedupe` / `plan tag-write` 不实现：`E_NOT_IMPLEMENTED`（BL-005 后置）~~ → **v3.2.1 BL-005 已实现**；**PRD 正文已于 v3.2.2 回写为 v1.4**（§0 ② / B-06 / F-2 步骤 1 / §8 表第 6 行 / 变更记录） |
 
+## BL-008 六态契约迁移（v3.3.0）as-built
+
+> 状态（2027-01-01）：Step 1（core + CLI）与 Step 2（GUI）已提交并推送（`10cc222` / `371fe16` + `265d8f4`）；Step 3（CSV / HTML 总验收）已完成本地实施与总验收，**未提交、未推送、未发版**；`APP_VERSION` 仍 `3.2.2`。设计契约见 `docs/tasks/TASK_v3.3.0_BL-008_六态契约迁移.md` v2（M-1~M-7），状态口径见 `docs/design/VERDICT_STATES.md` §7。核心目标是**双轨并存**：保留旧聚合 / 旧 CSV / 旧 HTML 兼容面，同时新增六态精确口径；两侧聚合 `true_side` / `fake_side` **仅对 `STATUS_DONE` 行成立**。
+
+### 1. 协议与 core 共享定义（`core/verdicts.py`，Qt-free）
+
+- `CLI_SCHEMA_VERSION`：`1.0` → **`1.1`**（`cli/protocol.py`）；`ENGINE_VERSION=1`、`SCHEMA_VERSION=6`、`core/analyzer.py` 未改。
+- Step 1 新增：`VERDICT_GROUPS = ("true_side", "fake_side")`、`VERDICT_GROUP_KEYS`、`verdict_group_of(key)`（仅 `true_lossless` / `suspected_upscale` → `true_side`，仅 `fake_lossless` / `lossy_transcode` → `fake_side`；`error` / `drm` / `unknown` / 过渡态返回 `""`）、`verdict_group_counts(items)`（固定两键、同一行集派生、缺失按 0；旧 `verdict_counts` 键形与 extra / unknown 行为未改）。
+- Step 2 新增：`VERDICT_SORT_KEYS` / `VERDICT_SORT_RANK` / `verdict_sort_rank`（共享稳定排序位次）、`verdict_matches_filter`（严格六态谓词：`true_lossless` / `suspected_upscale` / `fake_lossless` / `lossy_transcode` 及两侧聚合）、`VERDICT_GROUP_LABELS`、`VERDICT_KEY_FILTER_LABELS`（表格筛选项文案）。
+
+### 2. CLI（Step 1，`--verdict-group` 与 `verdict_group_counts`）
+
+- `cli/args.py`：`query` 与 `plan rename|organize|dedupe` 新增 `--verdict-group true_side|fake_side`；`report` / `export` / `plan tag-write` **没有**该参数。
+- `query` / `plan`：filters 回显 `verdict_group`（未传为空串）；过滤走 `verdict_group_of`；`--verdict` 与 `--verdict-group` 同给 → `E_BAD_ARGS`（退出码 2），`error.details` 固定 `param="--verdict-group"`、`conflict_with="--verdict"`；`_write.item_matches_filters` / `load_items` 透传该形参，`plan dedupe` 与 `load_items` 共用谓词。
+- `cli/commands/report.py::build_report_doc()`：新增 `verdict_group_counts`，与 `verdict_counts` 同一行集；可观察输出为 `report` 任意格式的 `envelope.data`、`report --out` JSON、`export --format json --out` 文件；`report --format md` / `html` 正文与 `export` stdout data / csv / html 文件不含。
+- `capabilities.conventions` 新增 `verdict_groups`；旧输出快照只允许白名单差异（协议版本 1.1、`verdict_group` 能力与 filters 回显、`verdict_group_counts`、`--verdict-group` 参数声明）。
+- 回归：`tests/test_bl008_step1.py` 61 项（含共享 golden fixture、旧输出白名单快照、PRD AC-P1-3 单值 `fake_lossless` 回归）；`test_ai_cli_phase2.py` / `test_ai_cli_phase2b.py` 纳入 Step 1 回归面。
+
+### 3. GUI（Step 2，含 M-1 行为修正与 M-5 双卡消歧）
+
+- 表格筛选（`widgets/result_table.py` / `result_model.py`）：聚合项文案改为「真无损侧（含疑似升频）」「假无损侧（含有损转码）」；新增 4 个精确项「严格真无损」「疑似升频」「假无损（狭义）」「有损转码」；第 4 列排序改用共享 `verdict_sort_rank`；`ResultProxyModel.set_verdict_filter` 精确过滤，与搜索交集；combo 宽度约束 + tooltip 防 1280 工具栏截断。
+- 顶栏双卡（`widgets/summary_bar.py`，M-5）：标题「真无损」→「严格真无损」、「疑似假无损」→「假无损侧」；可见口径 label `口径：总曲目 = 严格真无损 + 疑似升频 + 假无损侧`（不藏在 tooltip），另补可访问说明 / tooltip；保留 4 张 StatCard 与旧行为。
+- 导出范围（`app_controllers.py::_pick_scope`，M-1 行为修正）：统一按 `verdict_matches_filter` 判定，并补 4 个精确项；旧「仅真无损」的 `not is_fake` 谓词废弃——**旧选择集合并非完全不变**：旧 `not is_fake` 会混入 DRM / error / 未完成行，现严格 `true_lossless` **有意排除**这些行，登记为 GUI 行为修正（CSV / HTML 两类回归见 `test_bl008_step2.py`，发布说明登记）；其它 7 处调用签名与行为兼容。
+- 自然语言过滤（`core/query_filters.py` / `core/ai_advisor.py` / `widgets/guide_dialog.py`）：normalize 带 `verdict_key`，`matches` 支持 `verdict_keys` 白名单交集；`_QUERY_SYSTEM` 补 `verdict_keys`，`parse_query_reply` 白名单清洗；旧 `is_fake` / `upscale_only` 兼容。
+
+### 4. CSV 双模式（Step 3，M-6）
+
+- `core/csv_exporter.py`：
+  - 常量：`CSV_COLUMNS`（旧 17 列）；`CSV_VERDICT_COLUMNS = ['verdict_key', 'verdict_label', 'verdict_group']`；`CSV_SIX_COLUMNS = CSV_COLUMNS + CSV_VERDICT_COLUMNS`（20 列）；`CSV_VERDICT_MODE_LEGACY = 'legacy'` / `CSV_VERDICT_MODE_SIX = 'six'` / `CSV_VERDICT_MODES`；`CSV_VERDICT_MODE_LABELS = (('legacy', '旧版兼容（旧列＋旧行集合）'), ('six', '六态完整（追加 verdict_key / verdict_label / verdict_group）'))`。
+  - `build_csv_rows(items, verdict_csv='legacy')`：`legacy` 逐字节等同旧 `export_csv`（旧 17 列 / 旧行集合 = `STATUS_DONE` + `STATUS_DRM`）；`six` 在旧 17 列后追加 3 列——`verdict_key = verdict_key(item)`（未知兜底 `unknown`）、`verdict_label = VERDICT_LABEL_BY_KEY.get(key, '未知')`、`verdict_group` 仅 `item.status == STATUS_DONE` 时取 `verdict_group_of(key)`（`true_side` / `fake_side`），否则空串；非 done 行（DRM / error）key / label 仍按 `verdict_key(item)` / 标签映射，group 空。
+  - 行集合：CLI `six` = done + DRM（状态库无历史 error 行）；GUI `six` = done + DRM + 当前内存 error 行；`item_to_row` 新增 `STATUS_ERROR` 分支：旧 17 列空白模板，仅 `文件名`（`_esc_formula(stem)`，fallback 从 filepath / filename 取 stem）与 `完整路径 = filepath`，其余空串；DRM 分支保持原逻辑。
+  - `build_csv_rows` / `export_csv(items, csv_path, verdict_csv='legacy')` 的 `_validate_mode` 拒绝非法模式；公式注入防护与 UTF-8 BOM 沿用。
+- CLI（`cli/args.py` / `cli/commands/export.py`）：`--verdict-csv legacy|six` 默认 `legacy`；`parse_command` 跟踪显式传入（含 `--verdict-csv=` 等号形式与显式 `legacy`）；非 CSV 格式（json / md / html）显式传入 `legacy` 或 `six` 一律 `E_BAD_ARGS`（details：`param="--verdict-csv"`、`format`、`value`、`choices=["legacy","six"]`），且不写文件；省略时非 CSV 照常忽略；CSV six 透传 `_csv_text(items, verdict_csv='six')`；`export` stdout data 未加新字段。
+- GUI（`app_controllers.py::on_export_csv`）：在「有 done 行」检查之后、`QFileDialog` 之前用 `QInputDialog.getItem(mw, "导出 CSV", "导出模式：", mode_labels, 0, False)`；默认第 0 项「旧版兼容（旧列＋旧行集合）」、不可编辑；取消直接 return 不写文件；按选项映射 `legacy` / `six` 调用 `export_csv(items, path, verdict_csv=...)`；其它导出函数与旧 7 处 `_pick_scope` 调用不受影响。
+
+### 5. HTML 追加式六态区（Step 3，M-7）
+
+- `core/html_report.py`：**旧 6 卡 DOM / 文案 / 计数、`fake-row` / `err-row` 类、证据卡标题逻辑、`_CSS` 均保持不变**；新增 `_six_summary_section(items)`，在旧 `<div class="cards">...</div>` 之后、`<h2>明细</h2>` 之前插入（全部 inline style，不改 `_CSS`）：
+  - `<section id="verdict-six-summary" data-section="verdict-six" style="margin:16px 0">`；
+  - `<ul class="verdict-six-list">` 按 `VERDICT_KEYS` 固定序输出 6 个 `<li data-verdict="<key>" data-count="N">`（含 0）；
+  - `<p class="muted">六态合计 N（不含过渡态与 unknown）</p>`；
+  - 过渡态计数任一 >0 时输出 `<div class="verdict-transitional">` + `<ul class="verdict-transitional-list">`（每个 key 带 `data-transitional="<key>" data-count="N"`）；`other > 0` 时输出 `data-other-count` 段落。
+- 明细每行 `<tr class="{旧 class}" data-verdict="<verdict_key>">`（旧 `fake-row` / `err-row` / 空类保留）；该新增同时适用于 GUI HTML 导出与 `export --format html`（`report --format html` 走 `report.render_html`，不在此路径）。
+- 验收：`tests/test_bl008_step3.py` 断言旧 6 卡整块字符串不变、11 行 `data-verdict`、六态区计数 / 过渡态 pending=2 / `fake-row`=3 / `err-row`=5、证据卡标题含 `include_true_cards=True`、CLI export html 集成 12 个 `data-verdict`；`tests/bl008_snapshot_util.py::strip_step3_html_additions` 用于旧快照剥离批准新增后逐键比对；`tests/test_bl008_step1.py` export_csv 仍逐字节等于基线。
+
+### 6. 兼容边界与回归面
+
+- 不变：`--verdict` 精确语义、旧 `verdict_counts` 键形与 extra / unknown 行为、旧 CSV 默认输出、旧 `is_fake` / `upscale_only` 兼容、旧 HTML 6 卡 / `fake-row` / 证据卡标题、`render_markdown` / `render_html`（除协议版本行）、`core/analyzer.py`、`ENGINE_VERSION=1`、`SCHEMA_VERSION=6`、`APP_VERSION=3.2.2`、README 的「当前正式发布版本 v3.2.2」口径。
+- 有意变化：协议版本 1.1（`report` md / html 与 `export --format md` 的 `cli_schema_version` 行同步为 1.1）；新 `--verdict-group` / `verdict_group_counts` / `--verdict-csv` / `conventions.verdict_groups`；GUI 导出范围严格真无损排除 DRM / 未完成 / error（M-1）；CSV six 新列与 GUI 导出模式对话框；HTML 六态区与 `data-verdict`。
+- 验证（2027-01-01 本地总验收）：`test_bl008_step1.py` 61/61、`test_bl008_step2.py` 55/55、`test_bl008_step3.py` 35/35、`test_ai_cli_frozen.py` 51/51、`test_ai_cli_protocol.py` 157/157、`phase1` 174/174、`phase2` 87/87、`phase2b` 86/86、`phase3` 374/374；`tests/run_all.py` **64 套件全绿**；`dev/audit_slots_dynamic.py` **60 入口无异常**；冻结包 `dist/SonicCheckCLI` 113 文件 / 51.3 MB（不带 ffmpeg / ffprobe，`version` 报 `app_version 3.2.2` / `cli_schema_version 1.1`）。
+
 ## 改动指引
 
 **加一个新命令（Phase 3 起）**
@@ -608,11 +664,16 @@ $py = 'C:\Program Files\Python311\python.exe'
 & $py tests\test_plan_store.py
 & $py tests\test_gui_write_ops.py
 
-# 冻结包（49 项，含六写命令冻结冒烟、冻结 dedupe / tag-write 链路、receipts dedupe 批次 kind=dedupe 断言与「CLI 包不带 ffmpeg / ffprobe」）：exe 不存在时 SKIP、退出码 0
+# BL-008 v3.3.0：core + CLI + GUI + CSV / HTML 总验收（Step 1 61 项、Step 2 55 项、Step 3 35 项）
+& $py tests\test_bl008_step1.py
+& $py tests\test_bl008_step2.py
+& $py tests\test_bl008_step3.py
+
+# 冻结包（51 项，含六写命令冻结冒烟、冻结 dedupe / tag-write 链路、receipts dedupe 批次 kind=dedupe 断言、协议 1.1 + `--verdict-group` / `--verdict-csv` capabilities 断言、冻结 export six 冒烟与「CLI 包不带 ffmpeg / ffprobe」）：exe 不存在时 SKIP、退出码 0
 & $py -m PyInstaller --noconfirm SonicCheckCLI.spec
 & $py tests\test_ai_cli_frozen.py
 
-# 全量门禁（61 套件）
+# 全量门禁（64 套件）
 & $py tests\run_all.py
 
 # 手动
@@ -650,4 +711,6 @@ $py = 'C:\Program Files\Python311\python.exe'
 & $py -m cli apply D:\Music <plan_id> --confirm               # dedupe → _待清除/；tag-write → 先备份再原地改写
 ```
 
-已验证（2026-12-29，v3.2.2 Step 3 实测）：协议套件 157/157；Phase 1 套件 174/174；Phase 2 套件 87/87；Phase 2B 套件 87/87；Phase 3 套件 374/374；冻结套件 49/49（`dist/SonicCheckCLI/` 仍是 v3.2.1 Step 5 重打的 **51.3MB / 113 文件**，不带 ffmpeg，`version` 报 `app_version 3.2.0`；v3.2.2 未重打包）；`tests/test_write_ops_core.py` 136/136；`tests/test_settings_reader.py` 46/46；`tests/test_wlock.py` 32/32；`tests/test_plan_store.py` 82/82；`tests/test_gui_write_ops.py` 90/90；`tests/run_all.py` **61 套件全绿** exit 0；`dev/audit_slots_dynamic.py` 60 入口无异常；`APP_VERSION=3.2.0`、`ENGINE_VERSION=1`、`SCHEMA_VERSION=6`、`core/analyzer.py` 零改动。
+已验证（2027-01-01，v3.3.0 BL-008 Step 3 本地总验收；历史 v3.2.2 数字见上一段保留不变）：`tests/test_bl008_step1.py` 61/61；`tests/test_bl008_step2.py` 55/55；`tests/test_bl008_step3.py` 35/35；`tests/test_ai_cli_frozen.py` **51/51**（`dist/SonicCheckCLI/` 已按所有者安排在 Step 3 总验收重打，**113 文件 / 51.3 MB**、不带 ffmpeg，`version` 报 `app_version 3.2.2` / `cli_schema_version 1.1`）；`test_ai_cli_protocol.py` 157/157；`test_ai_cli_phase1.py` 174/174；`test_ai_cli_phase2.py` 87/87；`test_ai_cli_phase2b.py` 86/86；`test_ai_cli_phase3.py` 374/374；`tests/run_all.py` **64 套件全绿** exit 0；`dev/audit_slots_dynamic.py` 60 入口无异常；`APP_VERSION` 仍 `3.2.2`（未发版），`ENGINE_VERSION=1`、`SCHEMA_VERSION=6`、`core/analyzer.py` 零改动。
+
+（历史）已验证（2026-12-29，v3.2.2 Step 3 实测）：协议套件 157/157；Phase 1 套件 174/174；Phase 2 套件 87/87；Phase 2B 套件 87/87；Phase 3 套件 374/374；冻结套件 49/49（`dist/SonicCheckCLI/` 仍是 v3.2.1 Step 5 重打的 **51.3MB / 113 文件**，不带 ffmpeg，`version` 报 `app_version 3.2.0`；v3.2.2 未重打包）；`tests/test_write_ops_core.py` 136/136；`tests/test_settings_reader.py` 46/46；`tests/test_wlock.py` 32/32；`tests/test_plan_store.py` 82/82；`tests/test_gui_write_ops.py` 90/90；`tests/run_all.py` **61 套件全绿** exit 0；`dev/audit_slots_dynamic.py` 60 入口无异常；`APP_VERSION=3.2.0`、`ENGINE_VERSION=1`、`SCHEMA_VERSION=6`、`core/analyzer.py` 零改动。
