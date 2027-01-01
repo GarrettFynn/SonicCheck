@@ -1,6 +1,6 @@
 # 任务书：v3.3.0 BL-008 六态契约迁移（Step 0 设计 · 顾问席复审修订稿 v2）
 
-> 状态：**Step 0 已复审（2027-01-01，有条件通过）；Step 1（core + CLI）已按所有者 2027-01-01 指示完成本地实施（未提交、未推送；验收见 §10、白名单回归与测试结果待全量套件复核）。Step 2 / Step 3 未放行**（M-5~M-7 已登记为对应入场门，见 §7）
+> 状态：**Step 0 已复审（2027-01-01，有条件通过）；Step 1（core + CLI）已完成、提交并推送（`25d228c` 文档 + `10cc222` 代码；四端 main 一致 `10cc222`，GitHub CI run `53119711317` success，AtomGit 已同步）；Step 2（GUI）已经所有者 2027-01-01 放行并完成本地实施与验收（未提交、未推送；验收见 §10）；Step 3 未放行**（M-5~M-7 已登记为对应入场门，见 §7）
 > 依据：顾问席评审 Q2 / Q3 / Q6（2026-12-30）+ 所有者 2026-12-30「按推荐」预确认（§6）+ **顾问席 Step 0 复审意见（2027-01-01，有条件通过：M-1~M-7，见 §11 / §12）**
 > 关联：`docs/tasks/PLAN_v0.2_后续计划.md`、`docs/design/VERDICT_STATES.md`、`docs/tasks/PRD_v3.2.0_AI接入CLI.md`（AC-P1-3 冲突）、`docs/tasks/BACKLOG.md`（BL-008）、`core/verdicts.py`、`docs/reviews/REVIEW_v3.3.0_BL-008_Step0_顾问席复审包.md`
 > 基线：**执行前重新锁定 HEAD**（记录时点 2026-12-30 `main@11e3830`；**复审时点 2027-01-01 `main@fddb74f`**，不写死领先数）。
@@ -29,13 +29,15 @@ BL-008 的本意是让「六态」（true_lossless / suspected_upscale / fake_lo
 - 产出：本文件 §4 矩阵 + §5 契约 + §6 Q 表 + §7 分步计划。
 - 复审：顾问席 2027-01-01 结论「有条件通过」；必须修改项 M-1~M-7 的落点见 §11。
 
-### Step 1（core + CLI）：**附条件放行（条件已满足）；尚未开始编码，待所有者拍板启动**
+### Step 1（core + CLI）：**已完成、提交并推送（2027-01-01；`25d228c` 文档 + `10cc222` 代码）**
 
 - 聚合筛选参数 `--verdict-group`、PRD 修正、`CLI_SCHEMA_VERSION` 1.0→1.1、旧输出快照**白名单**比对（§5.6）、回归补 `test_ai_cli_phase2.py` / `test_ai_cli_phase2b.py`。
+- 推送与同步：origin / GitHub / AtomGit / gitcode 四端 main 一致 `10cc222`；GitHub Actions `tests` run `53119711317` completed / success。
 
-### Step 2（GUI）：**未放行**（入场门：M-5，见 §7）
+### Step 2（GUI）：**已放行并完成本地实施与验收（2027-01-01，未提交、未推送）**
 
 - 表格筛选文案 + 新增 4 个精确项、导出范围谓词（含 M-1 行为修正登记）、顶栏双卡可见消歧（M-5）、共享排序、自然语言 `verdict_keys`。
+- 停点：待所有者批准提交 / 推送，以及是否放行 Step 3。
 
 ### Step 3（总验收）：**未放行**（入场门：M-6、M-7，见 §7）
 
@@ -174,8 +176,8 @@ BL-008 的本意是让「六态」（true_lossless / suspected_upscale / fake_lo
 | Step | 内容 | 新增测试 | 旧行为回归 | 停点 / 入场门 |
 |---|---|---|---|---|
 | **Step 0**（已完成并复审 2027-01-01） | 只读设计：§4 矩阵 + §5 契约 + §6 Q 表 | 无（不改代码） | 无 | 顾问席复审：有条件通过 → M-1~M-4 落入任务书并只读回读核验（§11） |
-| **Step 1**（core + CLI）**已完成本地实施（2027-01-01，未提交、未推送）** | `verdict_group` 参数、`capabilities`、`CLI_SCHEMA_VERSION` 1.1、PRD AC-P1-3 修正 | 新增 `--verdict-group` 正 / 负例（含 `E_BAD_ARGS` 的 `param` / `conflict_with` 固定字段）；单值 `fake_lossless` 回归（PRD 冲突项）；`query.py` / `_write.py` 谓词测试；**新建共享 golden fixture**（六态、过渡态 3 键、`unknown`、DRM、`24bit+截断` 优先级）供 Step 1–3 共用 | 旧输出快照**白名单**比对（§5.6）；`test_ai_cli_protocol.py` / `test_ai_cli_phase1.py` / **`test_ai_cli_phase2.py` / `test_ai_cli_phase2b.py`** / `phase3` / 冻结 49 重跑 | 独立停点：Step 1 验收报告 → 等所有者批准提交 / 推送与再进 Step 2 |
-| **Step 2**（GUI）**未放行；入场门：M-5（Q-G1 双卡可见消歧）** | 表格筛选文案 + 4 精确项、导出范围谓词（M-1 修正 + 登记）、顶栏双卡消歧（M-5）、共享排序、NL `verdict_keys` | 新增精确 / 聚合筛选测试；NL `verdict_keys` 白名单 + `is_fake` / `upscale_only` 兼容 + 交集；**M-1 两类回归：导出范围选严格真无损时 DRM / 未完成 / error 行不写入 CSV 与 HTML** | 既有 GUI 测试回归（`test_theme_*` / `test_gui_write_ops` 等） | 独立停点：Step 2 验收报告 → **经批准再进 Step 3** |
+| **Step 1**（core + CLI）**已完成、提交并推送（2027-01-01；`25d228c` + `10cc222`；四端一致，CI success）** | `verdict_group` 参数、`capabilities`、`CLI_SCHEMA_VERSION` 1.1、PRD AC-P1-3 修正 | 新增 `--verdict-group` 正 / 负例（含 `E_BAD_ARGS` 的 `param` / `conflict_with` 固定字段）；单值 `fake_lossless` 回归（PRD 冲突项）；`query.py` / `_write.py` 谓词测试；**新建共享 golden fixture**（六态、过渡态 3 键、`unknown`、DRM、`24bit+截断` 优先级）供 Step 1–3 共用 | 旧输出快照**白名单**比对（§5.6）；`test_ai_cli_protocol.py` / `test_ai_cli_phase1.py` / **`test_ai_cli_phase2.py` / `test_ai_cli_phase2b.py`** / `phase3` / 冻结 49 重跑 | 独立停点：Step 1 验收报告 → 所有者已批准提交 / 推送并放行 Step 2 |
+| **Step 2**（GUI）**已放行；本地实施与验收完成（2027-01-01，未提交、未推送）** | 表格筛选文案 + 4 精确项、导出范围谓词（M-1 修正 + 登记）、顶栏双卡消歧（M-5）、共享排序、NL `verdict_keys` | 新增 `test_bl008_step2.py`（55 项）；NL `verdict_keys` 白名单 + `is_fake` / `upscale_only` 兼容 + 交集；**M-1 两类回归：导出范围选严格真无损时 DRM / 未完成 / error 行不写入 CSV 与 HTML** | 既有 GUI 测试回归（`test_theme_*` / `test_cockpit_ui.py` / `test_verdicts_core.py` / `test_cross_query.py`）；全量 63 套件全绿；动态审计 60 入口通过 | 独立停点：Step 2 验收完成（§10）→ 待所有者批准提交 / 推送，**经批准再进 Step 3** |
 | **Step 3**（总验收）**未放行；入场门：M-6（six CSV schema）+ M-7（HTML 旧卡保留 + 独立六态区）** | CSV / HTML 收口 + 总验收 | 显式六态 CSV 导出（17+3 列、空值规则、非 CSV 显式传值 `E_BAD_ARGS` 负例）；HTML 旧卡 / `fake-row` / 证据卡标题不变 + `data-verdict` + 独立六态区断言；共享 golden fixture 全链复用 | 旧 CSV 默认逐字节 / 行集合不变；全量门禁 61 套件；动态审计 60 入口；冻结包重打 + 冻结 49；文档收尾（AI_CLI / PRD / VERDICT_STATES / release notes） | 总验收报告 → 交所有者决定发版 |
 
 ## 8. 验收标准
@@ -204,6 +206,11 @@ BL-008 的本意是让「六态」（true_lossless / suspected_upscale / fake_lo
 | 2027-01-01 | Step 1 实施（本地，未提交未推送） | 所有者指示「列出需要我决策的事项，其他按你推荐执行」后按推荐启动：`core/verdicts.py` 新增 `VERDICT_GROUPS` / `VERDICT_GROUP_KEYS` / `verdict_group_of` / `verdict_group_counts`（旧 `verdict_counts` 未改）；`cli/protocol.py` `CLI_SCHEMA_VERSION` 1.0→1.1；`cli/args.py` query 与 plan rename/organize/dedupe 新增 `--verdict-group`（report/export 无）；`query.py` / `plan.py` filters 回显 + 过滤 + 互斥 `E_BAD_ARGS`（details 固定 `param="--verdict-group"`、`conflict_with="--verdict"`）；`_write.py` `item_matches_filters` / `load_items` 增形参并透传；`report.py` `build_report_doc` 新增 `verdict_group_counts`（同一行集派生；`export --format json` 复用）；`capabilities.py` conventions 新增 `verdict_groups`；`docs/tasks/PRD_v3.2.0_AI接入CLI.md` AC-P1-3 措辞修正；新增 `tests/golden_verdict_fixture.py`、`tests/bl008_snapshot_util.py`、`tests/fixtures/bl008_step1_legacy_snapshot.json`（改代码前采集的 16 键基线）、`tests/test_bl008_step1.py`（61 项）；更新 `test_ai_cli_protocol.py` 3 处版本断言与 `test_ai_cli_phase3.py` filters 回显断言 |
 | 2027-01-01 | Step 1 自测 | `C:\Program Files\Python311\python.exe`：`test_bl008_step1.py` 61/61、`test_ai_cli_protocol.py` 157/157、`test_ai_cli_frozen.py` 49/49（旧 1.0 冻结构建未重建，仍断言 1.0）、`test_ai_cli_phase3.py` 374/374、`test_verdicts_core.py` 63/63、`phase1` 174/174、`phase2` 87/87、`phase2b` 86/86；全量 `tests/run_all.py` **62 个测试套件全部通过**（含新增 `test_bl008_step1.py`；以 Python 3.11 运行；默认沙箱 `python` 3.13 缺 PyQt6 / mutagen） |
 | 2027-01-01 | Step 1 文档同步 | `PLAN_v0.2_后续计划.md`（头状态 / §2 P0-A、P0-B、P1、P2 / §6 下一步）、`BACKLOG.md` 顶部增量块 + BL-008 行、`docs/handoff/INDEX.md` 续二十七；均本地工作树更新，未提交、未推送 |
+| 2027-01-01 | Step 1 提交 / 推送 / 同步 | 所有者批复「批准提交」「批准推送」「放行 Step 2」「冻结 CLI exe 留到 Step 3 总验收 / 发版前再重打」。Step 1 按两提交落库并推送：`25d228c`（文档同步）+ `10cc222`（Step 1 core+CLI，协议 1.1）；GitHub Actions `tests` run `53119711317` completed / success；AtomGit 镜像页 Pull → 立即同步完成，`git ls-remote` 核验 origin / GitHub / AtomGit / gitcode 四端 main 一致 `10cc222` |
+| 2027-01-01 | Step 2 启动（所有者放行） | 所有者已放行 Step 2（GUI，含 M-1 / M-5 入场门）；冻结 CLI exe 按所有者决定不现在重建，留到 Step 3 总验收 / 发版前再重打 |
+| 2027-01-01 | Step 2 实施（本地，未提交未推送） | `core/verdicts.py` 新增共享排序 / 谓词 / 文案常量（`VERDICT_SORT_KEYS` / `VERDICT_SORT_RANK` / `verdict_sort_rank` / `verdict_matches_filter` / `VERDICT_GROUP_LABELS` / `VERDICT_KEY_FILTER_LABELS`）；`widgets/result_model.py` 第 4 列改共享排序位次 + `ResultProxyModel.set_verdict_filter` 精确过滤；`widgets/result_table.py` 筛选文案改为真无损侧（含疑似升频）/ 假无损侧（含有损转码）/ 严格真无损 / 疑似升频 / 假无损（狭义）/ 有损转码，combo 宽度约束 + tooltip 防 1280 工具栏截断；`widgets/summary_bar.py` 双卡标题改「严格真无损」/「假无损侧」+ 可见口径 label `口径：总曲目 = 严格真无损 + 疑似升频 + 假无损侧` + 可访问说明 / tooltip（保留 4 张 StatCard 与旧行为）；`app_controllers.py::_pick_scope` 统一按 `verdict_matches_filter` 判定并补 4 精确项，旧 `not is_fake` 的「仅真无损」废弃（M-1：严格真无损有意排除 DRM / error / 未完成行）；`core/query_filters.py` normalize 带 `verdict_key` + `matches` 支持 `verdict_keys` 白名单交集；`core/ai_advisor.py` `_QUERY_SYSTEM` 补 `verdict_keys` + `parse_query_reply` 白名单清洗；`widgets/guide_dialog.py` 文案同步；`tests/golden_verdict_fixture.py` detail 补全；`tests/test_cockpit_ui.py` 与 `dev/audit_slots_dynamic.py` 文案同步 |
+| 2027-01-01 | Step 2 验收（本地） | 新增 `tests/test_bl008_step2.py` **55/55** 通过（核心共享排序 / 谓词 / 文案、ResultTable 筛选与搜索交集、第 4 列稳定六态排序、SummaryBar 双卡与口径、NL `verdict_keys` 清洗 / 交集 / 兼容、`_pick_scope` 与 M-1 CSV / HTML 两类导出回归）；受影响套件 `test_theme_p1.py` 71/71、`test_theme_review_fixes.py` 54/54、`test_cockpit_ui.py` 74/74、`test_verdicts_core.py` 63/63、`test_cross_query.py` 48/48 通过；`tests/run_all.py` **63 个测试套件全部通过**；`dev/audit_slots_dynamic.py` **60 入口无异常**。非套件脚本 `dev/m46_gui_test.py` 仍为旧筛选文案 / 索引，本轮未同步、未纳入门禁 |
+| 2027-01-01 | Step 2 文档同步 | 本任务书头部 / §3 / §7 / §10 回写 Step 1 提交推送与 Step 2 验收；`PLAN_v0.2_后续计划.md`、`BACKLOG.md`、`docs/handoff/INDEX.md` 续二十八同步；Step 2 代码 / 测试 / 文档均停在本地工作树，未提交、未推送，待所有者批准 |
 
 ## 11. 复审意见落地对照（M-1~M-7，2027-01-01）
 

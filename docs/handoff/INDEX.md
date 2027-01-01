@@ -434,3 +434,17 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | 测试结果（Python 3.11 `C:\Program Files\Python311\python.exe`） | `test_bl008_step1.py` **61/61**、`test_ai_cli_protocol.py` **157/157**、`test_ai_cli_frozen.py` **49/49**、`test_ai_cli_phase3.py` **374/374**、`test_verdicts_core.py` **63/63**、`test_ai_cli_phase1.py` **174/174**、`test_ai_cli_phase2.py` **87/87**、`test_ai_cli_phase2b.py` **86/86**；全量 `tests/run_all.py` **62 个测试套件全部通过**（以 Python 3.11 运行；默认 `python` 为沙箱 3.13 缺 PyQt6 / mutagen） |
 | 文档同步 | 本 INDEX 续二十七；`docs/tasks/PLAN_v0.2_后续计划.md`（头状态 / §2 P0-A、P0-B、P1、P2 / §6 下一步）；`docs/tasks/BACKLOG.md` 顶部增量块 + BL-008 行；任务书 §10 实施记录 |
 | 未决 / 待所有者拍板 | ① 本批（文档同步 + Step 1 代码 / 测试 / fixture）是否提交、拆几个提交；② 是否推送 origin + GitHub 并 AtomGit 同步；③ 是否放行 Step 2（GUI，入场门 M-5）；Step 3 需另行放行（入场门 M-6 + M-7）；④ 冻结 CLI exe 是否重建（本步未重建，frozen test 仍断言 1.0）；发版另批 |
+
+---
+
+## 续二十八、BL-008 Step 1 提交推送 → Step 2（GUI）本地实施与验收（2027-01-01；Step 2 未提交、未推送；Step 3 未放行）
+
+| 项 | 说明 |
+|---|---|
+| 触发 | 所有者 2027-01-01 批复「批准提交」「批准推送」「放行 Step 2」；并决定冻结 CLI exe 留到 Step 3 总验收 / 发版前再重打 |
+| Step 1 提交与推送 | 文档 `25d228c` + 代码 `10cc222`（Step 1 core+CLI，协议 1.1）；GitHub Actions `tests` run `53119711317` completed / success；AtomGit 镜像 Pull → 立即同步完成；`git ls-remote` 核验 origin / GitHub / AtomGit / gitcode 四端 main 一致 `10cc2220390d56166f0b1f8c6c4e6d2a7961eba5` |
+| Step 2 实施（本地未提交） | `core/verdicts.py` 新增共享排序 / 谓词 / 文案常量（`VERDICT_SORT_KEYS`、`VERDICT_SORT_RANK`、`verdict_sort_rank`、`verdict_matches_filter`、`VERDICT_GROUP_LABELS`、`VERDICT_KEY_FILTER_LABELS`）；`widgets/result_model.py` 第 4 列共享排序 + `ResultProxyModel.set_verdict_filter` 精确过滤；`widgets/result_table.py` 新文案「真无损侧（含疑似升频）」「假无损侧（含有损转码）」+ 4 精确项（严格真无损 / 疑似升频 / 假无损（狭义）/ 有损转码），combo 宽度约束 + tooltip 防 1280 工具栏截断；`widgets/summary_bar.py` 双卡标题「严格真无损」/「假无损侧」+ 可见口径 label `口径：总曲目 = 严格真无损 + 疑似升频 + 假无损侧` + 可访问说明 / tooltip（保留 4 张 StatCard 与旧行为）；`app_controllers.py::_pick_scope` 统一按 `verdict_matches_filter` 判定并补 4 精确项（M-1：旧 `not is_fake` 的「仅真无损」废弃，严格真无损有意排除 DRM / error / 未完成行；其它 7 处调用兼容）；`core/query_filters.py` normalize 带 `verdict_key` + `matches` 支持 `verdict_keys` 白名单交集；`core/ai_advisor.py` `_QUERY_SYSTEM` 补 `verdict_keys` + `parse_query_reply` 白名单清洗；`widgets/guide_dialog.py` 文案同步；`tests/golden_verdict_fixture.py` detail 补全；`tests/test_cockpit_ui.py` 与 `dev/audit_slots_dynamic.py` 文案同步 |
+| Step 2 新增测试 | `tests/test_bl008_step2.py` **55/55** 通过（核心共享排序 / 谓词 / 文案、ResultTable 筛选与搜索交集、第 4 列稳定六态排序、SummaryBar 双卡与口径、NL `verdict_keys` 清洗 / 交集 / 兼容、`_pick_scope` 与 M-1 CSV / HTML 两类导出回归） |
+| 门禁结果（Python 3.11） | `test_theme_p1.py` 71/71、`test_theme_review_fixes.py` 54/54、`test_cockpit_ui.py` 74/74、`test_verdicts_core.py` 63/63、`test_cross_query.py` 48/48；全量 `tests/run_all.py` **63 个测试套件全部通过**；`dev/audit_slots_dynamic.py` **60 入口无异常** |
+| 文档同步 | 本 INDEX 续二十八；`docs/tasks/TASK_v3.3.0_BL-008_六态契约迁移.md` 头部 / §3 / §7 / §10；`docs/tasks/PLAN_v0.2_后续计划.md` 头状态 / §2 P2 / §6；`docs/tasks/BACKLOG.md` 顶部增量块 + BL-008 行；均本地工作树更新，未提交、未推送 |
+| 未决 / 待所有者拍板 | ① 是否批准提交 Step 2（代码 / 测试 / 文档，拆几个提交）；② 是否批准推送 origin + GitHub 并 AtomGit 同步；③ 是否放行 Step 3（总验收，入场门 M-6 + M-7）；④ 冻结 CLI exe 按所有者决定留到 Step 3 总验收 / 发版前再重打；发版另批；非套件 `dev/m46_gui_test.py` 仍为旧筛选文案 / 索引（未纳入门禁） |
