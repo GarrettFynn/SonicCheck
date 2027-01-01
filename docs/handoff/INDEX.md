@@ -516,3 +516,15 @@ docs/project-memory/          ← 含 decisions / pitfalls / conventions / sessi
 | 文档回填 | `docs/release/release_notes_v3.4.0.md`（状态 / 下载区 / 发布记录回填实际 ID / attach / digest / CI）；`docs/tasks/TASK_v3.4.0_BL-006_LLM建议层.md`（头部进展 + §12 发版行）；`docs/tasks/BACKLOG.md`（顶部 v3.4.0 已发布增量 + 总览 B 行 + BL-006 行改已闭环 @v3.4.0（已发布））；`docs/tasks/PLAN_v0.2_后续计划.md`（头状态 / §2 P3 / §6）；`docs/design/AI_CLI.md`（v3.4.0 发布状态 / APP_VERSION 3.4.0 / 最终冻结 CLI 数据）；本 INDEX 续三十二；PRD v1.6 与最终实现一致（本轮零改动）；回填后按显式 `git add` 提交并推 origin + GitHub，尝试 AtomGit 二次同步 |
 | 回填提交与二次同步 | 6 份回填文档提交 `b9ee1bf64c04aba07d5c450255a6a91e4dea0078`（`docs(release): 回填 v3.4.0 发布记录与验收状态`），已推 origin / GitHub（`fa0e806..b9ee1bf`）；随后在 AtomGit 仓库镜像页再次 Pull →「立即同步」，被平台限流「请勿频繁操作，请114分钟后再试」；API 核验 AtomGit / gitcode `main` 仍为 `fa0e806`（落后 1 个回填提交），冷却结束后补点一次「立即同步」即可；未绕过限流 |
 | 后续 | 下一主线 = BL-007 MCP 适配层（进入时先修 strict-readonly 边界）→ BL-022 / BL-017 / BL-023 / BL-024 可插空；`v3.4.0-ci` 草稿保留不发布不删；Gitee 仍弃用不推不发布；联网验证仅本地 mock / 回环，不代表真实外部 Provider 可用性；`docs/skill/`、`ui-design-runs/` 未入库 |
+
+---
+
+## 续三十三、BL-010 对比表路径消歧完成与收尾小批（2027-01-02；ffa55fc 已提交推送，四端一致）
+
+| 项 | 说明 |
+|---|---|
+| 触发 | 所有者选定 BL-010 为 Fynn PACT 第二批收尾后首发验证（决策簿 PDEC-0106）；任务书 `docs/tasks/TASK_BL-010_对比表路径消歧.md` v1.0；基线 `cc5fe1a3` |
+| 实现与验收 | `widgets/inspector_panel.py` 新增模块级纯函数 `_display_paths` + 路径行接入；目标套件 54→64/64、全量 67 套件、动态审计 60 入口均 exit 0；顾问席独立复核通过（无必须修改项，O-1 空 filepath 边缘只登记）；文档回填后三态验收通过、首发六条全满足 |
+| 提交与推送 | `ffa55fc55b152d7b465f9f1209bdcca856f600dc`（父 `cc5fe1a3`，5 files 449+/5−）；所有者「批准」commit + push；origin（华为云 CodeHub）/ GitHub / AtomGit / gitcode 四端 main 一致；gitee 弃用未推；未打 tag、未发版 |
+| 收尾小批 | 所有者「按你推荐来」批准三项打包：BACKLOG / 任务书「未提交」字样改已提交 `ffa55fc`；本 INDEX 续三十三；决策簿 PDEC-0107 收尾补记；任务书 `docs/tasks/TASK_BL-010-CLOSE_收尾小批.md`；纯文档批，代码零改动 |
+| 后续 | 下一真实开发任务直接按 Fynn PACT 执行（不预设第三批改造）；历史清账项（决策簿中央库 / 创作库同步、`第三方skill登记.md`、ZCode 副本）另开小授权；`docs/skill/`、`ui-design-runs/` 未入库 |

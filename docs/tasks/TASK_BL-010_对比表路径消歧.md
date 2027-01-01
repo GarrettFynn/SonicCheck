@@ -1,6 +1,6 @@
 # TASK_BL-010：Inspector 对比表「文件路径」行同名消歧（Fynn PACT 首发验证）
 
-> 状态：**已实施 · 本地验收通过（2027-01-02，未提交）**（v1.0 规格未改；批准口径 = 所有者回复「开始」或在新对话粘贴 §12 启动指令）
+> 状态：**已实施 · 已提交推送（2027-01-02，ffa55fc，四端一致）**（v1.0 规格未改；批准口径 = 所有者回复「开始」或在新对话粘贴 §12 启动指令）
 > 任务来源：`docs/tasks/BACKLOG.md` BL-010（P2 / S / 候选）；`docs/design/UI_SHELL.md` §已知边界「同组同名不同目录需悬停区分」
 > 流程口径：Fynn PACT 第二批收尾后的**首个真实开发任务 + 首发验证**（决策簿 PDEC-0106）；不新排第三批改造，不借本任务改技能或处理历史遗留
 > 基线（2027-01-02 只读实测）：`main` @ `cc5fe1a3dd7f6a7d1b015fca15a6108d66317b2a`；无已跟踪文件改动；未跟踪仅 `docs/skill/`、`ui-design-runs/`（本任务书落盘后新增第三个未跟踪文件，属预期）。**执行第一步一律重新 `git rev-parse HEAD` + `git status --short` 锁定，本文件不写死领先数**
@@ -232,5 +232,12 @@ f. 表头仍文件名、表头 tooltip 全路径；列宽仍 ≤240、横向滚�
 
 ### 13.9 遗留与建议
 
-- 待所有者专项授权：`git add`（仅显式 5 个白名单文件）/ 本地 commit / push（origin / GitHub 后再按惯例同步 AtomGit）/ 发版——本次指令均未授权，保持「未提交」状态。
+- 已完成（2027-01-02 所有者「批准」）：显式 add 5 文件 → commit `ffa55fc55b152d7b465f9f1209bdcca856f600dc`（父 `cc5fe1a3`）→ push origin（华为云 CodeHub）/ GitHub → AtomGit 镜像同步，四端 main 一致；tag / 发版仍未授权未做。收尾小批见 `TASK_BL-010-CLOSE_收尾小批.md`。
 - 无新增遗留缺陷；O-1 仅登记，不新开改动；不预设第三批流程改造。
+
+### 13.10 提交推送与收尾记录（2027-01-02 回填）
+
+- commit `ffa55fc55b152d7b465f9f1209bdcca856f600dc`（父 `cc5fe1a3dd7f6a7d1b015fca15a6108d66317b2a`），5 files changed, 449 insertions(+), 5 deletions(-)；提交信息原文见 git 记录。
+- 四端 main 一致 `ffa55fc`：origin（华为云 CodeHub）/ GitHub / AtomGit / gitcode；gitee 弃用未推（仍 `798ed2a`）；未打 tag、未发版。
+- 顾问席三次只读确认均通过：代码复核（通过，O-1 仅登记）、回填确认（确认通过）、提交推送确认（确认通过，O-2 指令措辞观察仅登记）。
+- 收尾小批（TASK_BL-010-CLOSE）：BACKLOG / 本任务书「未提交」字样更新、handoff INDEX 续三十三、决策簿 PDEC-0107；历史清账项仍另开小授权。
