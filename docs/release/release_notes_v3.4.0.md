@@ -59,9 +59,9 @@ python -m cli advise D:\Music --llm --allow-network --redact-paths --out advice.
 
 ## 📦 下载与发布产物
 
-- GitHub Release：[v3.4.0](https://github.com/GarrettFynn/SonicCheck/releases/tag/v3.4.0)（发布后回填 Release / asset id 与直链核验结果）
+- GitHub Release：[v3.4.0](https://github.com/GarrettFynn/SonicCheck/releases/tag/v3.4.0)（已 Publish；id `506624224`，`published_at 2027-01-01T15:49:41Z`，Latest / Immutable；asset id `984506167`，state uploaded，size 204,904,453 bytes，digest `sha256:a021cedb43410177fd4133de3ed2ba88ccd50fcbf1f0360d6eeab2d9ed08b0a6` 一致；直链 HEAD HTTP 200 / Content-Length 204904453 / `application/octet-stream`；页面 200）
 - GitHub 直链：https://github.com/GarrettFynn/SonicCheck/releases/download/v3.4.0/SonicCheck_v3.4.0_win64.zip
-- AtomGit 国内镜像：https://atomgit.com/probe427/SonicCheck/releases （`main` 与 tag `v3.4.0` 同步后回填）
+- AtomGit 国内镜像：https://atomgit.com/probe427/SonicCheck/releases （`main` = `fa0e806` 与 tag `v3.4.0` 已同步；Release 已上架 `release_status=latest`、target `fa0e806`，attach id `525323`，type=attach，size 204,904,453 bytes，digest 一致；直链 HEAD HTTP 200 / Content-Length 204904453 / `application/zip`；页面 200）
 - AtomGit 直链：https://atomgit.com/probe427/SonicCheck/releases/download/v3.4.0/SonicCheck_v3.4.0_win64.zip
 - 发布包：`dist/SonicCheck_v3.4.0_win64.zip` **204,904,453 bytes**，SHA256 `A021CEDB43410177FD4133DE3ED2BA88CCD50FCBF1F0360D6EEAB2D9ED08B0A6`；403 个文件 / 0 目录条目，顶层 `SonicCheck.exe` + `_internal/` + `SonicCheckCLI/`；`zipfile.testzip()` 通过。
 - GUI 包：`dist/SonicCheck` 290 文件 / 469,391,060 bytes（447.65 MB），内置 ffmpeg / ffprobe；`SonicCheck.exe` 6,270,576 bytes / SHA256 `E820E7B1B344EA49F23C0382CAE2D75F3D215D329FEFA209F846DB261F27FC26`。
@@ -82,7 +82,7 @@ python -m cli advise D:\Music --llm --allow-network --redact-paths --out advice.
 - **Step 3（总验收）**：`tests/test_bl006_step3.py` **26/26**（仅测冻结 exe：默认关闭 0 请求无 key；单 flag 两次均 exit 2 `E_BAD_ARGS` 0 请求；预检 disabled → exit 21 `E_LLM_UNAVAILABLE` / `LLM_DISABLED` 0 请求；预算超限 → exit 21 `E_LLM_BUDGET_EXCEEDED` / `BUDGET_EXCEEDED` / `within_limit=false` 0 请求；mock 成功 + `--log-file` / `--out` / `--redact-paths` → exit 0、2 条 suggestions、confidence 1.2 clamp 1.0、usage 仅三键、单次 POST、出站原始 body 无 8 类 canary、user JSON 白名单、四通道无 key / raw / 根路径；HTTP 500 + 响应体含 key / 路径 / file / tag / evidence / unverified / raw canary → exit 0、规则结果保留、`llm_advisory.status="fallback"`、error 精确 `E_LLM_TRANSIENT` / `HTTP_500`、四通道无泄漏、无 Traceback；无库 skip → `NO_DATA` / 0 请求）；`tests/test_ai_cli_frozen.py` 协议期望 1.1→1.2 后 **51/51**。
 - **发版重打与全量门禁**：`APP_VERSION` / `_FALLBACK_APP_VERSION` 升 `3.4.0`；PyInstaller 重打 GUI + CLI；`tests/run_all.py` **67 个测试套件全部通过** exit 0；`dev/audit_slots_dynamic.py` **60 入口无异常** exit 0；冻结 `test_bl006_step3.py` 26/26、`test_ai_cli_frozen.py` 51/51。
 - **解压冒烟（中文 + 空格路径）**：zip 解压到含中文与空格的目录；冻结 CLI `version` exit 0 报 `app_version=3.4.0` / `cli_schema_version=1.2` / `engine_version=1` / `schema_version=6`；`doctor --dir` exit 0、`ffmpeg=ok`、`ffprobe=ok`；`capabilities` exit 0 报 29 错误码 / 18 命令 / `advise` 双 flag 默认 false；GUI `SonicCheck.exe` 8 秒存活。
-- **发布记录**：GitHub Release / AtomGit Release 的实际 ID、附件 digest、直链 HTTP 核验与同步提交将在发布完成后回填至本文件、`docs/handoff/INDEX.md` 续三十二与任务书 §12。
+- **发布记录**：GitHub Release id `506624224` 已 Publish（`published_at 2027-01-01T15:49:41Z`，Latest / Immutable；asset id `984506167`，state uploaded，`SonicCheck_v3.4.0_win64.zip` 204,904,453 bytes / SHA256 一致；直链 HEAD HTTP 200 / Content-Length 204904453 / `application/octet-stream`；页面 200）。AtomGit 国内镜像 `main` = `fa0e806`、tag `v3.4.0` 已同步；Release 已上架（`release_status=latest`，target `fa0e806`，created_at `2027-01-01 23:48:24`，attach id `525323`，type=attach，size 204,904,453 bytes / digest 一致；直链 HEAD HTTP 200 / Content-Length 204904453 / `application/zip`；页面 200）。AtomGit Release 沿用本机已存 `gitcode.com` 凭据创建（HTTP 200），未新建临时令牌。GitHub Actions `tests` run `53160657643` completed / success、`build` run `53160685697` completed / success，自动创建的 `v3.4.0-ci` 草稿 id `506626736` 按惯例保留不发布不删除。
 
 ## ⚠️ 已知问题与边界
 
@@ -95,7 +95,7 @@ python -m cli advise D:\Music --llm --allow-network --redact-paths --out advice.
 ## 📚 相关文档
 
 - 任务书：[TASK_v3.4.0_BL-006_LLM建议层.md](../tasks/TASK_v3.4.0_BL-006_LLM建议层.md)
-- 设计契约：[AI_CLI.md](../design/AI_CLI.md)（BL-006 可选 LLM 建议层 Step 2 as-built + §6 Step 3 总验收）
+- 设计契约：[AI_CLI.md](../design/AI_CLI.md)（BL-006 可选 LLM 建议层 Step 2 as-built + §6 Step 3 总验收；已随 v3.4.0 发布）
 - 需求与登记：[PRD_v3.2.0_AI接入CLI.md](../tasks/PRD_v3.2.0_AI接入CLI.md)（v1.6，B-05 / EX-11 / AC-BL006-1~9）、[PLAN_v0.2_后续计划.md](../tasks/PLAN_v0.2_后续计划.md)、[BACKLOG.md](../tasks/BACKLOG.md)（BL-006）、[INDEX.md](../handoff/INDEX.md)（续三十一 / 续三十二）
 - 验收报告：[ACCEPT_v3.4.0_BL-006_Step1_验收报告.md](../reviews/ACCEPT_v3.4.0_BL-006_Step1_验收报告.md)、[ACCEPT_v3.4.0_BL-006_Step2_验收报告.md](../reviews/ACCEPT_v3.4.0_BL-006_Step2_验收报告.md)、[ACCEPT_v3.4.0_BL-006_Step3_验收报告.md](../reviews/ACCEPT_v3.4.0_BL-006_Step3_验收报告.md)
 - 上一已发布版本：[release_notes_v3.3.0.md](release_notes_v3.3.0.md)
