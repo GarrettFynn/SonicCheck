@@ -1,6 +1,19 @@
 ═══════════════════════════════════════════════
-  声鉴·曲库管家 SonicCheck v3.2.2 使用说明
+  声鉴·曲库管家 SonicCheck v3.3.0 使用说明
 ═══════════════════════════════════════════════
+
+【v3.3.0 本版要点（六态契约迁移）】
+  ● 结果表筛选改双轨：两侧聚合「真无损侧（含疑似升频）」「假无损侧（含有损转码）」
+    + 四个精确项「严格真无损」「疑似升频」「假无损（狭义）」「有损转码」
+  ● 顶栏双卡改名「严格真无损」「假无损侧」，并直接显示口径：
+    总曲目 = 严格真无损 + 疑似升频 + 假无损侧
+  ● 导出 CSV 时可选模式：默认「旧版兼容」（旧 17 列 / 旧行集合，与旧版逐字节一致）
+    或「六态完整」（追加 verdict_key / verdict_label / verdict_group 3 列，共 20 列）
+  ● HTML 报告保留旧 6 张汇总卡，追加六态汇总区与明细行 verdict 标记
+  ● AI CLI 协议升至 1.1：query / plan 新增 --verdict-group true_side|fake_side；
+    report 新增 verdict_group_counts；export --format csv 新增 --verdict-csv legacy|six
+  ● 注意：导出范围里的「严格真无损」按严格六态判定，不再包含 DRM / 失败 / 过渡态
+    （旧版「仅真无损」会混入上述行，属有意行为修正）
 
 【这是什么？】
 一个无损音频真伪检测工具。拖进一个音乐文件夹，自动帮你找出
@@ -61,8 +74,10 @@ FLAC、APE、WAV、AIFF（以及同目录下的 .lrc 歌词文件）
     SonicCheckCLI.exe doctor --dir D:\Music
     SonicCheckCLI.exe scan D:\Music --threads 8 --seconds 30
     SonicCheckCLI.exe query D:\Music --verdict fake_lossless --min-score 60 --limit 20
+    SonicCheckCLI.exe query D:\Music --verdict-group true_side
     SonicCheckCLI.exe report D:\Music --format html --out D:\report.html
     SonicCheckCLI.exe export D:\Music --out D:\out.csv
+    SonicCheckCLI.exe export D:\Music --format csv --verdict-csv six --out D:\out_six.csv
     SonicCheckCLI.exe plan rename D:\Music --policy quality
     SonicCheckCLI.exe show-plan D:\Music <plan_id>
     SonicCheckCLI.exe apply D:\Music <plan_id> --confirm

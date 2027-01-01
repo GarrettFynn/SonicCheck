@@ -1,8 +1,24 @@
-# SonicCheck v3.3.0 发布说明（草稿：BL-008 六态契约迁移）
+# SonicCheck v3.3.0 发布说明（六态契约迁移 / BL-008）
 
-> 状态：**待发版草稿（2027-01-01；未提交、未推送、未发版）**——Step 1（core + CLI）已提交并推送 `10cc222`；Step 2（GUI）已提交并推送 `371fe16` + `265d8f4`（origin / GitHub；GitHub Actions `tests` run `53122066511` success；AtomGit 同步被限流仍停 `10cc222`）；Step 3（CSV / HTML 总验收）已在本地完成实施与总验收，尚未提交、推送或打 tag / Release。正式发布前请按文末「发版待办」补齐版本号、安装包与链接。
+> 状态：**已发布（2027-01-01，v3.3.0）**——版本号已升至 `3.3.0`，GUI / CLI 双包已重打并完成全量门禁、动态审计、冻结测试与解压冒烟。
 > 本版主题：**六态契约迁移（BL-008）——保留旧聚合 / 旧导出兼容面，同时新增六态精确口径**。
-> 不变量：`core/analyzer.py` 零改动、判定口径未变（`ENGINE_VERSION=1`）；状态库 schema 未变（`SCHEMA_VERSION=6`）；CLI 命令面 18 命令 / 26 错误码 / 退出码表不变；**`CLI_SCHEMA_VERSION` 由 `1.0` 升为 `1.1`**；`APP_VERSION` 当前仍为 `3.2.2`（升版与发版另批，尚未执行）；README 仍标注「当前正式发布版本 v3.2.2」。
+> 不变量：`core/analyzer.py` 零改动、判定口径未变（`ENGINE_VERSION=1`）；状态库 schema 未变（`SCHEMA_VERSION=6`）；CLI 命令面 18 命令 / 26 错误码 / 退出码表不变；**`CLI_SCHEMA_VERSION` 由 `1.0` 升为 `1.1`**；`APP_VERSION` 由 `3.2.2` 升为 `3.3.0`（窗口标题、顶栏版本号、`cli/runtime.py::_FALLBACK_APP_VERSION` 同步）。
+
+---
+
+## 📥 下载与校验
+
+| 渠道 | 文件名 | 大小 | SHA256 |
+|---|---|---|---|
+| GitHub Release | `SonicCheck_v3.3.0_win64.zip` | 204,859,259 bytes | `DAE78E7411515A5805731DC8F2833C098E09E1910FEEFC3845480CB2F7E3D78F` |
+| AtomGit 国内镜像 | `SonicCheck_v3.3.0_win64.zip` | 204,859,259 bytes | `DAE78E7411515A5805731DC8F2833C098E09E1910FEEFC3845480CB2F7E3D78F` |
+
+- GitHub Release：https://github.com/GarrettFynn/SonicCheck/releases/tag/v3.3.0
+- GitHub 直链：https://github.com/GarrettFynn/SonicCheck/releases/download/v3.3.0/SonicCheck_v3.3.0_win64.zip
+- AtomGit 国内镜像：https://atomgit.com/probe427/SonicCheck/releases （`main` 与 tag `v3.3.0` 同步；同名附件同 SHA256）
+- AtomGit 直链：https://atomgit.com/probe427/SonicCheck/releases/download/v3.3.0/SonicCheck_v3.3.0_win64.zip
+- 压缩包结构：403 个文件 / 0 个目录条目，顶层三项 `SonicCheck.exe` + `_internal/` + `SonicCheckCLI/`；`使用说明.txt` 不打进包。解压即用，ffmpeg 已内置；CLI 不带 ffmpeg，自动找同包 GUI 的 `_internal/resources/ffmpeg/`。
+- Gitee 继续弃用（DEC-020），不推送也不发布。
 
 ---
 
@@ -15,6 +31,7 @@
 | GUI | 结果表筛选改双轨（两侧聚合 + 4 精确项）与共享六态排序；顶栏双卡改名「严格真无损」/「假无损侧」+ 可见口径；导出范围改严格谓词（M-1 行为修正）；自然语言查询支持 `verdict_keys`；CSV 导出新增模式选择对话框 |
 | CSV | 默认 `legacy` 旧 17 列 / 旧行集合逐字节不变；`six` 追加 `verdict_key` / `verdict_label` / `verdict_group` 3 列（20 列） |
 | HTML | 旧 6 卡 DOM / 文案 / 计数、`fake-row` / `err-row`、证据卡标题、`_CSS` 全部保留；新增独立六态汇总区 `#verdict-six-summary` 与明细行 `data-verdict` |
+| dev | `dev/m46_gui_test.py` 同步新筛选文案、索引与 CSV 模式弹窗桩（非套件脚本，不纳入门禁） |
 
 ## 🛠 新功能与口径
 
@@ -29,7 +46,7 @@
 
 ### 2. AI CLI（协议 1.1）
 
-- `CLI_SCHEMA_VERSION`：`1.0` → **`1.1`**。旧输出快照仅在批准白名单内变化（协议版本、`verdict_group` 能力与 filters 回显、`verdict_group_counts`、`--verdict-group` 参数声明）；`report --format md/html` 与 `export --format md` 的版本行同步显示 `1.1`。
+- `CLI_SCHEMA_VERSION`：`1.0` → **`1.1`**。旧输出快照仅在批准白名单内变化（协议版本、`verdict_group` 能力与 filters 回显、`verdict_group_counts`、`--verdict-group` 参数声明，以及发版带来的 `app_version` 3.2.2 → 3.3.0）；`report --format md/html` 与 `export --format md` 的版本行同步显示 `1.1`。
 - `query <dir> --verdict-group true_side|fake_side`：按聚合组筛选；`plan rename|organize|dedupe` 同样支持（`plan tag-write`、`report`、`export` 没有该参数）。
 - `--verdict` 与 `--verdict-group` 同给 → 退出码 2 / `E_BAD_ARGS`，`error.details` 固定 `param="--verdict-group"`、`conflict_with="--verdict"`。
 - `report` 文档新增 `verdict_group_counts`：与 `verdict_counts` 同一行集派生；在 `report` 任意格式的 `envelope.data`、`report --out` JSON、`export --format json --out` 文件可见；`report --format md/html` 正文与 `export` stdout data / csv / html 文件不含。
@@ -64,33 +81,31 @@
 - **GUI 导出范围（M-1，行为修正，不是纯兼容变更）**：旧「仅真无损」使用 `not is_fake`，会混入 DRM 行、分析中 / 等待 / 已取消行与 error 行，并不等于 `StatusKind.TRUE`；本版废除该谓词，改用严格 `true_lossless`。**副作用：选择「严格真无损」导出时会少掉上述行（有意排除）**，请勿据此认为旧选择集合完全不变；需要旧二态列 / 旧行集合时，CSV 默认 `legacy` 保持逐字节不变。
 - **CLI 协议升版**：`schema_version` 由 `1.0` 升 `1.1`；对协议版本做精确断言的调用方需同步更新；其余旧字段语义不变。
 - **旧兼容面保留**：`--verdict` 六态精确、旧 CSV 默认、旧 HTML 6 卡 / `fake-row` / 证据卡标题、`verdict_counts`、`is_fake` / `upscale_only`、`render_markdown` / `render_html` 均未改。
-- **AtomGit 镜像暂未同步 Step 2**：手动 Pull 被限流（「请勿频繁操作，请103分钟后再试」）；AtomGit / gitcode `main` 仍为 `10cc222`，待冷却后重试；Step 3 尚未推送。
+- **跨库查重**仍使用二态 `is_fake` 布尔，未纳入本版六态契约迁移。
 
-## ✅ 验收记录（2027-01-01，本地）
+## ✅ 验收记录（2027-01-01）
 
+- **Step 3 提交**：`17d7ec2`（CSV 双模式 / HTML 六态区 / GUI 模式选择 / 测试与 `dev/m46_gui_test.py` 同步）+ `2f15b9a`（任务书 / PLAN / BACKLOG / INDEX / AI_CLI / PRD / VERDICT_STATES 与新增 `docs/release/release_notes_v3.3.0.md`）；已推 origin + GitHub；GitHub Actions `tests` run `53142566684` completed / success（head `2f15b9a`）。
+- **版本与文档**：`APP_VERSION` / `_FALLBACK_APP_VERSION` 升至 `3.3.0`；README 顶栏、下载区、AI CLI 节与里程碑 M19 更新；`使用说明.txt` 升 v3.3.0 并补充本版要点；`tests/test_theme_review_fixes.py` README 版本断言同步（54/54）；`tests/test_bl008_step1.py` 旧输出快照同步发版 `app_version` 期望（61/61）。
 - **专项套件**：`tests/test_bl008_step1.py` 61/61、`tests/test_bl008_step2.py` 55/55、`tests/test_bl008_step3.py` 35/35（含共享 golden fixture：六态 + 三种过渡态 + `unknown` + DRM + `24bit+截断` 优先级）。
 - **AI CLI 回归**：`test_ai_cli_protocol.py` 157/157、`test_ai_cli_phase1.py` 174/174、`test_ai_cli_phase2.py` 87/87、`test_ai_cli_phase2b.py` 86/86、`test_ai_cli_phase3.py` 374/374、`test_ai_cli_frozen.py` 51/51。
-- **全量门禁**：`tests/run_all.py` **64 个测试套件全部通过**（Python 3.11）。
-- **动态审计**：`dev/audit_slots_dynamic.py` **60 个用户入口全部无异常**。
-- **冻结 CLI**：`dist/SonicCheckCLI` 已重打（PyInstaller 6.21.0 / Python 3.11.9），113 文件 / 51.3 MB，不带 ffmpeg / ffprobe；`SonicCheckCLI.exe version` 报 `app_version 3.2.2`（因 `APP_VERSION` 未升）、`engine_version 1`、`schema_version 6`、`cli_schema_version 1.1`。
-- **提交面**：当前 `HEAD=265d8f44c2559638651060ba94eb0266e7fd69e1`（origin / github 同步；Step 2 后）；Step 3 改动（代码 / 测试 / 文档）停在本地工作树，未提交、未推送。
+- **全量门禁**：`tests/run_all.py` **64 个测试套件全部通过**、退出码 0（Python 3.11）。
+- **动态审计**：`dev/audit_slots_dynamic.py` **60 个用户入口全部无异常**、退出码 0。
+- **重打包（PyInstaller 6.21.0 / Python 3.11.9，`--noconfirm --clean`）**：
+  - GUI `dist/SonicCheck`：290 文件 / 447.6 MB（469,389,100 bytes，含 ffmpeg / ffprobe）；
+  - CLI `dist/SonicCheckCLI`：113 文件 / 51.3 MB（53,755,906 bytes，不带 ffmpeg / ffprobe）；
+  - `SonicCheckCLI.exe version` 报 `app_version 3.3.0`、`engine_version 1`、`schema_version 6`、`cli_schema_version 1.1`。
+- **发布包**：`dist/SonicCheck_v3.3.0_win64.zip`，**204,859,259 bytes**，SHA256 `DAE78E7411515A5805731DC8F2833C098E09E1910FEEFC3845480CB2F7E3D78F`；403 个文件条目 / 0 个目录条目 / 顶层三项；`zipfile.testzip()` 无坏条目。
+- **解压冒烟（中文 + 空格路径，cwd=`C:\`）**：`version` 报 3.3.0 / 1.1；`doctor --dir` 9/9 检查通过（ffmpeg 9.0.2 / ffprobe 8.1 兄弟目录识别 ok、状态库 schema 6、写锁 absent）；`query --verdict-group true_side` matched=2 / returned=2；`report --format html --out` 写文件成功（3926 bytes）；`export --format csv --verdict-csv six --out` 写文件成功（7 行 = 表头 + 6 数据行，20 列，追加三列 `verdict_key,verdict_label,verdict_group`）；`SonicCheck.exe` offscreen 启动 8 秒存活。
 
 ## ⚠️ 已知问题与边界
 
-- **Step 3 尚未提交 / 推送 / 发版**：`APP_VERSION` / `_FALLBACK_APP_VERSION` 仍为 `3.2.2`，README / `使用说明.txt` 仍描述正式版 v3.2.2；本说明是待发版草稿，尚无 v3.3.0 安装包、校验和、tag 或 Release 链接。
-- **AtomGit / gitcode 滞后**：main 停 `10cc222`；需等限流窗口结束后手动同步，不绕过。
 - **BL-006**：建议层不接 LLM（`advise` 纯规则，`llm_advisory` 恒 `null`），本版未做。
 - **BL-007**：MCP 适配层未做；`connect_readonly` 遇坏库自愈（写 `.soniccheck`）的非严格只读边界仍在（BL-007 前须修）。
 - **跨库查重**仍未迁移六态（`core/cross_dupes.py` 使用 `is_fake` 布尔）。
-- 非套件脚本 `dev/m46_gui_test.py` 仍为旧筛选文案 / 索引（未纳入门禁，未同步）。
+- **AtomGit 国内镜像**：`main` 与 tag `v3.3.0` 需经网页 Pull 镜像同步；若平台限流，以实际同步完成时间与 `git ls-remote` 核验为准；不绕过限流。
+- `dev/m46_gui_test.py` 已同步新筛选文案 / 索引与 CSV 模式弹窗桩，但仍是非套件脚本（依赖本地 `samples/`，未纳入门禁）。
 - `docs/skill/`、`ui-design-runs/` 未入库；Gitee 继续弃用，不推送也不发布。
-
-## 📋 发版待办（另批，未执行）
-
-1. 所有者批准 Step 3 提交 / 推送（origin + GitHub，AtomGit 冷却后同步）。
-2. `APP_VERSION` / `_FALLBACK_APP_VERSION` 升 `3.3.0`，重打 GUI + CLI 包并复跑全量门禁、动态审计、冻结测试。
-3. 更新 README / `使用说明.txt` / `docs/handoff/INDEX.md` 的发版口径，补充本说明的发布状态、安装包名称 / 大小 / SHA256、GitHub / AtomGit Release 链接。
-4. 另批打 `v3.3.0` tag、发布 GitHub Release 与 AtomGit 镜像附件。
 
 ## 📚 相关文档
 

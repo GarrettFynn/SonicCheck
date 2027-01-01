@@ -17,7 +17,8 @@
 6. 旧输出快照回归：与 tests/fixtures/bl008_step1_legacy_snapshot.json 比对，
    差异只允许落在任务书 §5.6 白名单（协议版本 1.1、report 新字段、filters 回显
    verdict_group、capabilities 另见第 2 节；md / html 正文只允许 cli_schema_version
-   版本行 1.0 → 1.1）。
+   版本行 1.0 → 1.1）。另：旧快照采于 v3.2.2，发版升 v3.3.0 后仅把
+   app_version（meta / versions / 正文版本行）的期望同步为当前版本，其余仍逐键比对。
 
 运行: python tests/test_bl008_step1.py
 """
@@ -429,6 +430,8 @@ def main():
     snap_base = json.loads(
         (HERE / "fixtures" / "bl008_step1_legacy_snapshot.json")
         .read_text(encoding="utf-8"))
+    from cli.runtime import resolve_app_version
+    current_app_version = resolve_app_version()
     lib2 = base / "lib_snapshot"
     golden.build_library(lib2)
     snap_cur = snap_util.collect_snapshot(lib2, base / "out2", cfg)
@@ -452,6 +455,7 @@ def main():
                 v2 = copy.deepcopy(v)
                 if v2.get("cli_schema_version") == "1.0":
                     v2["cli_schema_version"] = "1.1"
+                v2["app_version"] = current_app_version
                 out[k] = v2
             else:
                 out[k] = copy.deepcopy(v)
@@ -462,6 +466,7 @@ def main():
         out["schema_version"] = "1.1"
         if isinstance(out.get("meta"), dict):
             out["meta"]["cli_schema_version"] = "1.1"
+            out["meta"]["app_version"] = current_app_version
         data = out.get("data")
         if isinstance(data, dict):
             if out.get("command") == "query":
@@ -484,7 +489,9 @@ def main():
         elif isinstance(v, str) and k in ("report_md", "report_html",
                                           "export_md"):
             expected[k] = v.replace("cli_schema_version：1.0",
-                                    "cli_schema_version：1.1")
+                                    "cli_schema_version：1.1").replace(
+                "app_version：3.2.2",
+                f"app_version：{current_app_version}")
     expected["export_json__doc"] = _patch_report_doc(
         copy.deepcopy(snap_base["export_json__doc"]))
 
@@ -530,13 +537,17 @@ def main():
         msg = _first_diff(expected[k], snap_cur_cmp[k], k)
         if msg:
             differ.append(msg)
-    check("旧输出快照：与白名单预期逐键一致（md/html 仅 cli_schema_version 行变化；"
-          "export_html 已剥离 Step 3 批准新增）",
+    check("旧输出快照：与白名单预期逐键一致（md/html 仅 cli_schema_version 行与"
+          "发版 app_version 变化；export_html 已剥离 Step 3 批准新增）",
           not differ, "; ".join(differ[:4]))
-    check("旧快照 md/html 差异只在协议版本行：report_md/report_html/export_md 各 1 处",
+    check("旧快照 md/html 差异只在协议版本行与 app_version 发版行："
+          "report_md/report_html/export_md 各 1 处",
           all(snap_cur[k].replace("cli_schema_version：1.1",
-                                  "cli_schema_version：1.0") == snap_base[k]
+                                  "cli_schema_version：1.0").replace(
+              f"app_version：{current_app_version}",
+              "app_version：3.2.2") == snap_base[k]
               and snap_base[k].count("cli_schema_version：1.0") == 1
+              and snap_base[k].count("app_version：3.2.2") == 1
               for k in ("report_md", "report_html", "export_md")),
           "")
     cur_html = snap_cur.get("export_html", "")

@@ -6,7 +6,8 @@
 [![Python](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/)
 [![PyQt6](https://img.shields.io/badge/PyQt6-6.6+-green.svg)](https://www.riverbankcomputing.com/software/pyqt/)
 
-> **当前正式发布版本 v3.2.2（补丁版：写锁全覆盖与写面补齐）**。近期版本的主线：
+> **当前正式发布版本 v3.3.0（六态契约迁移）**。近期版本的主线：
+> - **v3.3.0 六态契约迁移（BL-008）**：保留旧聚合 / 旧导出兼容面，同时新增六态精确口径——GUI 结果表筛选改双轨（两侧聚合「真无损侧（含疑似升频）」「假无损侧（含有损转码）」+ 4 个精确项「严格真无损」「疑似升频」「假无损（狭义）」「有损转码」），顶栏双卡改名「严格真无损」/「假无损侧」并直接显示口径；AI CLI 协议升至 **`1.1`**（`query` / `plan` 新增 `--verdict-group true_side|fake_side`，`report` 新增 `verdict_group_counts`，`export --format csv` 新增 `--verdict-csv legacy|six`，`capabilities.conventions.verdict_groups`）；CSV 默认 `legacy` 旧 17 列 / 旧行集合逐字节不变，`six` 追加 `verdict_key` / `verdict_label` / `verdict_group` 3 列（20 列）；HTML 保留旧 6 张汇总卡 / `fake-row` / `err-row` / 证据卡标题，追加六态汇总区 `#verdict-six-summary` 与明细 `data-verdict`；**行为修正（M-1）**：导出范围的「严格真无损」按严格六态判定，不再混入 DRM / 失败 / 过渡态；判定口径（`core/analyzer.py` 零改动、`ENGINE_VERSION=1`）与状态库 schema 6 不变；下载 `SonicCheck_v3.3.0_win64.zip`。
 > - **v3.2.2 合并补丁版**：v3.2.1 与 v3.2.2 原为内部批次名，合并为一次正式补丁发布（不单独发布 v3.2.1）——`plan dedupe` / `plan tag-write` 补齐（`plan` 四子命令全部实现）；GUI 写回标签 / 去重清除 / 隔离区处置三处写入口切到写操作服务层，还原清除 / 歌单复制 / 格式解锁产出接入同一把曲库写锁（GUI 共 **11 处**写入口全部持锁）；`undo` 撤销 dedupe / 隔离区批次后同步清理 `_待清除/.restore_map.json` 对应条目；修 `tests/test_theme_p2d.py` 退出阶段偶发崩溃（BL-027）；判定口径（`core/analyzer.py` 零改动、`ENGINE_VERSION=1`）与状态库 schema 6 不变；下载 `SonicCheck_v3.2.2_win64.zip`。
 > - **v3.2.0 AI 接入 CLI**：新增机器优先的命令行入口 **`SonicCheckCLI.exe`**（解压后在 `SonicCheckCLI\` 子目录，18 个命令）——stdout 只有 JSON（统一 envelope，`schema_version "1.0"`，`scan` 可切 JSONL 事件流），失败必结构化，26 个错误码与 14 档退出码；只读面 `capabilities` / `version` / `doctor` / `scan` / `query` / `report` / `duplicates` / `receipts` / `advise` / `verify` / `sentinel` / `export` 默认零写入，全局 `--redact-paths` 把输出与报告正文里的曲库根路径替换为 `<ROOT>`；**受控写面** `plan rename|organize` → `show-plan` → `apply --confirm` → `undo`（`plans` / `cancel-plan`），全程取曲库写锁、整库 `.bak`、按 journal 可撤销，`plan dedupe` / `plan tag-write` 为已规划未实现；底层抽出四个 Qt-free 服务层模块 `core/write_ops.py` / `plan_store.py` / `wlock.py` / `settings_reader.py`，GUI 五处写入口（智能重命名 / 标签改名 / 归整目录 / 写回标签 / 回执撤销）切到同一服务层并共用同一把写锁；同时包含两项用户可见小修——工作台健康卡补回**便携模式开关**、弱提示文字与主按钮白字**对比度达标**；判定口径（`core/analyzer.py` 零改动、`ENGINE_VERSION=1`）与状态库 schema 6 不变；下载 `SonicCheck_v3.2.0_win64.zip`（内含 `SonicCheckCLI\` 子目录）。
 > - **v3.1.0 Modern Dark 改版**：PyQt6 Widgets + QSS 全套 Modern Dark 视觉换皮并合为单壳——左导航五项（扫描鉴定 / 总览 / 跨库查歌 / 跨库查重 / 整理记录）+ `QStackedWidget` 工作台页；`widgets/ui_kit/` 组件集、结果表 delegate、统计卡、只读 Inspector（详情 / 对比 / 结果 / 处置入口预填）；动作注册表 21 项、Ctrl+K 命令面板、Ctrl+N / Ctrl+/ / J / K / Enter 快捷键与快捷键帮助页；可撤销 Toast、加载 / 空 / 错误三态与操作入口、设置页分组卡片重排、Windows 动效开关；左栏扫描设置弹层与摘要，旧内联样式清零；双击结果行调用系统默认播放器；判定口径（`core/analyzer.py` 零改动、`ENGINE_VERSION=1`）与状态库 schema 6 不变；下载 `SonicCheck_v3.1.0_win64.zip`。
@@ -49,9 +50,9 @@
 
 ### 方式一：绿色版（推荐）
 
-从 [GitHub Releases](https://github.com/GarrettFynn/SonicCheck/releases) 或国内镜像 [AtomGit Releases](https://atomgit.com/probe427/SonicCheck/releases) 下载当前正式版 `SonicCheck_v3.2.2_win64.zip`，**解压即用**——ffmpeg 已内置，目标机器无需安装 Python。包内同时带 GUI（`SonicCheck.exe`）与 AI CLI（`SonicCheckCLI\SonicCheckCLI.exe`）。
+从 [GitHub Releases](https://github.com/GarrettFynn/SonicCheck/releases) 或国内镜像 [AtomGit Releases](https://atomgit.com/probe427/SonicCheck/releases) 下载当前正式版 `SonicCheck_v3.3.0_win64.zip`，**解压即用**——ffmpeg 已内置，目标机器无需安装 Python。包内同时带 GUI（`SonicCheck.exe`）与 AI CLI（`SonicCheckCLI\SonicCheckCLI.exe`）。
 
-国内镜像直链：[SonicCheck_v3.2.2_win64.zip](https://atomgit.com/probe427/SonicCheck/releases/download/v3.2.2/SonicCheck_v3.2.2_win64.zip)（代码与标签由 AtomGit Pull 镜像同步 GitHub；发行包附件同名同 SHA256，单个附件上限 2GB）
+国内镜像直链：[SonicCheck_v3.3.0_win64.zip](https://atomgit.com/probe427/SonicCheck/releases/download/v3.3.0/SonicCheck_v3.3.0_win64.zip)（代码与标签由 AtomGit Pull 镜像同步 GitHub；发行包附件同名同 SHA256，单个附件上限 2GB）
 
 ### 方式二：源码运行
 
@@ -202,7 +203,7 @@ SonicCheck.exe --scan D:\Music --out report.html
 
 ## AI CLI（SonicCheckCLI）
 
-v3.2.0 起，发布包内多了一个面向 AI 助手与脚本的机器优先命令行入口 **`SonicCheckCLI.exe`**：解压后在 `SonicCheckCLI\` 子目录（与 `SonicCheck.exe` 同级）；源码运行等价于 `python -m cli`。它**不打开窗口**，**stdout 只有 JSON**（统一 envelope，`schema_version "1.0"`；`--format text` 出可读文本，`scan` 可切 `jsonl` 事件流），**失败必结构化**，**默认只读**，写操作一律「先生成计划、看清再确认、可撤销」。
+v3.2.0 起，发布包内多了一个面向 AI 助手与脚本的机器优先命令行入口 **`SonicCheckCLI.exe`**：解压后在 `SonicCheckCLI\` 子目录（与 `SonicCheck.exe` 同级）；源码运行等价于 `python -m cli`。它**不打开窗口**，**stdout 只有 JSON**（统一 envelope，`schema_version "1.1"`；`--format text` 出可读文本，`scan` 可切 `jsonl` 事件流），**失败必结构化**，**默认只读**，写操作一律「先生成计划、看清再确认、可撤销」。
 
 `SonicCheckCLI` 包本身**不带 ffmpeg**（约 51MB）：它会到发布包根目录（与 `SonicCheck.exe` 同级）的 `_internal/resources/ffmpeg/` 或系统 PATH 找；找不到返回 `E_FFMPEG_MISSING`（退出码 13），`doctor` 会列出全部候选路径。旧的无头参数 `--scan` / `--sentinel` 仍然保留，见下一节。
 
@@ -214,14 +215,14 @@ v3.2.0 起，发布包内多了一个面向 AI 助手与脚本的机器优先命
 | `version` | 版本（应用 / 引擎 / schema） | 只读 |
 | `doctor [--dir <dir>]` | 环境体检：ffmpeg / 配置目录 / 便携 / 曲库根 / 权限 / 状态库 / 写锁 / AI 配置（`--dir` 可选） | 只读 |
 | `scan <dir>` | 扫描分析（`--threads 1..16` 默认 8、`--seconds 5..120` 默认 30、`--fresh` 忽略缓存） | 不改音频；写分析缓存 + 批次 |
-| `query <dir>` | 按六态 `--verdict` / 评分 `--min-score` `--max-score` / 标记 `--mark` / 关键字 `--search` 过滤排序分页（`--limit` 默认 100） | 只读 |
+| `query <dir>` | 按六态 `--verdict` / 两侧聚合 `--verdict-group true_side\|fake_side`（与 `--verdict` 互斥）/ 评分 `--min-score` `--max-score` / 标记 `--mark` / 关键字 `--search` 过滤排序分页（`--limit` 默认 100） | 只读 |
 | `report <dir>` | 证据报告（`--format json|md|html`，`md` / `html` 需配 `--out`） | 只写 `--out` |
 | `duplicates <dir>` | 重复候选分层证据（hash / signature / fingerprint / weak_name） | 只读 |
 | `receipts <dir>` | 整理记录（批次 / 明细 / 可撤销状态） | 只读 |
 | `advise <dir>` | 规则建议（不接 LLM） | 只读 |
 | `verify <dir> --manifest <p>` | 按传输清单校验目标介质 | 目标目录零修改 |
 | `sentinel <dir>` | 新歌哨兵（默认 dry-run，`--write` 才写状态库） | 仅 `--write` 写库 |
-| `export <dir> --out <p>` | 导出 `csv` / `html` / `md` / `json`（`--out` 必填） | 只写 `--out` |
+| `export <dir> --out <p>` | 导出 `csv` / `html` / `md` / `json`（`--out` 必填）；CSV 可用 `--verdict-csv legacy\|six`（默认 legacy，six 追加三列） | 只写 `--out` |
 | `plan rename <dir>` / `plan organize <dir>` / `plan dedupe <dir>` / `plan tag-write <dir> --edits-json <file>` | 生成重命名 / 归整 / 去重清除 / 标签写回计划（不改音乐文件） | 只写计划文件 |
 | `plans <dir>` | 列出计划 | 只读 |
 | `show-plan <dir> <plan_id>` | 查看计划明细 | 只读 |
@@ -229,7 +230,9 @@ v3.2.0 起，发布包内多了一个面向 AI 助手与脚本的机器优先命
 | `undo <dir> <batch_id> [--dry-run] [--confirm]` | 撤销批次（`--dry-run` 只读预览，`--entry` 可指定条目） | 写文件 + 写库 |
 | `cancel-plan <dir> <plan_id>` | 取消计划（计划文件保留，仍可 `show-plan`） | 只写计划文件 |
 
-> **v3.2.2 合并补丁版（当前正式版；v3.2.1 与 v3.2.2 原为内部批次名，合并为一次正式补丁发布，不单独发布 v3.2.1）**：`plan` 的四个二级子命令全部实现——`plan dedupe`（与 `duplicates` 同源；非保留项移入 `<曲库>/_待清除/`，只移动不删除；可 `apply --confirm` → `undo`）与 `plan tag-write --edits-json <文件>`（逐文件字段映射 `{文件路径: {字段: 值}}`，字段仅 `title / artist / album / track / year / cover`；省略字段保持原值、`""` 清空；原地改写前先备份，可撤销）；两者在安全模式下拒绝生成计划；GUI 写回标签 / 去重清除 / 隔离区处置切到同一服务层与写锁，GUI 剩余三处写入口（还原清除 / 歌单复制 / 格式解锁产出）也接入同一把曲库写锁（GUI 共 **11 处**写入口，全部持锁）；`undo` 撤销 dedupe / 隔离区批次后同步清理 `_待清除/.restore_map.json` 对应条目（全空删除清单）；另修 `tests/test_theme_p2d.py` 退出阶段偶发崩溃（BL-027）。v3.2.0 正式包内不含 `plan dedupe` / `plan tag-write`（调用返回 `E_NOT_IMPLEMENTED`），升级到 v3.2.2 后可用。
+> **v3.3.0 六态契约迁移（当前正式版；BL-008）**：AI CLI 协议 `1.1`——`query` / `plan rename|organize|dedupe` 支持 `--verdict-group true_side|fake_side`（两侧聚合仅含 `done` 四态，不含 DRM / error / 过渡态），`report` 新增 `verdict_group_counts`，`capabilities.conventions` 新增 `verdict_groups`；`export --format csv` 新增 `--verdict-csv legacy|six`（默认 legacy 旧 17 列逐字节不变；six 追加 `verdict_key` / `verdict_label` / `verdict_group` 共 20 列）；非 CSV 格式显式传 `--verdict-csv` 报 `E_BAD_ARGS`。GUI 导出范围改严格六态谓词（M-1：旧「仅真无损」`not is_fake` 会混入 DRM / 失败 / 过渡态，现「严格真无损」有意排除）。旧 `--verdict` 六态精确、旧 CSV 默认、旧 HTML 6 卡 / `fake-row` / 证据卡标题、`verdict_counts` 等兼容面保留。
+>
+> **v3.2.2 合并补丁版（v3.2.1 与 v3.2.2 原为内部批次名，合并为一次正式补丁发布，不单独发布 v3.2.1）**：`plan` 的四个二级子命令全部实现——`plan dedupe`（与 `duplicates` 同源；非保留项移入 `<曲库>/_待清除/`，只移动不删除；可 `apply --confirm` → `undo`）与 `plan tag-write --edits-json <文件>`（逐文件字段映射 `{文件路径: {字段: 值}}`，字段仅 `title / artist / album / track / year / cover`；省略字段保持原值、`""` 清空；原地改写前先备份，可撤销）；两者在安全模式下拒绝生成计划；GUI 写回标签 / 去重清除 / 隔离区处置切到同一服务层与写锁，GUI 剩余三处写入口（还原清除 / 歌单复制 / 格式解锁产出）也接入同一把曲库写锁（GUI 共 **11 处**写入口，全部持锁）；`undo` 撤销 dedupe / 隔离区批次后同步清理 `_待清除/.restore_map.json` 对应条目（全空删除清单）；另修 `tests/test_theme_p2d.py` 退出阶段偶发崩溃（BL-027）。v3.2.0 正式包内不含 `plan dedupe` / `plan tag-write`（调用返回 `E_NOT_IMPLEMENTED`），升级到 v3.2.2 后可用。
 
 全局参数：`--format`（按命令白名单，json / text / jsonl / md / html / csv）、`--pretty`、`--out <path>`（**只在成功时**原子写，失败不写文件）、`--log-file <path>`、`--quiet`（不抑制 ERROR）、`--redact-paths`（把输出与报告 / 导出正文里的曲库根路径替换为 `<ROOT>`）、`--version`、`-h/--help`。全局参数可放在子命令前后；未知选项一律 `E_BAD_ARGS`。
 
@@ -327,7 +330,7 @@ SonicCheck/
 ├── main.py              # 入口（GUI + 旧 CLI 无头模式 --scan / --sentinel）
 ├── main_window.py       # 主窗口（布局、信号接线、状态记忆、转发）
 ├── app_controllers.py   # 业务控制器（扫描链 / 文件操作链）
-├── cli/                 # AI CLI（v3.2.0）：envelope 协议、18 命令、通道隔离（Qt-free，python -m cli）
+├── cli/                 # AI CLI（v3.2.0 起；v3.3.0 协议 1.1）：envelope 协议、18 命令、通道隔离（Qt-free，python -m cli）
 ├── widgets/             # 左栏 / 结果表格(Model/View) / 进度 / 汇总 / 日志 / 对话框
 ├── core/                # 分析引擎、扫描、去重、声纹、歌单、解锁、报告、写操作服务层（write_ops / plan_store / wlock / settings_reader）
 ├── models/              # ResultItem 数据模型
@@ -359,6 +362,7 @@ SonicCheck/
 - [x] M16（v3.0.0 工作台版）：非模态工作台（多盘健康卡 / 跨库查歌 / 跨库查重 / 整理记录 + 快捷入口）；便携凭据保险箱（scrypt + AES-256-GCM）；AI Provider 能力化与发送预览；跨库查询/查重限额与进度
 - [x] M17（v3.1.0 Modern Dark 改版）：Modern Dark 主题与 `widgets/ui_kit/` 组件集；单壳五项左导航 + 只读 Inspector（详情/对比/结果/处置预填）；动作注册表 21 项 / Ctrl+K 命令面板 / 快捷键帮助；结果表徽章与统计卡、加载/空/错误三态；双击结果行调用系统默认播放器（只读）；判定口径与状态库 schema 不变
 - [x] M18（v3.2.0 AI 接入 CLI）：`SonicCheckCLI` 18 命令（只读 12 + 受控写 6），JSON envelope / 26 错误码 / 14 档退出码 / `--redact-paths`；`plan → show-plan → apply --confirm → undo` 写操作闭环（写锁 + `.bak` + journal 可撤销）；四个 Qt-free 服务层模块，GUI 五处写入口共用同一服务层与写锁；含便携模式入口补回与主题对比度达标（已随 **v3.2.2** 合并补丁版发布：`plan dedupe` / `plan tag-write` 补齐，GUI 写入口扩到十一处并全部持锁，undo dedupe 清 restore_map）
+- [x] M19（v3.3.0 六态契约迁移）：双轨六态契约（两侧聚合 + 4 精确项 + 共享排序）；GUI 筛选 / 顶栏双卡 / 自然语言查询 / 导出范围同步；AI CLI 协议 1.1（`--verdict-group` / `verdict_group_counts` / `--verdict-csv` / `conventions.verdict_groups`）；CSV legacy / six 双模式；HTML 追加六态汇总区与明细 `data-verdict`；保持旧聚合与旧导出兼容面
 
 ---
 

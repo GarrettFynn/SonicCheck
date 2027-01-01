@@ -21,7 +21,7 @@ from pathlib import Path
 from cli.protocol import CLI_SCHEMA_VERSION, now_iso
 
 # 与 main_window.APP_VERSION 同步；tests/test_ai_cli_protocol.py 断言一致
-_FALLBACK_APP_VERSION = "3.2.2"
+_FALLBACK_APP_VERSION = "3.3.0"
 
 
 def project_root() -> Path:
