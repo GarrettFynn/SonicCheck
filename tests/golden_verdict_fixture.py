@@ -123,7 +123,17 @@ def _fake_file_bytes(name: str) -> bytes:
 
 
 def _make_item(spec: dict) -> ResultItem:
-    detail = {"meta": dict(spec["meta"])}
+    # detail 与 build_library() 的 metrics 同形（含 cutoffs/dr/correlation/
+    # fake_lossless/fake_reasons/score），供 GUI CSV / HTML 导出回归直接使用。
+    detail = {
+        "meta": dict(spec["meta"]),
+        "cutoffs": dict(spec["cutoffs"]),
+        "dr": spec["dr"],
+        "correlation": spec["correlation"],
+        "fake_lossless": spec["is_fake"],
+        "fake_reasons": list(spec["fake_reasons"]),
+        "score": spec["score"],
+    }
     if spec.get("upscale_hint"):
         detail["upscale_hint"] = spec["upscale_hint"]
     return ResultItem(

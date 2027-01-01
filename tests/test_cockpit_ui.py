@@ -613,7 +613,7 @@ def main():
     check("select_path 普通路径选中并返回 True",
           rt.select_path(str(p1)) is True
           and rt.selected_paths() == [str(p1)])
-    rt.combo_filter.setCurrentText("只看假无损")
+    rt.combo_filter.setCurrentText("假无损侧（含有损转码）")
     rt.edit_search.setText("zzz-不匹配-zzz")
     rt.apply_filter(rt.combo_filter.currentText())
     check("select_path 过滤隐藏时清搜索切全部并选中",

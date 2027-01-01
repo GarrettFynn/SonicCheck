@@ -20,6 +20,10 @@ import json
 import math
 import os
 from pathlib import Path
+from types import SimpleNamespace
+
+from core.verdicts import VERDICT_KEYS, verdict_key
+from models.result_item import STATUS_DONE
 
 DEFAULT_LIMIT = 100
 MAX_LIMIT = 500
@@ -130,6 +134,7 @@ def normalize_item(item) -> dict:
         "format": fmt,
         "fmt": fmt,
         "is_fake": bool(getattr(item, "is_fake", False)),
+        "verdict_key": verdict_key(item),
         "score": _safe_float(getattr(item, "score", 0)),
         "dr": _safe_float(d.get("dr", 0)),
         "cutoff": _safe_float(c.get("-60dB", 0)),
@@ -163,6 +168,21 @@ def normalize_track_row(row: dict, root: str, library: str,
     cutoffs = metrics.get("cutoffs") or {}
     if not isinstance(cutoffs, dict):
         cutoffs = {}
+    raw_reasons = row.get("fake_reasons")
+    if raw_reasons is None:
+        raw_reasons = metrics.get("fake_reasons")
+    if isinstance(raw_reasons, str):
+        try:
+            raw_reasons = json.loads(raw_reasons)
+        except (TypeError, ValueError):
+            raw_reasons = []
+    reasons = list(raw_reasons) if isinstance(raw_reasons, (list, tuple)) else []
+    vkey = verdict_key(SimpleNamespace(
+        status=STATUS_DONE,
+        is_fake=bool(row.get("is_fake", False)),
+        fake_reasons=reasons,
+        detail=metrics,
+    ))
 
     norm_rel = rel_path.replace("\\", "/")
     filename = norm_rel.rsplit("/", 1)[-1]
@@ -191,6 +211,7 @@ def normalize_track_row(row: dict, root: str, library: str,
         "format": fmt,
         "fmt": fmt,
         "is_fake": bool(row.get("is_fake", False)),
+        "verdict_key": vkey,
         "score": _safe_float(row.get("score", 0)),
         "dr": _safe_float(metrics.get("dr", 0)),
         "cutoff": _safe_float(cutoffs.get("-60dB", 0)),
@@ -236,6 +257,11 @@ def matches(track: dict, filters: dict) -> bool:
     f_fake = _filter_bool(f, "is_fake")
     f_upscale = _filter_bool(f, "upscale_only")
     f_missing = _filter_bool(f, "missing_tags")
+    raw_vks = f.get("verdict_keys")
+    if isinstance(raw_vks, str):
+        raw_vks = [raw_vks]
+    vkeys = [k for k in raw_vks if k in VERDICT_KEYS] \
+        if isinstance(raw_vks, (list, tuple)) else []
     min_score = _filter_num(f, "min_score")
     max_score = _filter_num(f, "max_score")
     dr_min = _filter_num(f, "dr_min")
@@ -270,6 +296,14 @@ def matches(track: dict, filters: dict) -> bool:
         return False
     if q_fmt and q_fmt != fmt.casefold():
         return False
+    if vkeys:
+        tk = str(track.get("verdict_key", "") or "")
+        if not tk:
+            # 旧数据 / 未带 verdict_key 的统一记录按 is_fake 粗兜底（仅兼容）
+            tk = ("fake_side" if bool(track.get("is_fake", False))
+                  else "true_side")
+        if tk not in vkeys:
+            return False
     if f_fake is not None and bool(track.get("is_fake", False)) != f_fake:
         return False
     score = _safe_float(track.get("score", 0))

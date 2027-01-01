@@ -27,7 +27,9 @@ __all__ = [
     "VERDICT_KEY_BY_LABEL", "VERDICT_LABEL_BY_KEY", "VERDICT_KEYS",
     "TRANSITIONAL_KEYS", "ALL_VERDICT_KEYS", "verdict_key", "verdict_counts",
     "VERDICT_GROUPS", "VERDICT_GROUP_KEYS", "verdict_group_of",
-    "verdict_group_counts",
+    "verdict_group_counts", "VERDICT_SORT_KEYS", "VERDICT_SORT_RANK",
+    "verdict_sort_rank", "verdict_matches_filter",
+    "VERDICT_GROUP_LABELS", "VERDICT_KEY_FILTER_LABELS",
 ]
 
 
@@ -274,3 +276,48 @@ def verdict_group_counts(counts: dict) -> dict:
         group: sum(int(counts.get(k, 0) or 0) for k in keys)
         for group, keys in VERDICT_GROUP_KEYS.items()
     }
+
+
+# --------------------------------------------------------------------------
+# 共享筛选谓词与稳定排序（BL-008 Step 2；GUI 表格 / 导出范围用）
+# --------------------------------------------------------------------------
+
+#: 六态展示/排序固定序：六态六键 → 过渡态三键 → 兜底 unknown。
+VERDICT_SORT_KEYS = VERDICT_KEYS + TRANSITIONAL_KEYS + ("unknown",)
+
+#: 键 → 稳定排序位次（越小越靠前）。
+VERDICT_SORT_RANK = {key: idx for idx, key in enumerate(VERDICT_SORT_KEYS)}
+
+
+def verdict_sort_rank(item) -> int:
+    """ResultItem → 稳定六态排序位次；过渡态排在六态之后，unknown 最后。"""
+    return VERDICT_SORT_RANK.get(verdict_key(item), len(VERDICT_SORT_KEYS))
+
+
+def verdict_matches_filter(item, spec: str) -> bool:
+    """共享筛选谓词：``spec`` 为两侧组名或六态键。
+
+    - 组名 ``true_side`` / ``fake_side``：按 ``verdict_key(item)`` 命中对应
+      done 四态键；DRM / error / 过渡态 / unknown 不属于任一组（**不是**
+      ``not is_fake``）。
+    - 六态键（含 error / drm）：按 ``verdict_key(item) == spec`` 精确匹配。
+    """
+    key = verdict_key(item)
+    if spec in VERDICT_GROUP_KEYS:
+        return key in VERDICT_GROUP_KEYS[spec]
+    return key == spec
+
+
+#: 两侧聚合筛选入口的显示文案（BL-008 Step 2，表格与导出范围共用）。
+VERDICT_GROUP_LABELS = {
+    "true_side": "真无损侧（含疑似升频）",
+    "fake_side": "假无损侧（含有损转码）",
+}
+
+#: 四个精确筛选入口（显示文案, 六态键），表格与导出范围共用。
+VERDICT_KEY_FILTER_LABELS = (
+    ("true_lossless", "严格真无损"),
+    ("suspected_upscale", "疑似升频"),
+    ("fake_lossless", "假无损（狭义）"),
+    ("lossy_transcode", "有损转码"),
+)

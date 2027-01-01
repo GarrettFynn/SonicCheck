@@ -19,6 +19,7 @@ from PyQt6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout,
                              QPushButton, QSplitter, QTableView, QToolButton,
                              QVBoxLayout, QWidget)
 
+from core.verdicts import VERDICT_GROUP_LABELS, VERDICT_KEY_FILTER_LABELS
 from models.result_item import ResultItem
 from widgets.result_delegate import ResultItemDelegate
 from widgets.result_model import (COLUMNS, KIND_ROLE, PATH_ROLE, RESULT_ITEM_ROLE,
@@ -27,11 +28,23 @@ from widgets.theme import SPACE_MD, SPACE_SM, SPACE_XS, icon
 from widgets.ui_kit.empty_state import EmptyState
 
 FILTER_ALL = "全部"
-FILTER_TRUE = "只看真无损"
-FILTER_FAKE = "只看假无损"
+# BL-008 Step 2：旧聚合入口保留，改名消歧；新增 4 个六态精确项。
+FILTER_TRUE = VERDICT_GROUP_LABELS["true_side"]
+FILTER_FAKE = VERDICT_GROUP_LABELS["fake_side"]
+FILTER_TRUE_LOSSLESS = VERDICT_KEY_FILTER_LABELS[0][1]
+FILTER_UPSCALE = VERDICT_KEY_FILTER_LABELS[1][1]
+FILTER_FAKE_LOSSLESS = VERDICT_KEY_FILTER_LABELS[2][1]
+FILTER_LOSSY = VERDICT_KEY_FILTER_LABELS[3][1]
 FILTER_PENDING = "只看待处理"   # 批 1：只看待处理标记
 
 _KIND_BY_FILTER = {FILTER_TRUE: StatusKind.TRUE, FILTER_FAKE: StatusKind.FAKE}
+_VERDICT_BY_FILTER = {label: key
+                      for key, label in VERDICT_KEY_FILTER_LABELS}
+FILTER_ITEMS = (
+    FILTER_ALL, FILTER_TRUE, FILTER_FAKE,
+    FILTER_TRUE_LOSSLESS, FILTER_UPSCALE, FILTER_FAKE_LOSSLESS, FILTER_LOSSY,
+    FILTER_PENDING,
+)
 
 
 class ResultTable(QWidget):
@@ -69,8 +82,14 @@ class ResultTable(QWidget):
         bar.addWidget(lbl_filter)
         self.combo_filter = QComboBox(self)
         self.combo_filter.setObjectName("FilterCombo")
-        self.combo_filter.addItems([FILTER_ALL, FILTER_TRUE, FILTER_FAKE,
-                                    FILTER_PENDING])
+        self.combo_filter.addItems(list(FILTER_ITEMS))
+        # 六态文案更长：收紧工具栏里收起状态的宽度，保证 1280 档按钮不截断；
+        # 下拉列表仍按最长项展开，完整文案进 tooltip。
+        self.combo_filter.setMaximumWidth(154)
+        self.combo_filter.view().setMinimumWidth(210)
+        self.combo_filter.setToolTip(f"当前筛选：{FILTER_ALL}")
+        self.combo_filter.currentTextChanged.connect(
+            lambda t: self.combo_filter.setToolTip(f"当前筛选：{t}"))
         bar.addWidget(self.combo_filter)
         # V13-3：文本搜索（文件名/歌名/歌手标签子串，与真假筛选叠加）
         self.edit_search = QLineEdit(self)
@@ -606,6 +625,7 @@ class ResultTable(QWidget):
     # ---------------- 筛选（P1；V13-3 扩展；v2.0 下沉 proxy） ----------------
     def apply_filter(self, text: str) -> None:
         self.proxy.set_kind_filter(_KIND_BY_FILTER.get(text))
+        self.proxy.set_verdict_filter(_VERDICT_BY_FILTER.get(text, ""))
         self.proxy.set_only_pending(text == FILTER_PENDING)
         self.proxy.set_search_text(self.edit_search.text())
         self._sync_empty_overlay()

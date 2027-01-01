@@ -24,6 +24,7 @@ import math
 
 from core.ai_client import AIError, extract_json
 from core import query_filters as _qf
+from core.verdicts import VERDICT_KEYS
 from models.result_item import STATUS_DONE
 
 VERDICT_FAKE = "fake"
@@ -311,6 +312,7 @@ _QUERY_SYSTEM = """你是音乐曲库筛选条件翻译助手。把用户的一�
 - title / artist / album: 字符串子串匹配
 - format: 字符串，如 FLAC / MP3 / WAV
 - is_fake: true（只假无损）/ false（只真无损）
+- verdict_keys: 字符串数组，只能取六态键 true_lossless / suspected_upscale / fake_lossless / lossy_transcode / error / drm；数组内任一命中即可，与 is_fake / upscale_only 等其他条件取交集（仅作用于已扫描完成的曲目）
 - min_score / max_score: 0-100 分数范围
 - dr_min / dr_max: DR 动态范围范围
 - cutoff_min / cutoff_max: -60dB 截止频率范围（Hz）
@@ -493,6 +495,18 @@ def parse_query_reply(content: str) -> dict:
             b = _to_bool(raw_filters[key])
             if b is not None:
                 filters[key] = b
+    # BL-008 Step 2：verdict_keys 白名单 = 六态键（order 去重，非法值丢弃）
+    raw_vk = raw_filters.get("verdict_keys")
+    if isinstance(raw_vk, str):
+        raw_vk = [s for s in raw_vk.replace("，", ",").split(",")]
+    if isinstance(raw_vk, (list, tuple)):
+        cleaned = []
+        for k in raw_vk:
+            ks = str(k or "").strip()
+            if ks in VERDICT_KEYS and ks not in cleaned:
+                cleaned.append(ks)
+        if cleaned:
+            filters["verdict_keys"] = cleaned
     bounds = {
         "min_score": (0.0, 100.0),
         "max_score": (0.0, 100.0),

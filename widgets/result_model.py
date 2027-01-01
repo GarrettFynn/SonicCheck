@@ -14,7 +14,7 @@ v2.0 起 ResultTable（widgets/result_table.py）内部改走本模块；
 from PyQt6.QtCore import (QAbstractTableModel, QModelIndex, QSortFilterProxyModel,
                           Qt)
 
-from core.verdicts import StatusKind, kind_of
+from core.verdicts import StatusKind, kind_of, verdict_key, verdict_sort_rank
 from models.result_item import (STATUS_ANALYZING, STATUS_CANCELLED, STATUS_DONE,
                                 STATUS_DRM, STATUS_ERROR, STATUS_PENDING,
                                 ResultItem)
@@ -324,7 +324,7 @@ class ResultTableModel(QAbstractTableModel):
             1: lambda r: r.score,
             2: lambda r: r.cutoff_60db,
             3: lambda r: r.dr,
-            4: lambda r: kind_of(r).value,
+            4: verdict_sort_rank,
             5: lambda r: _mark_sort_key(self._marks_by_path.get(r.filepath, [])),
         }.get(col)
         if keymap is None:
@@ -348,20 +348,26 @@ class ResultTableModel(QAbstractTableModel):
         return self._rows
 
 class ResultProxyModel(QSortFilterProxyModel):
-    """真/假筛选 + 文本搜索合一（v1.3.0 手工 setRowHidden 遍历下沉至此）。
+    """筛选 + 文本搜索合一（v1.3.0 手工 setRowHidden 遍历下沉至此）。
 
-    kind_filter: None=全部；StatusKind.TRUE/FAKE=只看对应种类。
+    kind_filter: None=全部；StatusKind.TRUE/FAKE=只看对应两侧聚合。
+    verdict_filter: ""=不按六态精确过滤；否则按 ``verdict_key(item)`` 等值匹配。
     search_text: 文件名/完整路径/标签歌名/歌手子串（大小写不敏感）。
     """
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._kind = None
+        self._verdict_key = ''
         self._needle = ''
         self._only_pending = False   # 批 1：只看待处理标记
 
     def set_kind_filter(self, kind) -> None:
         self._kind = kind
+        self.invalidateFilter()
+
+    def set_verdict_filter(self, key: str) -> None:
+        self._verdict_key = str(key or '')
         self.invalidateFilter()
 
     def set_search_text(self, text: str) -> None:
@@ -378,6 +384,11 @@ class ResultProxyModel(QSortFilterProxyModel):
         kind = idx4.data(KIND_ROLE)
         if self._kind is not None and kind is not self._kind:
             return False
+        if self._verdict_key:
+            item = model.index(source_row, 0,
+                               source_parent).data(RESULT_ITEM_ROLE)
+            if item is None or verdict_key(item) != self._verdict_key:
+                return False
         if self._only_pending:
             rows = model.index(source_row, MARK_COL,
                                source_parent).data(MARK_ROLE) or []

@@ -67,6 +67,9 @@ from core.dupkeep_decisions import (adopt_suggestion, apply_overrides,
                                     ignore_suggestion, undo_suggestion,
                                     validate_suggestion)
 from core.decisions import apply_mark_decisions_batch
+from core.verdicts import (VERDICT_GROUP_LABELS,
+                           VERDICT_KEY_FILTER_LABELS,
+                           verdict_matches_filter)
 from core.ffmpeg_locator import find_ffmpeg, find_ffprobe
 from core.fingerprint import (FINGERPRINT_VERSION, fingerprint_file,
                               fingerprint_matches)
@@ -961,7 +964,7 @@ class FileOpsController(QObject):
             "safe_present": False, "marks_present": False,
         }
 
-    # ---------------- 操作范围选择（M4.6） ----------------
+    # ---------------- 操作范围选择（M4.6；BL-008 Step 2 / M-1） ----------------
     def _pick_scope(self, title: str, allow_fake_filter: bool = False,
                     allow_true_filter: bool = False):
         mw = self.mw
@@ -979,12 +982,29 @@ class FileOpsController(QObject):
         btn_sel = box.addButton(f"仅选中行（{len(sel_items)}）",
                                 QMessageBox.ButtonRole.AcceptRole) \
             if sel_items else None
-        btn_fake = box.addButton("仅假无损",
-                                 QMessageBox.ButtonRole.AcceptRole) \
-            if allow_fake_filter else None
-        btn_true = box.addButton("仅真无损",
-                                 QMessageBox.ButtonRole.AcceptRole) \
-            if allow_true_filter else None
+        # BL-008 Step 2：导出范围与表格同源谓词（两侧聚合 + 四个六态精确项），
+        # 一律按 verdict_key(item) 判定；旧「仅真无损」的 not is_fake 已废弃
+        # （它会混入 DRM / error / 未完成行，见 M-1）。
+        scope_buttons = []
+        if allow_true_filter or allow_fake_filter:
+            if allow_true_filter:
+                scope_buttons.append(
+                    (VERDICT_GROUP_LABELS["true_side"], "true_side"))
+            if allow_fake_filter:
+                scope_buttons.append(
+                    (VERDICT_GROUP_LABELS["fake_side"], "fake_side"))
+            for key, label in VERDICT_KEY_FILTER_LABELS:
+                if key in ("true_lossless", "suspected_upscale") \
+                        and not allow_true_filter:
+                    continue
+                if key in ("fake_lossless", "lossy_transcode") \
+                        and not allow_fake_filter:
+                    continue
+                scope_buttons.append((label, key))
+        btn_specs = []
+        for label, spec in scope_buttons:
+            btn = box.addButton(label, QMessageBox.ButtonRole.AcceptRole)
+            btn_specs.append((btn, spec))
         box.addButton("取消", QMessageBox.ButtonRole.RejectRole)
         box.exec()
         clicked = box.clickedButton()
@@ -992,10 +1012,10 @@ class FileOpsController(QObject):
             return list(mw._results.values())
         if btn_sel is not None and clicked is btn_sel:
             return sel_items
-        if btn_fake is not None and clicked is btn_fake:
-            return [i for i in mw._results.values() if i.is_fake]
-        if btn_true is not None and clicked is btn_true:
-            return [i for i in mw._results.values() if not i.is_fake]
+        for btn, spec in btn_specs:
+            if clicked is btn:
+                return [i for i in mw._results.values()
+                        if verdict_matches_filter(i, spec)]
         return None
 
     # ---------------- 导出 ----------------

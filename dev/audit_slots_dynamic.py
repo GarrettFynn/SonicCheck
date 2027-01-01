@@ -198,7 +198,7 @@ def main():
         rt._on_context_menu(type("P", (), {"x": 0, "y": 0})())
         rt._on_double_clicked(rt.proxy.index(0, 0))
         rt.update_row_by_path(str(d / "ok.flac"), ok_item)
-        rt.apply_filter("只看真无损")
+        rt.apply_filter("真无损侧（含疑似升频）")
         rt.apply_filter("全部")
         rt.mark_unfinished_cancelled()
         rt.begin_update()
