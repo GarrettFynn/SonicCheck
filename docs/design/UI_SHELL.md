@@ -161,7 +161,7 @@ class ActionSpec:
 - `InspectorPanel(QFrame)`，`class="Card"`，宽 224–320（默认 260）；顶部 `SegmentedControl(["详情","对比","结果"])`，**只有存在可展示内容时才显示**，三个按钮分别按 `_item` / `_compare_groups` / `_result_payload` 是否为空启用。
 - `QStackedWidget` 四页：`empty_state`（「选择一首曲目」）→ 详情滚动页 → 对比滚动页 → 结果滚动页。
 - 详情：`ScoreRing` 判定环、判定行（复用 `result_style.verdict_for(item)`）、频谱与指标证据、元数据、操作卡（「加入待处理」`marks_requested(filepath)`、「AI 建议复核」`suggestion_review_requested(filepath)`、兼容链接「旧版详情窗口」`legacy_detail_requested(filepath)`）。
-- 对比：`METRIC_ROWS`（来自 `compare_dialog`）只读指标表；「文件路径」行仅显示文件名、完整路径放 tooltip；列宽按内容封顶（≤240），行高按内容，双文件且都有频谱数据时展示叠加频谱；`legacy_compare_requested` 留给旧 `CompareDialog`。
+- 对比：`METRIC_ROWS`（来自 `compare_dialog`）只读指标表；「文件路径」行默认只显示文件名，同组内同名 ≥2 列时按 `inspector_panel._display_paths` 显示最短可区分父目录短路径（自下而上最少 k 级父目录 + 文件名，`/` 连接、不含盘符/根锚点，父目录同名继续向上取，完整路径完全相同时回退只显示文件名；BL-010），完整路径始终放 tooltip；列宽按内容封顶（≤240），行高按内容，双文件且都有频谱数据时展示叠加频谱；`legacy_compare_requested` 留给旧 `CompareDialog`。
 - 结果：`show_result(title, text, details="", ...)` 只读结果页（整库顾问 / 自然语言查询 / 传输校验等），可选底部动作按钮。
 - 同步入口：`MainWindow._wire_inspector()` 监听表格 `currentRowChanged` / `selectionChanged`、model `dataChanged` / `modelReset`，调 `set_item` / `clear_selection`；`focus_detail()` 供 `Enter` 快捷键聚焦。
 
@@ -202,7 +202,7 @@ class ActionSpec:
 
 - **对比度（v3.1.1 BL-009 已修）**：`TEXT_MUTED` 现为 `#8A8FA1`——对卡片 5.77:1、内嵌 5.96:1、窗口底 6.08:1、选中行 4.73:1；主按钮白字改用 `BTN_PRIMARY_*` 专用渐变，base / hover / pressed 六个色值白字 4.54–6.21:1。防回退门禁在 `tests/test_theme_p0.py` §2b（四个表面 + 六个按钮色值全部 ≥ 4.5:1，且模板中白字按钮块必须引用 `$btn_primary_start`）。仍需注意：`TEXT_MUTED` 低于 `TEXT_SECONDARY`（7.11:1），只作弱提示 / 占位符，不要承载必要信息；全局 accent 渐变上放白字会掉回 3.17–3.69:1，新增白字按钮必须走 `BTN_PRIMARY_*`。
 - **二态契约缺口**：结果模型 `DisplayRole` / 排序筛选 / 旧控制器筛选与导出范围仍按 `is_fake` 二态；疑似升频在「只看真无损」侧。屏幕绘制、Inspector 判定行与对比表、汇总卡「真无损」、扫描结束日志、自然语言查询明细已用六态 `verdict_for`。详见 `docs/design/VERDICT_STATES.md`。
-- **Inspector 对比表路径行**：只显文件名（全路径在 tooltip），同组同名不同目录需悬停区分。
+- **Inspector 对比表路径行**（BL-010 已消歧）：同组文件名唯一时只显文件名；同名 ≥2 列时显示最短可区分父目录短路径（`/` 连接、不含盘符/根锚点；仅大小写不同按不同名处理）；完整路径始终在 tooltip。极端情形：完整路径完全相同 → 回退只显文件名（无从区分也无须区分）；`filepath` 为空串 → 显示「—」（沿既有「—」回退约定）。
 - **缩放与长路径**：原生 125%/150% DPI 只做过 offscreen `QT_SCALE_FACTOR` 自动复验；超长路径、屏幕阅读器、非管理员权限、万级真实音频慢盘长压测均未纳入自动验收。
 - **窄面板折行**：`EmptyState` 在 Inspector 窄栏的提示文字折行已修（P3 末），改文案后仍需在 224px 宽度下目视确认。
 - **Toast 定位**：依赖 `bottom_inset_provider` 与 `reposition_widgets`；若底部新增占位控件（状态栏 / 日志 / 汇总卡之外），必须把它加进 `reposition_widgets` 并在 provider 里计入高度，否则 Toast 会被盖住或盖住内容。

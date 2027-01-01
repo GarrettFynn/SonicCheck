@@ -41,6 +41,65 @@ def _fmt_size(path: str) -> str:
     return f"{size / 1024:.1f} KB"
 
 
+def _display_paths(files) -> list[str]:
+    """对比表「文件路径」行的显示文本（BL-010，Qt-free 纯函数）。
+
+    - 同组内文件名唯一 → 只显示文件名（与现状一致）；
+    - 同组内同名 ≥2 列 → 每个重名列显示「文件名 + 自下而上最少 k 级
+      父目录」（k≥1，'/' 连接，不含盘符 / 根锚点）；父目录也同名则
+      继续向上取，直到该后缀在同组所有列中唯一；
+    - 取到路径顶仍相同（完整路径完全相同）→ 回退只显示文件名。
+    完整路径的 tooltip 由调用方另行设置，不受本函数影响。
+    """
+    full_paths = []
+    for f in files:
+        try:
+            raw = getattr(f, "filepath", "")
+        except Exception:
+            raw = ""
+        full_paths.append(str(raw) if raw else "")
+    names = []
+    parents = []
+    for fp in full_paths:
+        p = Path(fp)
+        names.append((p.name or fp) if fp else "—")
+        parts = [s for s in p.parts if s and s not in (p.anchor, p.drive)]
+        parents.append(parts[:-1] if len(parts) > 1 else [])
+    counts = {}
+    for n in names:
+        counts[n] = counts.get(n, 0) + 1
+    displays = list(names)
+    for n, cnt in counts.items():
+        if cnt < 2:
+            continue
+        idxs = [i for i, x in enumerate(names) if x == n]
+        depth = {i: 1 for i in idxs}
+        max_depth = {i: len(parents[i]) for i in idxs}
+        texts = {}
+        while True:
+            for i in idxs:
+                k = min(depth[i], max_depth[i])
+                tail = parents[i][len(parents[i]) - k:] if k > 0 else []
+                texts[i] = "/".join(tail + [n])
+            dup = [i for i in idxs
+                   if sum(1 for j in idxs if texts[j] == texts[i]) > 1]
+            if not dup:
+                break
+            moved = False
+            for i in dup:
+                if depth[i] < max_depth[i]:
+                    depth[i] += 1
+                    moved = True
+            if not moved:
+                break
+        for i in idxs:
+            if sum(1 for j in idxs if texts[j] == texts[i]) > 1:
+                displays[i] = n
+            else:
+                displays[i] = texts[i]
+    return displays
+
+
 class ScoreRing(QWidget):
     """环形评分（只读展示）；value=None 时显示占位。"""
 
@@ -428,6 +487,7 @@ class InspectorPanel(QFrame):
             f"组「{g.label}」共 {len(files)} 个文件，按评分降序"
             + (f"；{g.fp_note}" if getattr(g, "fp_note", "") else ""))
         rows = list(METRIC_ROWS)
+        path_displays = _display_paths(files)
         self.compare_table.clear()
         self.compare_table.setRowCount(len(rows))
         self.compare_table.setColumnCount(len(files) + 1)
@@ -449,7 +509,7 @@ class InspectorPanel(QFrame):
                     val = "—"
                 if name == "文件路径":
                     full_path = str(getattr(item, "filepath", "") or val)
-                    display = Path(full_path).name or full_path
+                    display = path_displays[c - 1]
                 else:
                     full_path = str(val)
                     display = str(val)

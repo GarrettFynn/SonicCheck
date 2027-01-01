@@ -40,7 +40,8 @@ from models.result_item import (STATUS_ANALYZING, STATUS_DONE,  # noqa: E402
                                 ResultItem)
 from widgets.compare_dialog import METRIC_ROWS  # noqa: E402
 from widgets.health_panel import HealthPanel  # noqa: E402
-from widgets.inspector_panel import InspectorPanel  # noqa: E402
+from widgets.inspector_panel import (InspectorPanel,  # noqa: E402
+                                     _display_paths)
 from widgets.result_style import verdict_for  # noqa: E402
 from widgets.shortcuts_dialog import shortcut_rows  # noqa: E402
 from widgets.theme.qss import render_qss  # noqa: E402
@@ -633,6 +634,152 @@ def test_compare_widths(app: QApplication) -> None:
     QSettings().clear()
 
 
+def test_compare_path_disambiguation(app: QApplication) -> None:
+    print("10b. BL-010 Inspector 对比表文件路径行同名消歧")
+    QSettings().clear()
+    win = MW.MainWindow()
+    win.resize(1440, 900)
+    win.show()
+    pump(app)
+
+    def make(name, filepath, **kw):
+        it = item(name, **kw)
+        it.filepath = filepath
+        return it
+
+    class G:
+        label = "组"
+        fp_note = ""
+        keep = 0
+        clear = []
+
+        def __init__(self, files):
+            self.items = files
+
+    def show(files):
+        win.inspector.show_compare([G(files)], focus_item=files[0])
+        pump(app, 4)
+        tbl = win.inspector.compare_table
+        row = next(r for r, (n, _fn) in enumerate(METRIC_ROWS)
+                   if n == "文件路径")
+        return tbl, row
+
+    def cells(tbl, row, n):
+        return [tbl.item(row, c).text() for c in range(1, n + 1)]
+
+    def tips(tbl, row, n):
+        return [tbl.item(row, c).toolTip() for c in range(1, n + 1)]
+
+    # a. 文件名唯一 → 仍只显示文件名，tooltip 全路径（旧行为回归）
+    a = make("a.flac", "C:/Music/AlbumA/a.flac")
+    b = make("b.flac", "C:/Music/AlbumB/b.flac")
+    tbl, row = show([a, b])
+    check("BL-010a 文件名唯一仍只显示文件名、tooltip 全路径",
+          cells(tbl, row, 2) == ["a.flac", "b.flac"]
+          and tips(tbl, row, 2) == [a.filepath, b.filepath],
+          str(cells(tbl, row, 2)))
+    c1 = make("Same.flac", "C:/Music/AlbumA/Same.flac")
+    c2 = make("same.flac", "C:/Music/AlbumA/same.flac")
+    tbl, row = show([c1, c2])
+    check("BL-010 D1 仅大小写不同按不同名处理（保持文件名）",
+          cells(tbl, row, 2) == ["Same.flac", "same.flac"],
+          str(cells(tbl, row, 2)))
+
+    # b. 两列同名、父目录不同 → 父目录/文件名，tooltip 仍全路径
+    a = make("same.flac", "C:/Music/AlbumA/same.flac")
+    b = make("same.flac", "C:/Music/AlbumB/same.flac")
+    tbl, row = show([a, b])
+    check("BL-010b 同名不同父目录显示父目录/文件名、tooltip 全路径",
+          cells(tbl, row, 2) == ["AlbumA/same.flac", "AlbumB/same.flac"]
+          and tips(tbl, row, 2) == [a.filepath, b.filepath],
+          str(cells(tbl, row, 2)))
+
+    # c. 父目录也同名 → 继续向上取最短可区分后缀；已可区分的不多取
+    a = make("same.flac", "C:/X/AlbumA/same.flac")
+    b = make("same.flac", "C:/Y/AlbumA/same.flac")
+    tbl, row = show([a, b])
+    check("BL-010c 父目录同名继续向上取最短可区分后缀",
+          cells(tbl, row, 2) == ["X/AlbumA/same.flac",
+                                 "Y/AlbumA/same.flac"]
+          and tips(tbl, row, 2) == [a.filepath, b.filepath],
+          str(cells(tbl, row, 2)))
+    a = make("same.flac", "C:/X/AlbumA/same.flac")
+    b = make("same.flac", "C:/Y/AlbumA/same.flac")
+    c = make("same.flac", "C:/Z/Other/same.flac")
+    tbl, row = show([a, b, c])
+    check("BL-010c 逐列取各自最少层级（可区分者不升级）",
+          cells(tbl, row, 3) == ["X/AlbumA/same.flac",
+                                 "Y/AlbumA/same.flac",
+                                 "Other/same.flac"],
+          str(cells(tbl, row, 3)))
+
+    # d. 完整路径完全相同 → 回退文件名、不抛异常，tooltip 仍全路径
+    a = make("same.flac", "C:/Music/AlbumA/same.flac")
+    b = make("same.flac", "C:/Music/AlbumA/same.flac")
+    tbl, row = show([a, b])
+    check("BL-010d 完整路径相同回退只显示文件名、tooltip 全路径",
+          cells(tbl, row, 2) == ["same.flac", "same.flac"]
+          and tips(tbl, row, 2) == [a.filepath, b.filepath],
+          str(cells(tbl, row, 2)))
+
+    # e. 混合组（同名对 + 唯一名）→ 唯一名不受影响
+    a = make("same.flac", "C:/Music/AlbumA/same.flac")
+    b = make("same.flac", "C:/Music/AlbumB/same.flac")
+    c = make("only.flac", "C:/Music/AlbumC/only.flac")
+    tbl, row = show([a, b, c])
+    check("BL-010e 混合组同名对消歧且唯一名不受影响",
+          cells(tbl, row, 3) == ["AlbumA/same.flac",
+                                 "AlbumB/same.flac", "only.flac"]
+          and tips(tbl, row, 3) == [a.filepath, b.filepath, c.filepath],
+          str(cells(tbl, row, 3)))
+
+    # D5 纯函数可直接断言（不依赖 Qt 控件）
+    class Stub:
+        def __init__(self, fp):
+            self.filepath = fp
+
+    pure = _display_paths([Stub("C:/a/b/x.flac"), Stub("C:/a/c/x.flac"),
+                           Stub("C:/a/b/y.flac"), Stub("D:/r/z.flac")])
+    check("BL-010 D5 _display_paths 纯函数可独立断言（无盘符、/ 分隔）",
+          pure == ["b/x.flac", "c/x.flac", "y.flac", "z.flac"],
+          str(pure))
+
+    # f. 表头仍文件名 / 表头 tooltip 全路径；列宽 ≤240、横向滚动、末行可见
+    long_dir = "C:/Music/VeryLongDirectoryName/" + "深层目录/" * 12
+    a = make("same.flac", long_dir + "AlbumA/same.flac")
+    b = make("same.flac", long_dir + "AlbumB/same.flac")
+    c = make("很长的文件名_c.flac", long_dir + "很长的文件名_c.flac",
+             is_fake=True, reasons=["16kHz 截止"])
+    tbl, row = show([a, b, c])
+    fm = tbl.fontMetrics()
+    widths = [tbl.columnWidth(i) for i in range(4)]
+    last_idx = tbl.model().index(tbl.rowCount() - 1, 0)
+    last_rect = tbl.visualRect(last_idx)
+    check("BL-010f 表头仍文件名/tooltip 全路径、列宽≤240、横向滚动、末行可见",
+          tbl.horizontalHeaderItem(1).text() == "same.flac"
+          and tbl.horizontalHeaderItem(2).text() == "same.flac"
+          and tbl.horizontalHeaderItem(3).text() == "很长的文件名_c.flac"
+          and tbl.horizontalHeaderItem(1).toolTip() == a.filepath
+          and tbl.horizontalHeaderItem(2).toolTip() == b.filepath
+          and tbl.horizontalHeaderItem(3).toolTip() == c.filepath
+          and all(w <= 240 for w in widths)
+          and widths[3] >= fm.horizontalAdvance(
+              tbl.horizontalHeaderItem(3).text()) + 8
+          and tbl.horizontalScrollBar().isVisible()
+          and last_rect.bottom() <= tbl.viewport().rect().bottom()
+          and tbl.horizontalScrollMode()
+          == QAbstractItemView.ScrollMode.ScrollPerPixel,
+          f"widths={widths} last={last_rect.bottom()}/"
+          f"{tbl.viewport().rect().bottom()}")
+    check("BL-010f 长路径下路径行仍显示短后缀不发散",
+          cells(tbl, row, 3) == ["AlbumA/same.flac",
+                                 "AlbumB/same.flac", "很长的文件名_c.flac"],
+          str(cells(tbl, row, 3)))
+    win.close()
+    pump(app)
+    QSettings().clear()
+
+
 def test_p3_cleanups(app: QApplication) -> None:
     print("11. P3-01/P3-02/P3-03 快捷键去重 / 内嵌工作台 tabBar / 健康表后缀")
     QSettings().clear()
@@ -736,6 +883,7 @@ def main() -> int:
         test_filter_over_error(app)
         test_scan_settings_unlock(app)
         test_compare_widths(app)
+        test_compare_path_disambiguation(app)
         test_p3_cleanups(app)
         test_release_notes()
     finally:
