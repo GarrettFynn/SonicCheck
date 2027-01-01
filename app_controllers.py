@@ -56,7 +56,9 @@ from core.cockpit import (collect_cockpit, inspect_library,
                           list_query_targets,
                           query_across_libraries,
                           query_across_libraries_filtered)
-from core.csv_exporter import default_csv_name, export_csv
+from core.csv_exporter import (CSV_VERDICT_MODE_LABELS,
+                               CSV_VERDICT_MODE_LEGACY,
+                               default_csv_name, export_csv)
 from core.drm import channel_hint, inspect_drm
 from core.deduper import (CLEAR_DIR_NAME, MoveOp,
                           build_quarantine_plan, build_restore_plan,
@@ -1030,6 +1032,17 @@ class FileOpsController(QObject):
         if not any(i.status == STATUS_DONE for i in items):
             mw.log_panel.log("所选范围没有可导出的分析结果")
             return
+        # BL-008 Step 3（M-6）：导出模式二选一，默认旧版兼容（旧列＋旧行集合）。
+        mode_labels = [label for _mode, label in CSV_VERDICT_MODE_LABELS]
+        mode_choice, mode_ok = QInputDialog.getItem(
+            mw, "导出 CSV", "导出模式：", mode_labels, 0, False)
+        if not mode_ok:
+            return
+        verdict_csv = CSV_VERDICT_MODE_LEGACY
+        for mode_value, mode_label in CSV_VERDICT_MODE_LABELS:
+            if mode_choice == mode_label:
+                verdict_csv = mode_value
+                break
         default = str(Path(mw._current_folder or str(Path.home()))
                       / default_csv_name())
         path, _ = QFileDialog.getSaveFileName(
@@ -1037,7 +1050,7 @@ class FileOpsController(QObject):
         if not path:
             return
         try:
-            rows = export_csv(items, path)
+            rows = export_csv(items, path, verdict_csv=verdict_csv)
         except OSError as exc:
             mw.log_panel.log_error(f"CSV 导出失败: {exc}")
             return

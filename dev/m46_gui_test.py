@@ -3,7 +3,7 @@
 """M4.6 GUI 集成测试（离屏，C:\\Python314 运行）
 
 覆盖 M4.6 全部新功能的真实按钮/信号路径：
-  改名+首启引导 → 多选/右键数据层 → 导出筛选(仅选中/仅假无损) →
+  改名+首启引导 → 多选/右键数据层 → 导出筛选(仅选中/两侧聚合/严格真无损) →
   质量标记自定义 → 去重清除+还原(含 manifest) → 安全模式三件套
   (标签改名复制产出 / 去重仅索引 / 歌单进安全目录) → 未匹配剪贴板
 
@@ -143,9 +143,12 @@ def main() -> int:
     rt.table.selectRow(0)
     check("单选 1 行", len(rt.selected_paths()) == 1)
 
-    print("\n[4] 导出筛选（仅选中行 / 仅假无损）")
+    print("\n[4] 导出筛选（仅选中行 / 两侧聚合 / 严格真无损）")
     orig_qmb = mw.QMessageBox
     mw.QMessageBox = FakeQMB
+    orig_get_mode = QInputDialog.getItem
+    QInputDialog.getItem = staticmethod(
+        lambda *a, **k: ("旧版兼容（旧列＋旧行集合）", True))
     csv_path = SANDBOX / "sel.csv"
     from PyQt6.QtWidgets import QFileDialog
     orig_save = QFileDialog.getSaveFileName
@@ -159,31 +162,34 @@ def main() -> int:
         check("仅选中行导出 1 行数据", len(rows) == 2, f"{len(rows)}")
 
         FakeQMB.instances.clear()
-        csv_path2 = SANDBOX / "fake.csv"
+        csv_path2 = SANDBOX / "fake_side.csv"
         QFileDialog.getSaveFileName = staticmethod(
             lambda *a, **k: (str(csv_path2), "CSV"))
-        FakeQMB.choose = 2  # 仅假无损
+        FakeQMB.choose = 3  # 假无损侧（含有损转码）
         window.result_table.btn_export.click()
         app.processEvents()
         rows2 = csv_path2.read_text(encoding='utf-8-sig').strip().splitlines()
-        check("仅假无损导出 2 行数据", len(rows2) == 3, f"{len(rows2)}")
+        check("假无损侧导出 2 行数据", len(rows2) == 3, f"{len(rows2)}")
 
-        csv_path3 = SANDBOX / "true.csv"
+        csv_path3 = SANDBOX / "true_lossless.csv"
         QFileDialog.getSaveFileName = staticmethod(
             lambda *a, **k: (str(csv_path3), "CSV"))
-        FakeQMB.choose = 3  # 仅真无损
+        FakeQMB.choose = 4  # 严格真无损
         window.result_table.btn_export.click()
         app.processEvents()
         rows3 = csv_path3.read_text(encoding='utf-8-sig').strip().splitlines()
-        check("仅真无损导出 1 行数据", len(rows3) == 2, f"{len(rows3)}")
+        check("严格真无损导出 1 行数据", len(rows3) == 2, f"{len(rows3)}")
 
         btn_texts = [b.text() for b in FakeQMB.instances[-1].buttons]
-        check("范围弹窗含四选项+取消",
-              btn_texts == ["全部文件", "仅选中行（1）", "仅假无损",
-                            "仅真无损", "取消"],
+        check("范围弹窗含聚合/精确选项+取消",
+              btn_texts == ["全部文件", "仅选中行（1）",
+                            "真无损侧（含疑似升频）", "假无损侧（含有损转码）",
+                            "严格真无损", "疑似升频", "假无损（狭义）",
+                            "有损转码", "取消"],
               str(btn_texts))
     finally:
         mw.QMessageBox = orig_qmb
+        QInputDialog.getItem = orig_get_mode
         QFileDialog.getSaveFileName = orig_save
     rt.table.clearSelection()
 

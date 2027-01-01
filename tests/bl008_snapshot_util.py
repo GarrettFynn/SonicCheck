@@ -33,6 +33,17 @@ _TS_RE = re.compile(
     r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?"
     r"(?:Z|[+-]\d{2}:?\d{2})?")
 
+#: BL-008 Step 3（M-7）HTML 批准新增：独立六态汇总区 + 明细行 data-verdict。
+#: 旧快照回归时只剥掉这两类新增，剩余旧 DOM / 旧卡 / fake-row / 证据卡须逐字一致。
+_SIX_SECTION_RE = re.compile(
+    r'\n<section id="verdict-six-summary" data-section="verdict-six".*?</section>',
+    re.DOTALL)
+
+
+def strip_step3_html_additions(text: str) -> str:
+    out = _SIX_SECTION_RE.sub("", str(text))
+    return re.sub(r' data-verdict="[^"]*"', "", out)
+
 
 def _root_variants(root) -> list:
     root = Path(root)

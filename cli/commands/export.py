@@ -16,24 +16,19 @@
 from pathlib import Path
 
 
-def _csv_text(items):
+def _csv_text(items, verdict_csv="legacy"):
     import csv
     import io
 
-    from core.csv_exporter import CSV_COLUMNS, item_to_row
-    from models.result_item import STATUS_DONE, STATUS_DRM
+    from core.csv_exporter import build_csv_rows
 
+    columns, rows = build_csv_rows(items, verdict_csv=verdict_csv)
     buf = io.StringIO()
-    writer = csv.DictWriter(buf, fieldnames=CSV_COLUMNS)
+    writer = csv.DictWriter(buf, fieldnames=columns)
     writer.writeheader()
-    n = 0
-    for item in items:
-        if getattr(item, "status", "") not in (STATUS_DONE, STATUS_DRM):
-            continue
-        writer.writerow(item_to_row(item))
-        n += 1
+    writer.writerows(rows)
     # 与 core.csv_exporter.export_csv 相同的 BOM 编码习惯（utf-8-sig）
-    return "\ufeff" + buf.getvalue(), n
+    return "\ufeff" + buf.getvalue(), len(rows)
 
 
 def run_export(ctx, ns) -> dict:
@@ -54,6 +49,16 @@ def run_export(ctx, ns) -> dict:
     root = validate_root(ns.dir)
     ctx.add_redact_root(root)   # 先登记：后续 warning / 错误 details 也走脱敏
     fmt = getattr(ns, "format", "json") or "json"
+    verdict_csv_mode = getattr(ns, "verdict_csv", "legacy") or "legacy"
+    if fmt != "csv" and getattr(ns, "_verdict_csv_explicit", False):
+        raise CliError(
+            "E_BAD_ARGS",
+            f"--verdict-csv 只适用于 --format csv，当前 --format {fmt}",
+            {"param": "--verdict-csv", "format": fmt,
+             "value": verdict_csv_mode,
+             "choices": ["legacy", "six"]})
+    if fmt != "csv":
+        verdict_csv_mode = "legacy"
     out_path = getattr(ns, "out", "") or ""
     if not out_path:
         raise CliError(
@@ -110,7 +115,7 @@ def run_export(ctx, ns) -> dict:
 
     rows_exported = 0
     if fmt == "csv":
-        body, rows_exported = _csv_text(items)
+        body, rows_exported = _csv_text(items, verdict_csv=verdict_csv_mode)
         if ctx.redact_enabled:
             body = ctx.redact(body)
         ctx.out_info = write_text_atomic(out_path, body, what="--out")

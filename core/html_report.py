@@ -16,6 +16,8 @@ from pathlib import Path
 
 from core.analyzer import SPECTRUM_POINTS, _SPECTRUM_F_MAX, _SPECTRUM_F_MIN
 from core.drm import DRM_CHANNEL_HINT
+from core.verdicts import (TRANSITIONAL_KEYS, VERDICT_KEYS,
+                           VERDICT_LABEL_BY_KEY, verdict_key)
 from models.result_item import STATUS_DONE, STATUS_DRM
 
 # 与 SpectrumView 同色板
@@ -133,6 +135,54 @@ def _row_class(item) -> str:
     return 'fake-row' if item.is_fake else ''
 
 
+def _six_summary_section(items) -> list:
+    """M-7：独立六态汇总区（旧汇总卡 / DOM 不动；过渡态单列且不入六态合计）。"""
+    six_counts = {k: 0 for k in VERDICT_KEYS}
+    trans_counts = {k: 0 for k in TRANSITIONAL_KEYS}
+    other = 0
+    for item in items or ():
+        key = verdict_key(item)
+        if key in six_counts:
+            six_counts[key] += 1
+        elif key in trans_counts:
+            trans_counts[key] += 1
+        else:
+            other += 1
+    total = sum(six_counts.values())
+    lines = [
+        '<section id="verdict-six-summary" data-section="verdict-six" style="margin:16px 0">',
+        '<h2>六态分布</h2>',
+        '<ul class="verdict-six-list" style="display:flex;gap:10px;flex-wrap:wrap;list-style:none;padding:0">',
+    ]
+    for key in VERDICT_KEYS:
+        label = VERDICT_LABEL_BY_KEY.get(key, key)
+        lines.append(
+            f'<li data-verdict="{_esc(key)}" data-count="{six_counts[key]}" '
+            f'style="background:#252526;border-radius:8px;padding:8px 14px">'
+            f'<b>{six_counts[key]}</b> {_esc(label)}</li>')
+    lines.append('</ul>')
+    lines.append(f'<p class="muted">六态合计 {total}（不含过渡态与 unknown）</p>')
+    if any(trans_counts.values()):
+        lines.extend([
+            '<div class="verdict-transitional" style="margin:12px 0">',
+            '<h3 style="font-size:14px;margin:8px 0">过渡态（不计入六态合计）</h3>',
+            '<ul class="verdict-transitional-list" style="display:flex;gap:10px;flex-wrap:wrap;list-style:none;padding:0">',
+        ])
+        for key in TRANSITIONAL_KEYS:
+            label = VERDICT_LABEL_BY_KEY.get(key, key)
+            lines.append(
+                f'<li data-transitional="{_esc(key)}" data-count="{trans_counts[key]}" '
+                f'style="background:#252526;border-radius:8px;padding:6px 12px">'
+                f'<b>{trans_counts[key]}</b> {_esc(label)}</li>')
+        lines.append('</ul></div>')
+    if other:
+        lines.append(
+            f'<p class="muted" data-other-count="{other}">'
+            f'其他（不入六态合计）：{other}</p>')
+    lines.append('</section>')
+    return lines
+
+
 def export_html_report(items: list, folder: str, path: str,
                        include_true_cards: bool = False) -> int:
     """生成报告，返回写入的明细行数。
@@ -168,15 +218,20 @@ def export_html_report(items: list, folder: str, path: str,
            f'<div class="card"><div class="num">{avg:.1f}</div>'
            f'平均评分</div>',
            '</div>',
+           ]
 
-           '<h2>明细</h2><table><thead><tr><th>文件</th><th>判定</th>'
-           '<th>评分</th><th>-60dB截止</th><th>DR(dB)</th><th>格式</th>'
-           '<th>采样率/位深</th><th>歌手(标签)</th></tr></thead><tbody>']
+    # M-7：旧汇总卡与 DOM 原样保留，六态分布只作为独立新增区追加其后。
+    out.extend(_six_summary_section(items))
+    out.extend([
+        '<h2>明细</h2><table><thead><tr><th>文件</th><th>判定</th>'
+        '<th>评分</th><th>-60dB截止</th><th>DR(dB)</th><th>格式</th>'
+        '<th>采样率/位深</th><th>歌手(标签)</th></tr></thead><tbody>'])
     rows = 0
     for i in sorted(items, key=lambda x: (x.status != STATUS_DONE,
                                           not (x.status == STATUS_DONE
                                               and x.is_fake))):
         cls = _row_class(i)
+        vkey = verdict_key(i)
         if i.status == STATUS_DONE:
             m = i.detail.get('meta', {})
             verdict = ('<span style="color:#F44747">假无损</span>'
@@ -202,7 +257,8 @@ def export_html_report(items: list, folder: str, path: str,
                        if i.status != 'pending' and i.status != 'analyzing'
                        else '—')
             cells = (_esc(i.filename), verdict, '—', '—', '—', '—', '—', '—')
-        out.append(f'<tr class="{cls}"><td>' + '</td><td>'.join(cells)
+        out.append(f'<tr class="{cls}" data-verdict="{_esc(vkey)}"><td>'
+                   + '</td><td>'.join(cells)
                    + '</td></tr>')
         rows += 1
     out.append('</tbody></table>')

@@ -461,13 +461,18 @@ def main():
         def getSaveFileName(*args, **kwargs):
             return (_FakeFD.out_path, "")
 
+    class _FakeID:
+        @staticmethod
+        def getItem(*args, **kwargs):
+            return ("旧版兼容（旧列＋旧行集合）", True)
+
     def run_export(kind, choice, filename):
         out_path = tmp_root / filename
         _FakeFD.out_path = str(out_path)
         _FakeQMB.choice = choice
         _FakeQMB.last = None
-        old_box, old_fd = AC.QMessageBox, AC.QFileDialog
-        AC.QMessageBox, AC.QFileDialog = _FakeQMB, _FakeFD
+        old_box, old_fd, old_id = AC.QMessageBox, AC.QFileDialog, AC.QInputDialog
+        AC.QMessageBox, AC.QFileDialog, AC.QInputDialog = _FakeQMB, _FakeFD, _FakeID
         try:
             mw = _FakeMW(gui_items)
             ops = AC.FileOpsController(mw)
@@ -476,7 +481,7 @@ def main():
             else:
                 ops.on_report()
         finally:
-            AC.QMessageBox, AC.QFileDialog = old_box, old_fd
+            AC.QMessageBox, AC.QFileDialog, AC.QInputDialog = old_box, old_fd, old_id
         return Path(out_path), mw
 
     csv_path, csv_mw = run_export("csv", "严格真无损",

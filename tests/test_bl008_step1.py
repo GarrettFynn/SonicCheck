@@ -515,15 +515,23 @@ def main():
             return f"{path}: {sa[:160]} != {sb[:160]}"
         return ""
 
+    # Step 3（M-7）批准的 HTML 新增：独立六态汇总区 + 每行 data-verdict。
+    # 把这两类新增剥掉后，旧 HTML DOM / 旧卡 / fake-row / 证据卡必须与基线逐字一致。
+    snap_cur_old_html = snap_util.strip_step3_html_additions(
+        snap_cur.get("export_html", ""))
+    snap_cur_cmp = dict(snap_cur)
+    snap_cur_cmp["export_html"] = snap_cur_old_html
+
     differ = []
     for k in expected:
-        if k not in snap_cur:
+        if k not in snap_cur_cmp:
             differ.append(f"缺少键 {k}")
             continue
-        msg = _first_diff(expected[k], snap_cur[k], k)
+        msg = _first_diff(expected[k], snap_cur_cmp[k], k)
         if msg:
             differ.append(msg)
-    check("旧输出快照：与白名单预期逐键一致（md/html 仅 cli_schema_version 行变化）",
+    check("旧输出快照：与白名单预期逐键一致（md/html 仅 cli_schema_version 行变化；"
+          "export_html 已剥离 Step 3 批准新增）",
           not differ, "; ".join(differ[:4]))
     check("旧快照 md/html 差异只在协议版本行：report_md/report_html/export_md 各 1 处",
           all(snap_cur[k].replace("cli_schema_version：1.1",
@@ -531,9 +539,13 @@ def main():
               and snap_base[k].count("cli_schema_version：1.0") == 1
               for k in ("report_md", "report_html", "export_md")),
           "")
-    check("旧快照 export_csv / export_html 文本完全不变",
-          all(snap_cur[k] == snap_base[k]
-              for k in ("export_csv", "export_html")))
+    cur_html = snap_cur.get("export_html", "")
+    check("旧快照 export_csv 文本完全不变；export_html 仅新增 M-7 六态区与 data-verdict",
+          snap_cur.get("export_csv") == snap_base.get("export_csv")
+          and '<section id="verdict-six-summary" data-section="verdict-six"' in cur_html
+          and cur_html.count(" data-verdict=") >= 7
+          and snap_base.get("export_html", "").count(" data-verdict=") == 0,
+          f"data-verdict={cur_html.count(' data-verdict=')}")
 
     shutil.rmtree(base, ignore_errors=True)
     print(f"\n结果: {PASS}/{PASS + FAIL} 通过")

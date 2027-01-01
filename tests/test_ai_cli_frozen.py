@@ -171,7 +171,7 @@ def main() -> int:
             check(f"冻结 {command} ok:true 且 command 正确",
                   envelope.get("ok") is True
                   and envelope.get("command") == command
-                  and envelope.get("schema_version") == "1.0",
+                  and envelope.get("schema_version") == "1.1",
                   str({k: envelope.get(k) for k in ("ok", "command")}))
             check(f"冻结 {command} stdout 无日志行污染",
                   LOG_LINE.search(proc.stdout.decode("utf-8", "replace")) is None)
@@ -215,6 +215,20 @@ def main() -> int:
               and "dedupe" in ((data.get("write_operations") or {}).get("available") or [])
               and "tag-write" in ((data.get("write_operations") or {}).get("available") or []),
               f"planned_subcommands={data.get('planned_subcommands')} subs={plan_subs}")
+        exp_params = {p.get("name"): p
+                      for p in by_name["export"].get("params") or []}
+        q_params = {p.get("name"): p
+                    for p in by_name["query"].get("params") or []}
+        check("冻结包 BL-008：export 声明 --verdict-csv / query 声明 --verdict-group",
+              (exp_params.get("--verdict-csv") or {}).get("choices")
+              == ["legacy", "six"]
+              and (exp_params.get("--verdict-csv") or {}).get("default")
+              == "legacy"
+              and (q_params.get("--verdict-group") or {}).get("choices")
+              == ["true_side", "fake_side"]
+              and "verdict_groups" in (data.get("conventions") or {}),
+              f"export={exp_params.get('--verdict-csv')} "
+              f"query={q_params.get('--verdict-group')}")
         for command in ("duplicates", "receipts", "advise"):
             proc = run([command, str(lib), "--redact-paths"], tmp, env)
             ok_json = False
@@ -331,6 +345,44 @@ def main() -> int:
         wlib = tmp / "wlib"
         build_scanned_lib(wlib)
         names_before = biz_names(wlib)
+
+        six_lib = tmp / "six_lib"
+        if str(ROOT / "tests") not in sys.path:
+            sys.path.insert(0, str(ROOT / "tests"))
+        from golden_verdict_fixture import build_library as build_six_lib
+        build_six_lib(six_lib)
+        frozen_six = tmp / "frozen_six.csv"
+        proc = run(["export", str(six_lib), "--format", "csv", "--out",
+                    str(frozen_six), "--verdict-csv", "six"], tmp, wenv)
+        ok_json, six_env, _text = parse(proc)
+        six_ok = False
+        six_n = 0
+        try:
+            import csv as _csv
+            import io as _io
+            with open(frozen_six, newline="", encoding="utf-8-sig") as _f:
+                _rd = _csv.DictReader(_f)
+                six_cols = list(_rd.fieldnames or [])
+                six_rows = list(_rd)
+            six_n = len(six_rows)
+            six_ok = (
+                proc.returncode == 0 and ok_json
+                and (six_env or {}).get("ok") is True
+                and six_cols == [
+                    "文件名", "格式", "编码", "采样率", "位深度", "比特率_kb",
+                    "截止_40dB", "截止_60dB", "截止_80dB", "动态范围_dB",
+                    "立体声相关", "假无损", "假无损原因", "疑似升频", "综合评分",
+                    "完整路径", "DRM/建议获取渠道",
+                    "verdict_key", "verdict_label", "verdict_group"]
+                and six_n >= 1
+                and all(r.get("verdict_key") and r.get("verdict_label")
+                        for r in six_rows)
+                and all(r.get("verdict_group") in ("", "true_side", "fake_side")
+                        for r in six_rows))
+        except Exception:  # noqa: BLE001
+            six_ok = False
+        check("冻结 export --verdict-csv six：20 列 + 追加三列有值 / group 合法",
+              six_ok, f"exit={proc.returncode} rows={six_n}")
 
         proc = run(["plan", "rename", str(wlib), "--redact-paths"], tmp, wenv)
         ok_json, envelope, text = parse(proc)

@@ -276,6 +276,12 @@ COMMAND_PARAMS: Dict[str, List[dict]] = {
          "default": "json", "shared_global": True,
          "description": "导出文件格式：json（默认，报告文档含全量明细）/ md / html（含频谱证据卡）/ csv；"
                         "必须配合 --out 指定导出文件路径（命令原子写，stdout 仍是 envelope JSON）"},
+        {"name": "--verdict-csv", "type": "choice", "choices": ["legacy", "six"],
+         "default": "legacy",
+         "description": "CSV 判定列模式（仅 --format csv 可用；默认 legacy）："
+                        "legacy = 旧 17 列 + 旧行集合（done + DRM）；"
+                        "six = 旧 17 列后追加 verdict_key / verdict_label / verdict_group，"
+                        "并纳入当前内存中的 error 行；非 CSV 格式显式传值报 E_BAD_ARGS"},
     ],
 }
 
@@ -680,6 +686,12 @@ def parse_command(command: str, rest: List[str],
         raise CliError("E_BAD_ARGS", f"未知参数：{' '.join(unknown)}",
                        {"unknown": list(unknown), "command": command,
                         "usage": parser.format_usage().strip()})
+    if command == "export" and any(
+            tok == "--verdict-csv" or tok.startswith("--verdict-csv=")
+            for tok in (rest or [])):
+        # 区分「未显式传（默认 legacy）」与「显式传 legacy/six」：非 CSV 格式
+        # 显式传任一枚举值都必须报 E_BAD_ARGS（M-6 / 任务书 §5.4）。
+        setattr(ns, "_verdict_csv_explicit", True)
     if globals_ns is not None:
         # 命令之后显式给出的全局选项覆盖命令之前的值（SUPPRESS 保证「没写不覆盖」）
         for key, value in vars(ns).items():
